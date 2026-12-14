@@ -3,10 +3,12 @@ package com.nkudrin713.kradnik.download.processing
 import com.nkudrin713.kradnik.admin.AdminRuntime
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -25,7 +27,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DownloadQueueWorkerTest {
-    private val jobs = mockk<DownloadJobService>(relaxed = true)
+    private val jobs = mockk<JobStore>(relaxed = true)
     private val processor = mockk<DownloadJobProcessor>()
     private val cleaner = mockk<WorkDirCleaner>(relaxed = true)
     private val activeDownloads = ActiveDownloadRegistry()
@@ -41,11 +43,11 @@ class DownloadQueueWorkerTest {
         val maximum = AtomicInteger()
         val claimed = AtomicInteger()
         val seen = ConcurrentHashMap.newKeySet<Long>()
-        every { jobs.claimNextQueuedJob() } answers {
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } answers {
             claimed.incrementAndGet()
             queue.poll()
         }
-        every { jobs.isProcessing(any()) } returns true
+        every { jobs.statusOf(any()) } returns DownloadJobStatus.PROCESSING
         coEvery { processor.process(any()) } coAnswers {
             val job = firstArg<DownloadJob>()
             assertTrue(seen.add(job.id))
@@ -78,15 +80,15 @@ class DownloadQueueWorkerTest {
         assertTrue(runtime.snapshot().workers.all { it.state == "STOPPED" && it.jobId == null })
         verifyOrder {
             cleaner.cleanInterruptedJobs()
-            jobs.recoverInterruptedJobs()
-            jobs.claimNextQueuedJob()
+            jobs.requeueProcessingJobs()
+            jobs.claimNext(DownloadWorkloadType.SINGLE)
         }
     }
 
     @Test
     fun failedIterationDoesNotKillWorkerAndStartupRecoveryRunsFirst() {
         val calls = AtomicInteger()
-        every { jobs.claimNextQueuedJob() } answers {
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } answers {
             when (calls.incrementAndGet()) {
                 1 -> throw IllegalStateException("database temporarily unavailable")
                 2 -> DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
@@ -94,7 +96,7 @@ class DownloadQueueWorkerTest {
                 else -> null
             }
         }
-        every { jobs.isProcessing(any()) } returns true
+        every { jobs.statusOf(any()) } returns DownloadJobStatus.PROCESSING
         val processed = CountDownLatch(1)
         coEvery { processor.process(match { it.id == 1L }) } throws IllegalStateException("unexpected failure")
         coEvery { processor.process(match { it.id == 2L }) } coAnswers { processed.countDown() }
@@ -111,11 +113,11 @@ class DownloadQueueWorkerTest {
 
     @Test
     fun cancellationAfterClaimPreventsProcessing() {
-        every { jobs.claimNextQueuedJob() } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
         val checked = CountDownLatch(1)
-        every { jobs.isProcessing(1) } answers {
+        every { jobs.statusOf(1) } answers {
             checked.countDown()
-            false
+            DownloadJobStatus.CANCELLED_BY_USER
         }
         val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 1, pollDelayMs = 1)
         try {
@@ -130,8 +132,8 @@ class DownloadQueueWorkerTest {
 
     @Test
     fun shutdownCancelsActiveCoroutineAndRemovesItsRegistration() {
-        every { jobs.claimNextQueuedJob() } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
-        every { jobs.isProcessing(1) } returns true
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
         val started = CountDownLatch(1)
         val stopped = CountDownLatch(1)
         coEvery { processor.process(any()) } coAnswers {

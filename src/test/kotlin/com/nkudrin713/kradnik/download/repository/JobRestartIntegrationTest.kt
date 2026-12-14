@@ -1,9 +1,11 @@
 package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSession
+import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessExecutionResult
 import com.nkudrin713.kradnik.process.ProcessRunner
@@ -58,7 +60,7 @@ class JobRestartIntegrationTest {
         openContext().use { context ->
             val menu = context.getBean(JpaDownloadChoiceSessionRepository::class.java).findById(session.token).orElseThrow()
             assertEquals(options, menu.options)
-            val job = assertNotNull(context.getBean(DownloadJobService::class.java).claimNextQueuedJob())
+            val job = assertNotNull(context.getBean(JobStore::class.java).claimNext(DownloadWorkloadType.SINGLE))
             assertEquals(id, job.id)
             assertEquals(plan, job.spec)
             assertEquals("legacy:96", job.spec.cacheKey)

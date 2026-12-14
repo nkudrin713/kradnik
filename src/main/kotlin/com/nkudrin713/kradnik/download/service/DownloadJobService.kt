@@ -62,27 +62,11 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         )
     }
 
-    @Transactional
-    fun claimNextQueuedJob(): DownloadJob? {
-        downloadJobRepository.lockQueueClaims()
-        return downloadJobRepository.claimNextQueuedJob()
-    }
-
-    @Transactional
-    fun claimNextQueuedPlaylistJob(): DownloadJob? {
-        downloadJobRepository.lockQueueClaims()
-        return downloadJobRepository.claimNextQueuedPlaylistJob()
-    }
-
     @Transactional(readOnly = true)
     fun queuePosition(jobId: Long): Long? = downloadJobRepository.queuePosition(jobId)
 
     @Transactional(readOnly = true)
     fun queuedJobs(): List<DownloadJob> = downloadJobRepository.findAllByStatusOrderByCreatedAtAscIdAsc(DownloadJobStatus.QUEUED)
-
-    /** Called once before workers start. The previous application instance must already be stopped. */
-    @Transactional
-    fun recoverInterruptedJobs(): Int = downloadJobRepository.requeueProcessingJobs()
 
     @Transactional
     fun markCompleted(job: DownloadJob, telegramFileId: String): Boolean = downloadJobRepository.complete(job.id, telegramFileId) == 1

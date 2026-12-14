@@ -1,7 +1,8 @@
 package com.nkudrin713.kradnik.download.processing
 
+import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.observability.BotTelemetry
 import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component
 @DependsOn("downloadQueueWorker")
 @ConditionalOnProperty(name = ["download.worker.enabled"], havingValue = "true", matchIfMissing = true)
 class PlaylistQueueWorker(
-    private val downloadJobService: DownloadJobService,
+    private val jobs: JobStore,
     private val playlistJobProcessor: PlaylistJobProcessor,
     private val activeDownloads: ActiveDownloadRegistry,
     @Value($$"${download.playlist-workers:1}") private val workers: Int,
@@ -38,7 +39,7 @@ class PlaylistQueueWorker(
     @PostConstruct
     fun start() {
         logger.info("Starting {} playlist workers", workers)
-        pool.start(downloadJobService::claimNextQueuedPlaylistJob, downloadJobService::isProcessing, playlistJobProcessor::process)
+        pool.start(jobs, DownloadWorkloadType.PLAYLIST_AUDIO, playlistJobProcessor::process)
     }
 
     /**

@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.repository
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.JobStore
@@ -42,12 +43,20 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     }
 
     override fun findById(jobId: Long) = repository.findById(jobId).orElse(null)?.toJob()
+
+    @Transactional(readOnly = true)
     override fun statusOf(jobId: Long) = repository.statusOf(jobId)
-    override fun lockQueueClaims() = repository.lockQueueClaims()
-    override fun claimNextQueuedJob() = repository.claimNextQueuedJob()?.toJob()
-    override fun claimNextQueuedPlaylistJob() = repository.claimNextQueuedPlaylistJob()?.toJob()
+
+    @Transactional
+    override fun claimNext(workload: DownloadWorkloadType): DownloadJob? {
+        repository.lockQueueClaims()
+        return repository.claimNext(workload.dbValue)?.toJob()
+    }
+
     override fun queuePosition(jobId: Long) = repository.queuePosition(jobId)
     override fun findAllByStatusOrderByCreatedAtAscIdAsc(status: DownloadJobStatus) = repository.findAllByStatusOrderByCreatedAtAscIdAsc(status).map(DownloadJobEntity::toJob)
+
+    @Transactional
     override fun requeueProcessingJobs() = repository.requeueProcessingJobs()
     override fun complete(jobId: Long, receipt: String) = repository.complete(jobId, receipt)
     override fun fail(jobId: Long, error: String) = repository.fail(jobId, error)

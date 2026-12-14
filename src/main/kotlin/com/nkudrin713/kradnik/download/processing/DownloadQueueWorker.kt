@@ -1,8 +1,9 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
+import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.observability.BotTelemetry
 import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component
 @Component
 @ConditionalOnProperty(name = ["download.worker.enabled"], havingValue = "true", matchIfMissing = true)
 class DownloadQueueWorker(
-    private val downloadJobService: DownloadJobService,
+    private val jobs: JobStore,
     private val downloadJobProcessor: DownloadJobProcessor,
     private val activeDownloads: ActiveDownloadRegistry,
     private val workDirCleaner: WorkDirCleaner,
@@ -38,9 +39,9 @@ class DownloadQueueWorker(
     @PostConstruct
     fun start() {
         workDirCleaner.cleanInterruptedJobs()
-        val recovered = downloadJobService.recoverInterruptedJobs()
+        val recovered = jobs.requeueProcessingJobs()
         logger.info("Starting {} download workers; recovered {} interrupted jobs", workers, recovered)
-        pool.start(downloadJobService::claimNextQueuedJob, downloadJobService::isProcessing, downloadJobProcessor::process)
+        pool.start(jobs, DownloadWorkloadType.SINGLE, downloadJobProcessor::process)
     }
 
     /**

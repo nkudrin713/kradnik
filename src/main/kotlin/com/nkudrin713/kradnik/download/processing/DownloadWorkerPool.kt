@@ -1,7 +1,10 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.observability.BotTelemetry
 import com.nkudrin713.kradnik.observability.RuntimeError
 import kotlinx.coroutines.runBlocking
@@ -20,20 +23,20 @@ internal class DownloadWorkerPool(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val executor = Executors.newFixedThreadPool(workers) { task -> Thread(task, "$category-worker") }
 
-    fun start(claim: () -> DownloadJob?, isProcessing: (Long) -> Boolean, process: suspend (DownloadJob) -> Unit) {
+    fun start(jobs: JobStore, workload: DownloadWorkloadType, process: suspend (DownloadJob) -> Unit) {
         repeat(workers) { index ->
             val id = "$category-${index + 1}"
             runtime.register(id, category)
-            executor.execute { work(id, claim, isProcessing, process) }
+            executor.execute { work(id, jobs, workload, process) }
         }
     }
 
-    private fun work(id: String, claim: () -> DownloadJob?, isProcessing: (Long) -> Boolean, process: suspend (DownloadJob) -> Unit) {
+    private fun work(id: String, jobs: JobStore, workload: DownloadWorkloadType, process: suspend (DownloadJob) -> Unit) {
         try {
             while (!executor.isShutdown && !Thread.currentThread().isInterrupted) {
                 try {
                     runtime.state(id, "IDLE")
-                    val job = claim()
+                    val job = jobs.claimNext(workload)
                     if (job == null) {
                         Thread.sleep(pollDelayMs)
                     } else {
@@ -41,7 +44,7 @@ internal class DownloadWorkerPool(
                         try {
                             runBlocking {
                                 activeDownloads.run(job.id) {
-                                    if (isProcessing(job.id)) process(job)
+                                    if (jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING) process(job)
                                 }
                             }
                         } finally {

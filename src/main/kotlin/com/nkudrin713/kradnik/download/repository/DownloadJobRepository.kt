@@ -28,7 +28,7 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
         value = """
         WITH picked AS (
             SELECT queued.id FROM download_jobs queued
-            WHERE queued.status = 'queued' AND queued.workload_type = 'single'
+            WHERE queued.status = 'queued' AND queued.workload_type = :workload
               AND NOT EXISTS (
                   SELECT 1 FROM download_jobs active
                   WHERE active.telegram_user_id = queued.telegram_user_id AND active.status = 'processing'
@@ -45,30 +45,7 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     """,
         nativeQuery = true,
     )
-    fun claimNextQueuedJob(): DownloadJobEntity?
-
-    @Query(
-        value = """
-        WITH picked AS (
-            SELECT queued.id FROM download_jobs queued
-            WHERE queued.status = 'queued' AND queued.workload_type = 'playlist_audio'
-              AND NOT EXISTS (
-                  SELECT 1 FROM download_jobs active
-                  WHERE active.telegram_user_id = queued.telegram_user_id AND active.status = 'processing'
-              )
-            ORDER BY queued.created_at, queued.id
-            FOR UPDATE OF queued SKIP LOCKED
-            LIMIT 1
-        )
-        UPDATE download_jobs
-        SET status = 'processing', started_at = now(), updated_at = now()
-        FROM picked
-        WHERE download_jobs.id = picked.id
-        RETURNING download_jobs.*
-    """,
-        nativeQuery = true,
-    )
-    fun claimNextQueuedPlaylistJob(): DownloadJobEntity?
+    fun claimNext(workload: String): DownloadJobEntity?
 
     @Query(
         value = """

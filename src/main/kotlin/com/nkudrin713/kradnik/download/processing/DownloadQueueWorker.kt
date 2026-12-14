@@ -17,8 +17,7 @@ import org.springframework.stereotype.Component
 @ConditionalOnProperty(name = ["download.worker.enabled"], havingValue = "true", matchIfMissing = true)
 class DownloadQueueWorker(
     private val jobs: JobStore,
-    private val downloadJobProcessor: DownloadJobProcessor,
-    private val playlistJobProcessor: PlaylistJobProcessor,
+    private val executor: JobExecutor,
     activeDownloads: ActiveDownloadRegistry,
     private val workDirCleaner: WorkDirCleaner,
     @Value($$"${download.workers:3}") private val workers: Int,
@@ -42,8 +41,8 @@ class DownloadQueueWorker(
         val recovered = jobs.requeueProcessingJobs()
         logger.info("Starting {} download and {} playlist workers; recovered {} interrupted jobs", workers, playlistWorkers, recovered)
         try {
-            singles.start(jobs, DownloadWorkloadType.SINGLE, downloadJobProcessor::process)
-            playlists.start(jobs, DownloadWorkloadType.PLAYLIST_AUDIO, playlistJobProcessor::process)
+            singles.start(jobs, DownloadWorkloadType.SINGLE, executor::process)
+            playlists.start(jobs, DownloadWorkloadType.PLAYLIST_AUDIO, executor::process)
         } catch (error: Exception) {
             shutdown()
             throw error

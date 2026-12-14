@@ -69,15 +69,15 @@ class DownloadJobProcessorTest {
     private val spec = job.singlePlan()
     private val prepared = YtDlpPreparedSource(mockk<MediaMetadata>(relaxed = true))
 
-    private fun processor(preflightService: DownloadPreflightService = preflight): DownloadJobProcessor {
+    private fun processor(preflightService: DownloadPreflightService = preflight): JobExecutor {
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))
-        return DownloadJobProcessor(
-            SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk()),
-            cache,
-            sender,
+        val handlers = SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk())
+        return JobExecutor(
+            DownloadJobProcessor(handlers, cache, sender),
+            mockk(),
             JobLifecycle(jobs, progress),
-            progress,
             WorkDirCleaner(root.toString()),
+            JobProgressFactory(progress),
         )
     }
 
@@ -85,7 +85,7 @@ class DownloadJobProcessorTest {
     fun setup() {
         every { jobs.complete(any(), any()) } returns true
         every { jobs.fail(any(), any()) } returns true
-        every { jobs.statusOf(any()) } returns null
+        every { jobs.statusOf(any()) } returns DownloadJobStatus.PROCESSING
         every { cache.find(any()) } returns null
         coEvery { engine.prepare(spec.source) } returns prepared
         every { preflight.check(spec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(spec)
@@ -140,6 +140,32 @@ class DownloadJobProcessorTest {
         verify { jobs.fail(job.id, "too large") }
         coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
         assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun completionWriteFailureDoesNotRepeatDelivery() = runTest {
+        every { jobs.complete(job.id, "file") } throws IllegalStateException("write failed")
+        processor().process(job)
+        coVerify(exactly = 1) { sender.send(any(), any()) }
+        verify(exactly = 1) { jobs.fail(job.id, "write failed") }
+        assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun cancellationAfterClaimSkipsTheEntireDownload() = runTest {
+        every { jobs.statusOf(job.id) } returns DownloadJobStatus.CANCELLED_BY_USER
+        processor().process(job)
+        verify(exactly = 0) { cache.find(any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+        verify(exactly = 0) { jobs.complete(any(), any()) }
+    }
+
+    @Test
+    fun recordsFailureWhenInitialStatusCheckThrows() = runTest {
+        every { jobs.statusOf(job.id) } throws IllegalStateException("status unavailable")
+        processor().process(job)
+        verify { jobs.fail(job.id, "status unavailable") }
+        verify(exactly = 0) { cache.find(any()) }
     }
 
     @Test
@@ -259,7 +285,7 @@ class DownloadJobProcessorTest {
     @Test
     fun userCancellationCleansWithoutCompletionOrFailure() = runTest {
         coEvery { engine.download(any(), any(), any(), any()) } throws CancellationException("cancelled")
-        every { jobs.statusOf(1) } returns DownloadJobStatus.CANCELLED_BY_USER
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING andThen DownloadJobStatus.CANCELLED_BY_USER
 
         processor().process(job)
 

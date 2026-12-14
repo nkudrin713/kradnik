@@ -2,7 +2,6 @@ package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -26,7 +25,7 @@ class PlaylistQueueWorkerTest {
     fun recoveryFailurePreventsBothPoolsFromClaimingJobs() {
         val jobs = mockk<JobStore>()
         every { jobs.requeueProcessingJobs() } throws IllegalStateException("database unavailable")
-        val worker = DownloadQueueWorker(jobs, mockk(), mockk(), ActiveDownloadRegistry(), mockk(relaxed = true), workers = 1, playlistWorkers = 1)
+        val worker = DownloadQueueWorker(jobs, mockk(), ActiveDownloadRegistry(), mockk(relaxed = true), workers = 1, playlistWorkers = 1)
         try {
             assertFailsWith<IllegalStateException> { worker.start() }
         } finally {
@@ -36,11 +35,10 @@ class PlaylistQueueWorkerTest {
     }
 
     @Test
-    fun recoversOnceBeforeBothPoolsAndRoutesPlaylistsToTheirOwnProcessor() {
+    fun recoversOnceBeforeBothPoolsAndForwardsTheClaimedPlaylist() {
         val jobs = mockk<JobStore>()
         val cleaner = mockk<WorkDirCleaner>(relaxed = true)
-        val singles = mockk<DownloadJobProcessor>()
-        val playlists = mockk<PlaylistJobProcessor>()
+        val executor = mockk<JobExecutor>()
         val job = DownloadJob(recipient = JobRecipient(1, 2), id = 1, spec = PlaylistPlan(testSpec().source, "playlist", emptyList()))
         val processed = CountDownLatch(1)
         val polled = CountDownLatch(1)
@@ -50,9 +48,8 @@ class PlaylistQueueWorkerTest {
             null
         }
         every { jobs.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO) } returns job andThen null
-        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
-        coEvery { playlists.process(job) } coAnswers { processed.countDown() }
-        val worker = DownloadQueueWorker(jobs, singles, playlists, ActiveDownloadRegistry(), cleaner, workers = 1, playlistWorkers = 1, pollDelayMs = 1)
+        coEvery { executor.process(job) } coAnswers { processed.countDown() }
+        val worker = DownloadQueueWorker(jobs, executor, ActiveDownloadRegistry(), cleaner, workers = 1, playlistWorkers = 1, pollDelayMs = 1)
         try {
             worker.start()
             assertTrue(polled.await(10, TimeUnit.SECONDS))
@@ -68,7 +65,6 @@ class PlaylistQueueWorkerTest {
             jobs.requeueProcessingJobs()
             jobs.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)
         }
-        coVerify(exactly = 0) { singles.process(any()) }
-        coVerify(exactly = 1) { playlists.process(job) }
+        coVerify(exactly = 1) { executor.process(job) }
     }
 }

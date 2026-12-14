@@ -46,7 +46,7 @@ class PlaylistJobProcessorTest {
         every { find(any()) } returns null
         every { findPlaylistAudio(any(), any()) } returns null
     }
-    private val jobs = mockk<JobStore>()
+    private val jobs = mockk<JobStore> { every { statusOf(1) } returns DownloadJobStatus.PROCESSING }
     private val ytDlp = mockk<YtDlpService>()
     private val audioOptions = listOf("--extractor-args", "youtube:player_client=default")
     private val fileSender = mockk<TelegramPlaylistSender> { coEvery { checkStorage() } returns Unit }
@@ -182,13 +182,12 @@ class PlaylistJobProcessorTest {
         assertFalse(root.resolve("1").exists())
     }
 
-    private fun processor() = PlaylistJobProcessor(
-        telegramDelivery = AudioMessagesPlaylistWorkflow(jobs, PlaylistEntryDownloader(DownloadEngine(testPlatformResolver(ytDlp))), fileSender, cache, WorkDirCleaner(root.toString())),
-        zipDelivery = mockk(),
-        lifecycle = JobLifecycle(jobs, TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))),
-        progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())),
-        workDirCleaner = WorkDirCleaner(root.toString()),
-    )
+    private fun processor(delivery: AudioMessagesPlaylistWorkflow? = null): JobExecutor {
+        val cleaner = WorkDirCleaner(root.toString())
+        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))
+        val audio = delivery ?: AudioMessagesPlaylistWorkflow(jobs, PlaylistEntryDownloader(DownloadEngine(testPlatformResolver(ytDlp))), fileSender, cache, cleaner)
+        return JobExecutor(mockk(), PlaylistJobProcessor(audio, mockk()), JobLifecycle(jobs, progress), cleaner, JobProgressFactory(progress))
+    }
 
     @Test
     fun cancellationBeforeCompletionSuppressesPartialSuccessSummary() = runTest {
@@ -201,9 +200,7 @@ class PlaylistJobProcessorTest {
         )
         coEvery { delivery.run(1, any(), any(), any(), any(), any()) } returns PlaylistDeliveryResult(1, 1, "playlist:1")
         every { jobs.complete(job.id, "playlist:1") } returns false
-        val processor = PlaylistJobProcessor(delivery, mockk(), JobLifecycle(jobs, TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))), TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())), WorkDirCleaner(root.toString()))
-
-        processor.process(job)
+        processor(delivery).process(job)
 
         verify(exactly = 0) { telegram.sendMessage(any(), any()) }
         verify(exactly = 0) { telegram.sendHtmlMessage(any(), any()) }

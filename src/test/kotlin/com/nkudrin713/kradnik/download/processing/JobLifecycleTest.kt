@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
+import com.nkudrin713.kradnik.download.progress.JobNotifications
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testPlatformResolver
@@ -20,11 +21,25 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class JobLifecycleTest {
     private val jobs = mockk<JobStore>(relaxed = true)
     private val sender = mockk<TelegramSender>(relaxed = true)
     private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())))
+
+    @Test
+    fun notificationExceptionDoesNotUndoConfirmedDelivery() {
+        val job = DownloadJob(recipient = JobRecipient(1, 2), id = 1, spec = testSpec())
+        val notifications = mockk<JobNotifications>()
+        every { notifications.completed(job) } throws IllegalStateException("notification unavailable")
+        every { jobs.complete(job.id, "receipt") } returns true
+
+        assertTrue(JobLifecycle(jobs, notifications).complete(job, "receipt"))
+
+        verify(exactly = 1) { notifications.completed(job) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+    }
 
     @Test
     fun failureCannotOverwriteCancellationOrItsStatus() {

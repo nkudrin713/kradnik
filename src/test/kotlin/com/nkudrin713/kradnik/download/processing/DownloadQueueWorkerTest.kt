@@ -3,14 +3,12 @@ package com.nkudrin713.kradnik.download.processing
 import com.nkudrin713.kradnik.admin.AdminRuntime
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
 import com.nkudrin713.kradnik.download.service.JobStore
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verifyOrder
@@ -28,8 +26,7 @@ import kotlin.test.assertTrue
 
 class DownloadQueueWorkerTest {
     private val jobs = mockk<JobStore>(relaxed = true)
-    private val processor = mockk<DownloadJobProcessor>()
-    private val playlistProcessor = mockk<PlaylistJobProcessor>()
+    private val processor = mockk<JobExecutor>()
     private val cleaner = mockk<WorkDirCleaner>(relaxed = true)
     private val activeDownloads = ActiveDownloadRegistry()
     private val runtime = AdminRuntime(true)
@@ -52,7 +49,6 @@ class DownloadQueueWorkerTest {
             claimed.incrementAndGet()
             queue.poll()
         }
-        every { jobs.statusOf(any()) } returns DownloadJobStatus.PROCESSING
         coEvery { processor.process(any()) } coAnswers {
             val job = firstArg<DownloadJob>()
             assertTrue(seen.add(job.id))
@@ -66,7 +62,7 @@ class DownloadQueueWorkerTest {
                 active.decrementAndGet()
             }
         }
-        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 3, pollDelayMs = 1, runtime = runtime)
+        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, playlistWorkers = 1, workers = 3, pollDelayMs = 1, runtime = runtime)
         try {
             worker.start()
             assertTrue(started.await(10, TimeUnit.SECONDS))
@@ -101,11 +97,10 @@ class DownloadQueueWorkerTest {
                 else -> null
             }
         }
-        every { jobs.statusOf(any()) } returns DownloadJobStatus.PROCESSING
         val processed = CountDownLatch(1)
         coEvery { processor.process(match { it.id == 1L }) } throws IllegalStateException("unexpected failure")
         coEvery { processor.process(match { it.id == 2L }) } coAnswers { processed.countDown() }
-        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1, runtime = runtime)
+        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1, runtime = runtime)
         try {
             worker.start()
             assertTrue(processed.await(10, TimeUnit.SECONDS))
@@ -117,28 +112,8 @@ class DownloadQueueWorkerTest {
     }
 
     @Test
-    fun cancellationAfterClaimPreventsProcessing() {
-        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
-        val checked = CountDownLatch(1)
-        every { jobs.statusOf(1) } answers {
-            checked.countDown()
-            DownloadJobStatus.CANCELLED_BY_USER
-        }
-        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1)
-        try {
-            worker.start()
-            assertTrue(checked.await(10, TimeUnit.SECONDS))
-        } finally {
-            worker.shutdown()
-        }
-        coVerify(exactly = 0) { processor.process(any()) }
-        assertFalse(activeDownloads.cancel(1))
-    }
-
-    @Test
     fun shutdownCancelsActiveCoroutineAndRemovesItsRegistration() {
         every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
-        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
         val started = CountDownLatch(1)
         val stopped = CountDownLatch(1)
         coEvery { processor.process(any()) } coAnswers {
@@ -149,7 +124,7 @@ class DownloadQueueWorkerTest {
                 stopped.countDown()
             }
         }
-        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1, runtime = runtime)
+        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1, runtime = runtime)
         try {
             worker.start()
             assertTrue(started.await(10, TimeUnit.SECONDS))

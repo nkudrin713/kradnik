@@ -1,7 +1,6 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
 import com.nkudrin713.kradnik.download.service.JobStore
@@ -43,9 +42,7 @@ internal class DownloadWorkerPool(
                         runtime.busy(id, job.id, job.spec.platform.name)
                         try {
                             runBlocking {
-                                activeDownloads.run(job.id) {
-                                    if (jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING) process(job)
-                                }
+                                activeDownloads.run(job.id) { process(job) }
                             }
                         } finally {
                             runtime.state(id, "IDLE")

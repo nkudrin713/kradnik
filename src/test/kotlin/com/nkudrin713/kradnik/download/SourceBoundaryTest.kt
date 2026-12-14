@@ -40,7 +40,9 @@ import com.nkudrin713.kradnik.download.playlist.PlaylistWorkspaceBudget
 import com.nkudrin713.kradnik.download.playlist.PlaylistZipBuilder
 import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
 import com.nkudrin713.kradnik.download.processing.DownloadJobProcessor
+import com.nkudrin713.kradnik.download.processing.JobExecutor
 import com.nkudrin713.kradnik.download.processing.JobLifecycle
+import com.nkudrin713.kradnik.download.processing.JobProgressFactory
 import com.nkudrin713.kradnik.download.processing.PlaylistJobProcessor
 import com.nkudrin713.kradnik.download.progress.JobNotifications
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -107,7 +109,9 @@ class SourceBoundaryTest {
             override suspend fun sendCached(context: DeliveryContext, type: OutputType, receipt: String): String? = error("No cached result")
         }
 
-        DownloadJobProcessor(handlers, cache, delivery, JobLifecycle(store, notifications), notifications, WorkDirCleaner(directory.toString())).process(job)
+        every { store.statusOf(41) } returns DownloadJobStatus.PROCESSING
+        val single = DownloadJobProcessor(handlers, cache, delivery)
+        JobExecutor(single, mockk(), JobLifecycle(store, notifications), WorkDirCleaner(directory.toString()), JobProgressFactory(notifications)).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)
         verify(exactly = 1) { store.complete(41, "custom-post-receipt") }
@@ -161,12 +165,9 @@ class SourceBoundaryTest {
         val processor = PlaylistJobProcessor(
             AudioMessagesPlaylistWorkflow(store, downloader, delivery, cache, cleaner),
             ZipPlaylistWorkflow(store, downloader, PlaylistZipBuilder(), delivery, limits, cleaner, PlaylistWorkspaceBudget(limits)),
-            JobLifecycle(store, notifications),
-            notifications,
-            cleaner,
         )
 
-        processor.process(job)
+        JobExecutor(mockk(), processor, JobLifecycle(store, notifications), cleaner, JobProgressFactory(notifications)).process(job)
 
         assertTrue(source.downloaded)
         verify(exactly = 1) { store.complete(42, "custom-playlist-receipt") }

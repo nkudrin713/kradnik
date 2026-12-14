@@ -24,5 +24,5 @@ class JobLifecycle(private val jobs: DownloadJobService, private val progress: J
         return true
     }
 
-    fun isUserCancelled(job: DownloadJob): Boolean = jobs.isCancelledByUser(job.requiredId())
+    fun isUserCancelled(job: DownloadJob): Boolean = jobs.isCancelledByUser(job.id)
 }

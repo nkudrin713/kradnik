@@ -15,7 +15,7 @@ class JobProgressFactory(private val notifications: JobNotifications, private va
         val delivery = notifications.forJob(job)
         return object : JobProgress {
             override fun update(phase: DownloadPhase) {
-                telemetry.phase(job.requiredId(), phase)
+                telemetry.phase(job.id, phase)
                 delivery.update(phase)
             }
 

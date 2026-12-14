@@ -14,7 +14,7 @@ data class JobRecipient(
 /** Persistent request and queue state. Audio metadata is local to one processing call; full-post text survives retries. */
 class DownloadJob(
     val spec: DownloadPlan,
-    var id: Long? = null,
+    val id: Long,
     val recipient: JobRecipient,
     val statusAddress: MessageAddress? = null,
     val telegramUpdateId: Int? = null,
@@ -30,6 +30,4 @@ class DownloadJob(
 ) {
     fun singlePlan(): SinglePlan = requireNotNull(spec as? SinglePlan) { "Expected a single download" }
     fun playlistPlan(): PlaylistPlan = requireNotNull(spec as? PlaylistPlan) { "Expected a playlist" }
-
-    fun requiredId(): Long = requireNotNull(id)
 }

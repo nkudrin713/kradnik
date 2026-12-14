@@ -7,7 +7,7 @@ import java.util.Optional
 
 /** Persistence operations used by job scenarios; locks participate in the caller's short transaction. */
 interface JobStore {
-    fun save(job: DownloadJob): DownloadJob
+    fun insert(command: CreateDownloadJobCommand): DownloadJob
     fun findById(jobId: Long): Optional<DownloadJob>
     fun findByTelegramUpdateId(telegramUpdateId: Int): DownloadJob?
     fun findByRetryOfJobId(jobId: Long): DownloadJob?

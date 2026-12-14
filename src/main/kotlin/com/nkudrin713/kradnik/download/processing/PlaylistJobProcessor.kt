@@ -28,13 +28,13 @@ class PlaylistJobProcessor(
         var outputDir: Path? = null
         try {
             val request = job.playlistPlan()
-            outputDir = workDirCleaner.create(job.requiredId())
+            outputDir = workDirCleaner.create(job.id)
             val jobProgress = jobProgressFactory.forJob(job)
             val context = DeliveryContext.fromJob(job)
             jobProgress.update(DownloadPhase.DOWNLOADING)
             val result = when (request.deliveryMode) {
-                PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.requiredId(), request, job.playlistResults, context, outputDir, jobProgress)
-                PlaylistDeliveryMode.ZIP -> zipDelivery.run(job.requiredId(), request, context, outputDir, jobProgress)
+                PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.id, request, job.playlistResults, context, outputDir, jobProgress)
+                PlaylistDeliveryMode.ZIP -> zipDelivery.run(job.id, request, context, outputDir, jobProgress)
             } ?: return
             if (!lifecycle.complete(job, result.receipt)) return
             progress.playlistSummary(job, result)

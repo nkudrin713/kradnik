@@ -89,7 +89,7 @@ class SourceBoundaryTest {
         val limits = TelegramUploadLimits(100)
         val handlers = SingleMediaHandlers(mockk(), mockk(), mockk(), mockk(), PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk()))
         val store = mockk<JobStore>()
-        every { store.save(any()) } answers { firstArg<DownloadJob>().apply { id = 41 } }
+        every { store.insert(any()) } answers { firstArg<CreateDownloadJobCommand>().let { DownloadJob(id = 41, spec = it.spec, recipient = it.recipient) } }
         every { store.complete(41, "custom-post-receipt") } returns 1
         val jobs = DownloadJobService(store)
         val selected = source.select(source.spec, MediaSelection.Post("Text"))
@@ -124,10 +124,9 @@ class SourceBoundaryTest {
         val initial = source.playlist("https://fixture.test/list", "320K")
         val selected = initial.copy(deliveryMode = mode, entries = initial.entries + initial.entries.single().copy(position = 2))
         val store = mockk<JobStore>()
-        every { store.save(any()) } answers {
-            firstArg<DownloadJob>().apply {
-                id = 42
-                status = DownloadJobStatus.PROCESSING
+        every { store.insert(any()) } answers {
+            firstArg<CreateDownloadJobCommand>().let {
+                DownloadJob(id = 42, spec = it.spec, recipient = it.recipient, status = DownloadJobStatus.PROCESSING)
             }
         }
         val jobs = DownloadJobService(store)
@@ -182,10 +181,9 @@ class SourceBoundaryTest {
             failure = DownloadFailure(DownloadFailureReason.SOURCE_UNAVAILABLE, "Произвольная диагностика", playlistFailure = PlaylistItemFailure.PRIVATE)
         }
         val store = mockk<JobStore>()
-        every { store.save(any()) } answers {
-            firstArg<DownloadJob>().apply {
-                id = 43
-                status = DownloadJobStatus.PROCESSING
+        every { store.insert(any()) } answers {
+            firstArg<CreateDownloadJobCommand>().let {
+                DownloadJob(id = 43, spec = it.spec, recipient = it.recipient, status = DownloadJobStatus.PROCESSING)
             }
         }
         val jobs = DownloadJobService(store)

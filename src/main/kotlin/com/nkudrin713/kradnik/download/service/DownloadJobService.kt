@@ -31,15 +31,7 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
             is SinglePlan -> plan.copy(cacheKey = ResultKeyFactory.forNewJob(plan.cacheKey, plan.outputType))
             is PlaylistPlan -> plan
         }
-        return downloadJobRepository.save(
-            DownloadJob(
-                spec = spec,
-                recipient = command.recipient,
-                statusAddress = command.statusAddress,
-                telegramUpdateId = command.telegramUpdateId,
-                retryOfJobId = command.retryOfJobId,
-            ),
-        )
+        return downloadJobRepository.insert(command.copy(spec = spec))
     }
 
     @Transactional(readOnly = true)
@@ -103,10 +95,10 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
     fun recoverInterruptedJobs(): Int = downloadJobRepository.requeueProcessingJobs()
 
     @Transactional
-    fun markCompleted(job: DownloadJob, telegramFileId: String): Boolean = downloadJobRepository.complete(job.requiredId(), telegramFileId) == 1
+    fun markCompleted(job: DownloadJob, telegramFileId: String): Boolean = downloadJobRepository.complete(job.id, telegramFileId) == 1
 
     @Transactional
-    fun markFailed(job: DownloadJob, errorMessage: String): Boolean = downloadJobRepository.fail(job.requiredId(), errorMessage.take(1000)) == 1
+    fun markFailed(job: DownloadJob, errorMessage: String): Boolean = downloadJobRepository.fail(job.id, errorMessage.take(1000)) == 1
 
     @Transactional
     fun cancelByUser(jobId: Long, telegramUserId: Long): Boolean = downloadJobRepository.cancelByUser(jobId, telegramUserId) == 1

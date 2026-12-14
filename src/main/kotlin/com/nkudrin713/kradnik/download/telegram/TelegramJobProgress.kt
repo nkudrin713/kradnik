@@ -47,11 +47,11 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                     DownloadPhase.UPLOADING -> TelegramDownloadStatus.UPLOADING
                 }
                 if (job.spec is PlaylistPlan) {
-                    sender.editPlaylistProgress(address, withWarning(messages.text(job.recipient.language, status.message)), job.requiredId(), job.recipient.language) {
-                        jobs.isProcessing(job.requiredId())
+                    sender.editPlaylistProgress(address, withWarning(messages.text(job.recipient.language, status.message)), job.id, job.recipient.language) {
+                        jobs.isProcessing(job.id)
                     }
                 } else {
-                    sender.editJobStatus(address, status, job.requiredId(), job.recipient.language)
+                    sender.editJobStatus(address, status, job.id, job.recipient.language)
                 }
             }
         }
@@ -59,7 +59,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
         @Synchronized
         override fun playlist(progress: PlaylistProgress) {
             bestEffort(job) {
-                if (!jobs.isProcessing(job.requiredId())) return@bestEffort
+                if (!jobs.isProcessing(job.id)) return@bestEffort
                 val newWarning = progress.longWait && longWaitWarning == null
                 if (newWarning) {
                     val message = if (progress.total == 1) MessageKey.PLAYLIST_LONG_ITEM_WARNING else MessageKey.PLAYLIST_LONG_WARNING
@@ -72,7 +72,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 val active = progress.active.take(2).joinToString("\n") { "${it.position}. ${it.title.take(160)}" }
                 val detail = if (active.isBlank()) "" else "\n\n" + messages.text(job.recipient.language, MessageKey.PLAYLIST_ACTIVE_ITEMS, active)
                 val address = job.statusAddress ?: return@bestEffort
-                sender.editPlaylistProgress(address, withWarning(text + detail), job.requiredId(), job.recipient.language) { jobs.isProcessing(job.requiredId()) }
+                sender.editPlaylistProgress(address, withWarning(text + detail), job.id, job.recipient.language) { jobs.isProcessing(job.id) }
             }
         }
     }
@@ -96,7 +96,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
         }
         bestEffort(job) {
             val address = job.statusAddress ?: return@bestEffort
-            sender.editFailure(address, messages.text(job.recipient.language, status.message), retryToken(job, address), job.recipient.language, job.requiredId())
+            sender.editFailure(address, messages.text(job.recipient.language, status.message), retryToken(job, address), job.recipient.language, job.id)
         }
     }
 
@@ -134,7 +134,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 else -> TelegramDownloadStatus.forFailure((error as? DownloadFailure)?.reason).message
             }
             val address = job.statusAddress ?: return@bestEffort
-            sender.editFailure(address, messages.text(job.recipient.language, key), retryToken(job, address), job.recipient.language, job.requiredId())
+            sender.editFailure(address, messages.text(job.recipient.language, key), retryToken(job, address), job.recipient.language, job.id)
         }
     }
 
@@ -168,7 +168,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
         }
         try {
             if (retryCount > 0 || repeatToken != null) {
-                sender.editPlaylistReport(address, report.first(), job.requiredId(), job.recipient.language, retryCount, includeZip, repeatToken)
+                sender.editPlaylistReport(address, report.first(), job.id, job.recipient.language, retryCount, includeZip, repeatToken)
             } else {
                 sender.editFinalMessage(address, report.first(), html = true)
             }
@@ -181,7 +181,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
 
     private fun sendReport(job: DownloadJob, html: String, retryCount: Int, includeZip: Boolean) {
         if (retryCount > 0) {
-            sender.sendPlaylistReport(job.recipient.chatId, html, job.requiredId(), job.recipient.language, retryCount, includeZip)
+            sender.sendPlaylistReport(job.recipient.chatId, html, job.id, job.recipient.language, retryCount, includeZip)
         } else {
             sender.sendHtmlMessage(job.recipient.chatId, html)
         }

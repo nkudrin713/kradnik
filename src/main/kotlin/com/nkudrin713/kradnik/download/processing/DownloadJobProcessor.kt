@@ -40,9 +40,9 @@ class DownloadJobProcessor(
                     return
                 }
             }
-            outputDir = workDirCleaner.create(job.requiredId())
+            outputDir = workDirCleaner.create(job.id)
             val jobProgress = jobProgressFactory.forJob(job)
-            val artifact = handlers.forOutput(request.outputType).produce(request, outputDir, job.requiredId(), jobProgress)
+            val artifact = handlers.forOutput(request.outputType).produce(request, outputDir, job.id, jobProgress)
             jobProgress.update(DownloadPhase.UPLOADING)
             val receipt = sender.send(context, artifact)
             lifecycle.complete(job, receipt)

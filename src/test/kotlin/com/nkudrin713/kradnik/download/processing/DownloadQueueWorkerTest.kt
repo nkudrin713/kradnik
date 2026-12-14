@@ -48,7 +48,7 @@ class DownloadQueueWorkerTest {
         every { jobs.isProcessing(any()) } returns true
         coEvery { processor.process(any()) } coAnswers {
             val job = firstArg<DownloadJob>()
-            assertTrue(seen.add(job.requiredId()))
+            assertTrue(seen.add(job.id))
             val current = active.incrementAndGet()
             maximum.accumulateAndGet(current, ::maxOf)
             started.countDown()

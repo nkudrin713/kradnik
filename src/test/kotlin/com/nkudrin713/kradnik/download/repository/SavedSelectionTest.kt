@@ -18,7 +18,7 @@ class SavedSelectionTest {
     private fun enqueue(json: String): DownloadJob {
         val option = DownloadChoiceOptionsJsonConverter().convertToEntityAttribute(json).single()
         val repository = mockk<DownloadJobRepository>()
-        every { repository.save(any<DownloadJobEntity>()) } answers { firstArg() }
+        every { repository.save(any<DownloadJobEntity>()) } answers { firstArg<DownloadJobEntity>().apply { id = 42 } }
         val jobs = DownloadJobService(JpaJobStore(repository))
         val job = assertNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(11, 22), spec = option.spec)))
         when (val plan = option.spec) {

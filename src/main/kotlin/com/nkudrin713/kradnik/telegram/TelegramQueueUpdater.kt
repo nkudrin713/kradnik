@@ -20,13 +20,13 @@ class TelegramQueueUpdater(private val jobs: DownloadJobService, private val sen
             logger.warn("Queue status refresh failed", error)
             return
         }
-        positions.keys.retainAll(queued.map { it.requiredId() }.toSet())
+        positions.keys.retainAll(queued.map { it.id }.toSet())
         val counters = mutableMapOf<DownloadWorkloadType, Long>()
         val updates = mutableListOf<Pair<com.nkudrin713.kradnik.download.domain.DownloadJob, Long>>()
         for (job in queued) {
             val position = (counters[job.spec.workloadType] ?: 0L) + 1
             counters[job.spec.workloadType] = position
-            val id = job.requiredId()
+            val id = job.id
             if (positions[id] != position) updates += job to position
         }
         if (updates.isEmpty()) return
@@ -34,7 +34,7 @@ class TelegramQueueUpdater(private val jobs: DownloadJobService, private val sen
         for (index in 0 until minOf(20, updates.size)) {
             val offset = (start + index) % updates.size
             val (job, position) = updates[offset]
-            val id = job.requiredId()
+            val id = job.id
             nextOffset = (offset + 1) % updates.size
             val address = job.statusAddress ?: continue
             try {

@@ -8,6 +8,7 @@ class DownloadSpecTest {
     @Test
     fun createsExecutionRequestFromJobSnapshot() {
         val actual = DownloadJob(
+            id = 1,
             recipient = JobRecipient(0, 0),
             spec = testSpec().copy(
                 source = testSpec().source.copy(

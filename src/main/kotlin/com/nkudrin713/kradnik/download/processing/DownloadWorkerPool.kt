@@ -37,11 +37,11 @@ internal class DownloadWorkerPool(
                     if (job == null) {
                         Thread.sleep(pollDelayMs)
                     } else {
-                        runtime.busy(id, job.requiredId(), job.spec.platform.name)
+                        runtime.busy(id, job.id, job.spec.platform.name)
                         try {
                             runBlocking {
-                                activeDownloads.run(job.requiredId()) {
-                                    if (isProcessing(job.requiredId())) process(job)
+                                activeDownloads.run(job.id) {
+                                    if (isProcessing(job.id)) process(job)
                                 }
                             }
                         } finally {

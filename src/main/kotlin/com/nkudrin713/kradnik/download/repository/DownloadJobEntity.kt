@@ -10,6 +10,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.persistence.BotLanguageConverter
 import jakarta.persistence.Column
@@ -131,7 +132,6 @@ class DownloadJobEntity(
     @Column(name = "started_at")
     var startedAt: Instant? = null,
 ) {
-    fun requiredId(): Long = requireNotNull(id)
     fun toJob(): DownloadJob = DownloadJob(
         spec = SavedPlan(
             originalUrl = originalUrl,
@@ -148,7 +148,7 @@ class DownloadJobEntity(
             extraArgs = downloadExtraArgs,
             postText = sourcePostText,
         ).toPlan(),
-        id = id,
+        id = requireNotNull(id) { "Cannot load a job before insert" },
         recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language),
         statusAddress = MessageAddress.from(telegramChatId, telegramStatusMessageId, telegramInlineMessageId),
         telegramUpdateId = telegramUpdateId,
@@ -164,10 +164,9 @@ class DownloadJobEntity(
     )
 
     companion object {
-        fun from(value: DownloadJob): DownloadJobEntity {
+        fun from(value: CreateDownloadJobCommand): DownloadJobEntity {
             val saved = SavedPlan.from(value.spec)
             return DownloadJobEntity(
-                id = value.id,
                 telegramUserId = value.recipient.userId,
                 telegramChatId = value.recipient.chatId,
                 telegramUpdateId = value.telegramUpdateId,
@@ -179,24 +178,16 @@ class DownloadJobEntity(
                 cacheKey = saved.cacheKey,
                 outputType = saved.outputType,
                 platform = saved.platform,
-                status = value.status,
                 sourcePostText = saved.postText,
                 workloadType = saved.workloadType,
                 playlistDeliveryMode = saved.playlistDeliveryMode,
                 playlistTitle = saved.playlistTitle,
                 playlistEntries = saved.playlistEntries,
-                playlistResults = value.playlistResults,
                 downloadPreset = saved.presetName,
                 selectedFormat = saved.formatSelector,
                 downloadExtraArgs = saved.extraArgs,
-                telegramFileId = value.telegramFileId,
                 telegramStatusMessageId = (value.statusAddress as? MessageAddress.Chat)?.messageId,
                 telegramInlineMessageId = (value.statusAddress as? MessageAddress.Inline)?.inlineMessageId,
-                errorMessage = value.errorMessage,
-                createdAt = value.createdAt,
-                updatedAt = value.updatedAt,
-                completedAt = value.completedAt,
-                startedAt = value.startedAt,
             )
         }
     }

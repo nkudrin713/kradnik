@@ -55,7 +55,7 @@ class TelegramDownloadStarterTest {
     fun disabledPlatformRejectsPlaylistRetryWithoutStatusOrJob() {
         every { availability.requireEnabled(DownloadPlatform.YOUTUBE) } throws PlatformDisabledException(DownloadPlatform.YOUTUBE)
 
-        assertFailsWith<PlatformDisabledException> { starter.retryPlaylist(DownloadJob(recipient = JobRecipient(0, 0), spec = testSpec()), 300, 400, PlaylistDeliveryMode.ZIP) }
+        assertFailsWith<PlatformDisabledException> { starter.retryPlaylist(DownloadJob(id = 1, recipient = JobRecipient(0, 0), spec = testSpec()), 300, 400, PlaylistDeliveryMode.ZIP) }
 
         verify(exactly = 0) { telegramSender.sendStatus(any(), any(), any()) }
         verify(exactly = 0) { downloadJobService.createRetryJob(any(), any(), any(), any(), any(), any()) }

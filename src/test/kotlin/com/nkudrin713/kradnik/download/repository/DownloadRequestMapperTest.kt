@@ -54,6 +54,7 @@ class DownloadRequestMapperTest {
     @Test
     fun queuedJobIsNotReversionedAndExecutionQualityDoesNotMutateItsSnapshot() {
         val job = DownloadJob(
+            id = 1,
             recipient = JobRecipient(0, 0),
             spec = testSpec().copy(
                 source = testSpec().source.copy(
@@ -78,6 +79,7 @@ class DownloadRequestMapperTest {
     fun playlistUsesSavedPresetAndQualityAcrossRestarts() {
         for (quality in listOf("96K", "320K")) {
             val job = DownloadJob(
+                id = 1,
                 recipient = JobRecipient(0, 0),
                 spec = PlaylistPlan(
                     source = testSpec().source.copy(
@@ -103,6 +105,7 @@ class DownloadRequestMapperTest {
         val entries = listOf(PlaylistAudioEntry(3, "id", "url", "Title", 60))
         val results = listOf(PlaylistAudioResult(3, error = "Unavailable"))
         val job = DownloadJob(
+            id = 1,
             recipient = JobRecipient(0, 0),
             playlistResults = results,
             spec = PlaylistPlan(
@@ -119,6 +122,6 @@ class DownloadRequestMapperTest {
         assertEquals("Playlist", request.title)
         assertEquals(PlaylistDeliveryMode.ZIP, request.deliveryMode)
         assertFailsWith<IllegalArgumentException> { job.singlePlan() }
-        assertFailsWith<IllegalArgumentException> { DownloadJob(recipient = JobRecipient(0, 0), spec = testSpec()).playlistPlan() }
+        assertFailsWith<IllegalArgumentException> { DownloadJob(id = 1, recipient = JobRecipient(0, 0), spec = testSpec()).playlistPlan() }
     }
 }

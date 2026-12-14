@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import org.springframework.stereotype.Repository
@@ -23,7 +24,7 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
         return repository.findCachedPlaylistFile(sourceId, settings.presetName, settings.formatSelector, args)
     }
 
-    override fun save(job: DownloadJob): DownloadJob = repository.save(DownloadJobEntity.from(job)).toJob()
+    override fun insert(command: CreateDownloadJobCommand): DownloadJob = repository.save(DownloadJobEntity.from(command)).toJob()
     override fun findById(jobId: Long) = repository.findById(jobId).map(DownloadJobEntity::toJob)
     override fun findByTelegramUpdateId(telegramUpdateId: Int) = repository.findByTelegramUpdateId(telegramUpdateId)?.toJob()
     override fun findByRetryOfJobId(jobId: Long) = repository.findByRetryOfJobId(jobId)?.toJob()

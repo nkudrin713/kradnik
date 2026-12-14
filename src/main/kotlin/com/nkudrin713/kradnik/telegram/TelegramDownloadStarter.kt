@@ -72,7 +72,7 @@ class TelegramDownloadStarter(
         val chatId = source.recipient.chatId
         val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.recipient.language)
         val created = try {
-            downloadJobService.createRetryJob(source.requiredId(), telegramUserId, chatId, telegramUpdateId, statusMessageId, deliveryMode)
+            downloadJobService.createRetryJob(source.id, telegramUserId, chatId, telegramUpdateId, statusMessageId, deliveryMode)
         } catch (error: Exception) {
             deleteStatusBestEffort(chatId, statusMessageId)
             throw error
@@ -88,9 +88,9 @@ class TelegramDownloadStarter(
     private fun showQueuedStatus(created: DownloadJob) {
         val jobAddress = requireNotNull(created.statusAddress)
         runCatching {
-            downloadJobService.queuePosition(created.requiredId())?.let { position ->
-                telegramSender.editQueuedJob(jobAddress, created.requiredId(), created.recipient.language, created.spec.workloadType, position) {
-                    downloadJobService.isQueued(created.requiredId())
+            downloadJobService.queuePosition(created.id)?.let { position ->
+                telegramSender.editQueuedJob(jobAddress, created.id, created.recipient.language, created.spec.workloadType, position) {
+                    downloadJobService.isQueued(created.id)
                 }
             }
         }.onFailure {

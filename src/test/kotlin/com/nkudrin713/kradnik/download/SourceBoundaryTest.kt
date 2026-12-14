@@ -74,7 +74,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Optional
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -131,7 +130,8 @@ class SourceBoundaryTest {
         }
         val jobs = DownloadJobService(store)
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
-        every { store.findById(42) } returns Optional.of(job)
+        every { store.findById(42) } returns job
+        every { store.statusOf(42) } returns DownloadJobStatus.PROCESSING
         every { store.savePlaylistResult(42, any()) } answers {
             synchronized(job) { job.playlistResults += secondArg<PlaylistAudioResult>() }
             true
@@ -188,7 +188,8 @@ class SourceBoundaryTest {
         }
         val jobs = DownloadJobService(store)
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = source.playlist("https://fixture.test/list", "320K"))))
-        every { store.findById(43) } returns Optional.of(job)
+        every { store.findById(43) } returns job
+        every { store.statusOf(43) } returns DownloadJobStatus.PROCESSING
         every { store.savePlaylistResult(43, any()) } answers {
             job.playlistResults += secondArg<PlaylistAudioResult>()
             true

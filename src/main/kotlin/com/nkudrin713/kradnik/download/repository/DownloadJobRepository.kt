@@ -10,6 +10,9 @@ import org.springframework.data.jpa.repository.Query
 interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     fun findAllByStatusOrderByCreatedAtAscIdAsc(status: DownloadJobStatus): List<DownloadJobEntity>
 
+    @Query("SELECT job.status FROM DownloadJob job WHERE job.id = :jobId")
+    fun statusOf(jobId: Long): DownloadJobStatus?
+
     fun findByTelegramUpdateId(telegramUpdateId: Int): DownloadJobEntity?
 
     fun findByRetryOfJobId(retryOfJobId: Long): DownloadJobEntity?

@@ -3,12 +3,12 @@ package com.nkudrin713.kradnik.download.service
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
-import java.util.Optional
 
 /** Persistence operations used by job scenarios; locks participate in the caller's short transaction. */
 interface JobStore {
     fun insert(command: CreateDownloadJobCommand): DownloadJob
-    fun findById(jobId: Long): Optional<DownloadJob>
+    fun findById(jobId: Long): DownloadJob?
+    fun statusOf(jobId: Long): DownloadJobStatus?
     fun findByTelegramUpdateId(telegramUpdateId: Int): DownloadJob?
     fun findByRetryOfJobId(jobId: Long): DownloadJob?
     fun findForUpdate(jobId: Long): DownloadJob?

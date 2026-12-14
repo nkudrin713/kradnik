@@ -36,7 +36,7 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
 
     @Transactional(readOnly = true)
     fun retrySource(jobId: Long, telegramUserId: Long, telegramChatId: Long): DownloadJob? {
-        val job = downloadJobRepository.findById(jobId).orElse(null) ?: return null
+        val job = downloadJobRepository.findById(jobId) ?: return null
         return job.takeIf { it.canRetry(telegramUserId, telegramChatId) }
     }
 
@@ -104,16 +104,16 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
     fun cancelByUser(jobId: Long, telegramUserId: Long): Boolean = downloadJobRepository.cancelByUser(jobId, telegramUserId) == 1
 
     @Transactional(readOnly = true)
-    fun findJob(jobId: Long): DownloadJob? = downloadJobRepository.findById(jobId).orElse(null)
+    fun findJob(jobId: Long): DownloadJob? = downloadJobRepository.findById(jobId)
 
     @Transactional(readOnly = true)
-    fun isProcessing(jobId: Long): Boolean = downloadJobRepository.findById(jobId).orElse(null)?.status == DownloadJobStatus.PROCESSING
+    fun isProcessing(jobId: Long): Boolean = downloadJobRepository.statusOf(jobId) == DownloadJobStatus.PROCESSING
 
     @Transactional(readOnly = true)
-    fun isQueued(jobId: Long): Boolean = downloadJobRepository.findById(jobId).orElse(null)?.status == DownloadJobStatus.QUEUED
+    fun isQueued(jobId: Long): Boolean = downloadJobRepository.statusOf(jobId) == DownloadJobStatus.QUEUED
 
     @Transactional(readOnly = true)
-    fun isCancelledByUser(jobId: Long): Boolean = downloadJobRepository.findById(jobId).orElse(null)?.status == DownloadJobStatus.CANCELLED_BY_USER
+    fun isCancelledByUser(jobId: Long): Boolean = downloadJobRepository.statusOf(jobId) == DownloadJobStatus.CANCELLED_BY_USER
 
     @Transactional
     fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean = downloadJobRepository.savePlaylistResult(jobId, result)

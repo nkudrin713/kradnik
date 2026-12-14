@@ -25,7 +25,8 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     }
 
     override fun insert(command: CreateDownloadJobCommand): DownloadJob = repository.save(DownloadJobEntity.from(command)).toJob()
-    override fun findById(jobId: Long) = repository.findById(jobId).map(DownloadJobEntity::toJob)
+    override fun findById(jobId: Long) = repository.findById(jobId).orElse(null)?.toJob()
+    override fun statusOf(jobId: Long) = repository.statusOf(jobId)
     override fun findByTelegramUpdateId(telegramUpdateId: Int) = repository.findByTelegramUpdateId(telegramUpdateId)?.toJob()
     override fun findByRetryOfJobId(jobId: Long) = repository.findByRetryOfJobId(jobId)?.toJob()
     override fun findForUpdate(jobId: Long) = repository.findForUpdate(jobId)?.toJob()

@@ -109,6 +109,23 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun statusChecksIgnorePlaylistPayloadsAndHandleMissingJobs() {
+        val saved = persistJob(job("status"))
+        jdbcTemplate.update("UPDATE download_jobs SET playlist_results_json = ? WHERE id = ?", "invalid-json", saved.id)
+        try {
+            assertTrue(downloadJobService.isQueued(saved.id))
+            assertTrue(!downloadJobService.isProcessing(saved.id))
+            assertTrue(!downloadJobService.isCancelledByUser(saved.id))
+        } finally {
+            jdbcTemplate.update("UPDATE download_jobs SET playlist_results_json = ? WHERE id = ?", "[]", saved.id)
+        }
+        assertTrue(!downloadJobService.isQueued(-1))
+        assertTrue(!downloadJobService.isProcessing(-1))
+        assertTrue(!downloadJobService.isCancelledByUser(-1))
+        assertNull(downloadJobService.findJob(-1))
+    }
+
+    @Test
     fun persistsRetryLinkAndReadsOnlyQueuedJobsInStableOrder() {
         val token = persistSession(
             DownloadChoiceSession(telegramUserId = 10, telegramChatId = 20, telegramMenuMessageId = 30, retryUrl = "https://youtu.be/original"),

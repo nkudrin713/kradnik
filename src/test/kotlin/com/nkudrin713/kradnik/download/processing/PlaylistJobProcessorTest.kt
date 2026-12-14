@@ -16,7 +16,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
 import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
@@ -46,7 +46,7 @@ class PlaylistJobProcessorTest {
         every { find(any()) } returns null
         every { findPlaylistAudio(any(), any()) } returns null
     }
-    private val jobs = mockk<DownloadJobService>()
+    private val jobs = mockk<JobStore>()
     private val ytDlp = mockk<YtDlpService>()
     private val audioOptions = listOf("--extractor-args", "youtube:player_client=default")
     private val fileSender = mockk<TelegramPlaylistSender> { coEvery { checkStorage() } returns Unit }
@@ -75,9 +75,9 @@ class PlaylistJobProcessorTest {
             results += secondArg<PlaylistAudioResult>()
             true
         }
-        every { jobs.isProcessing(1) } returns true
-        every { jobs.findJob(1) } answers { job.apply { playlistResults = results.toList() } }
-        every { jobs.markCompleted(job, "playlist:2") } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
+        every { jobs.findById(1) } answers { job.apply { playlistResults = results.toList() } }
+        every { jobs.complete(job.id, "playlist:2") } returns true
         coEvery { fileSender.sendPlaylistAudios(any(), any(), any()) } returns "playlist:2"
 
         processor().process(job)
@@ -90,7 +90,7 @@ class PlaylistJobProcessorTest {
             )
         }
         coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
-        verify { jobs.markCompleted(job, "playlist:2") }
+        verify { jobs.complete(job.id, "playlist:2") }
         verify { telegram.editFinalMessage(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(20, 22), "✅ Sent 2 of 2") }
         assertFalse(root.resolve("1").exists())
     }
@@ -108,7 +108,7 @@ class PlaylistJobProcessorTest {
             ),
         )
         every { cache.find(any()) } returns null
-        every { jobs.markFailed(job, any()) } returns true
+        every { jobs.fail(job.id, any()) } returns true
         coEvery { fileSender.checkStorage() } throws IllegalStateException("chat not found")
 
         processor().process(job)
@@ -136,10 +136,10 @@ class PlaylistJobProcessorTest {
             ),
         )
         every { cache.find(any()) } returns null
-        every { jobs.isProcessing(1) } returns true
-        every { jobs.findJob(1) } returns job
-        every { jobs.markCompleted(job, "playlist:1") } returns true
-        every { jobs.markFailed(job, any()) } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
+        every { jobs.findById(1) } returns job
+        every { jobs.complete(job.id, "playlist:1") } returns true
+        every { jobs.fail(job.id, any()) } returns true
         every { jobs.savePlaylistResult(1, any()) } answers {
             synchronized(job) { job.playlistResults += secondArg<PlaylistAudioResult>() }
             true
@@ -200,7 +200,7 @@ class PlaylistJobProcessorTest {
             spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
         )
         coEvery { delivery.run(1, any(), any(), any(), any(), any()) } returns PlaylistDeliveryResult(1, 1, "playlist:1")
-        every { jobs.markCompleted(job, "playlist:1") } returns false
+        every { jobs.complete(job.id, "playlist:1") } returns false
         val processor = PlaylistJobProcessor(delivery, mockk(), JobLifecycle(jobs, TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))), TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())), WorkDirCleaner(root.toString()))
 
         processor.process(job)
@@ -208,7 +208,7 @@ class PlaylistJobProcessorTest {
         verify(exactly = 0) { telegram.sendMessage(any(), any()) }
         verify(exactly = 0) { telegram.sendHtmlMessage(any(), any()) }
         verify(exactly = 0) { telegram.deleteMessage(any(), any()) }
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -230,9 +230,9 @@ class PlaylistJobProcessorTest {
             ),
         )
         every { cache.find(any()) } returns null
-        every { jobs.isProcessing(1) } returns true
-        every { jobs.findJob(1) } returns job
-        every { jobs.markCompleted(job, "playlist:2") } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
+        every { jobs.findById(1) } returns job
+        every { jobs.complete(job.id, "playlist:2") } returns true
         every { jobs.savePlaylistResult(1, any()) } answers {
             assertTrue(Files.exists(root.resolve("1/2/track.mp3")))
             job.playlistResults += secondArg<PlaylistAudioResult>()
@@ -257,7 +257,7 @@ class PlaylistJobProcessorTest {
 
         coVerify(exactly = 1) { ytDlp.download(match { it.ref.originalUrl == "https://youtu.be/two" }, any(), audioOptions) }
         coVerify { fileSender.sendPlaylistAudios(DeliveryContext.fromJob(job), job.playlistPlan().entries, match { it.map(PlaylistAudioResult::fileId) == listOf("saved-file", "new-file") }) }
-        verify { jobs.markCompleted(job, "playlist:2") }
+        verify { jobs.complete(job.id, "playlist:2") }
         assertFalse(root.resolve("1").exists())
     }
 }

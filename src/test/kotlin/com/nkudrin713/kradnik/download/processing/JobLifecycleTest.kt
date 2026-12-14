@@ -8,7 +8,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testPlatformResolver
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -22,15 +22,15 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 
 class JobLifecycleTest {
-    private val jobs = mockk<DownloadJobService>(relaxed = true)
+    private val jobs = mockk<JobStore>(relaxed = true)
     private val sender = mockk<TelegramSender>(relaxed = true)
     private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())))
 
     @Test
     fun failureCannotOverwriteCancellationOrItsStatus() {
         val job = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
-        every { jobs.markFailed(job, any()) } returns false
-        every { jobs.markCompleted(job, any()) } returns false
+        every { jobs.fail(job.id, any()) } returns false
+        every { jobs.complete(job.id, any()) } returns false
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "limit"))
         assertFalse(lifecycle.complete(job, "file"))
         verify(exactly = 0) { sender.editStatus(any<Long>(), any(), any(), any()) }
@@ -47,7 +47,7 @@ class JobLifecycleTest {
             id = 2,
             spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
         )
-        every { jobs.markFailed(any(), any()) } returns true
+        every { jobs.fail(any(), any()) } returns true
         val failure = DownloadFailure(DownloadFailureReason.AUTHENTICATION_REQUIRED, "login")
         lifecycle.fail(single, failure)
         lifecycle.fail(playlist, failure)
@@ -57,7 +57,7 @@ class JobLifecycleTest {
 
     @Test
     fun actionableFailuresReachChatAndInlineStatusesInEveryLanguage() {
-        every { jobs.markFailed(any(), any()) } returns true
+        every { jobs.fail(any(), any()) } returns true
         val statuses = mapOf(
             DownloadFailureReason.FORMAT_UNAVAILABLE to TelegramDownloadStatus.FORMAT_UNAVAILABLE,
             DownloadFailureReason.AUTHENTICATION_REQUIRED to TelegramDownloadStatus.AUTHENTICATION_REQUIRED,

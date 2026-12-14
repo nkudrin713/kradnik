@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -19,7 +20,7 @@ import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobNotifications
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.progress.PlaylistProgress
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
@@ -29,7 +30,7 @@ import org.springframework.stereotype.Component
 import java.util.UUID
 
 @Component
-class TelegramJobProgress(private val sender: TelegramSender, private val messages: Messages, private val jobs: DownloadJobService, private val retrySessions: DownloadChoiceSessionService, private val engine: DownloadEngine) : JobNotifications {
+class TelegramJobProgress(private val sender: TelegramSender, private val messages: Messages, private val jobs: JobStore, private val retrySessions: DownloadChoiceSessionService, private val engine: DownloadEngine) : JobNotifications {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     override fun forJob(job: DownloadJob): JobProgress = object : JobProgress {
@@ -48,7 +49,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 }
                 if (job.spec is PlaylistPlan) {
                     sender.editPlaylistProgress(address, withWarning(messages.text(job.recipient.language, status.message)), job.id, job.recipient.language) {
-                        jobs.isProcessing(job.id)
+                        jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING
                     }
                 } else {
                     sender.editJobStatus(address, status, job.id, job.recipient.language)
@@ -59,7 +60,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
         @Synchronized
         override fun playlist(progress: PlaylistProgress) {
             bestEffort(job) {
-                if (!jobs.isProcessing(job.id)) return@bestEffort
+                if (jobs.statusOf(job.id) != DownloadJobStatus.PROCESSING) return@bestEffort
                 val newWarning = progress.longWait && longWaitWarning == null
                 if (newWarning) {
                     val message = if (progress.total == 1) MessageKey.PLAYLIST_LONG_ITEM_WARNING else MessageKey.PLAYLIST_LONG_WARNING
@@ -72,7 +73,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 val active = progress.active.take(2).joinToString("\n") { "${it.position}. ${it.title.take(160)}" }
                 val detail = if (active.isBlank()) "" else "\n\n" + messages.text(job.recipient.language, MessageKey.PLAYLIST_ACTIVE_ITEMS, active)
                 val address = job.statusAddress ?: return@bestEffort
-                sender.editPlaylistProgress(address, withWarning(text + detail), job.id, job.recipient.language) { jobs.isProcessing(job.id) }
+                sender.editPlaylistProgress(address, withWarning(text + detail), job.id, job.recipient.language) { jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING }
             }
         }
     }

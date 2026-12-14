@@ -17,7 +17,7 @@ import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.playlist.PlaylistWorkspaceBudget
 import com.nkudrin713.kradnik.download.playlist.PlaylistZipBuilder
 import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
 import com.nkudrin713.kradnik.download.testPlatformResolver
@@ -50,7 +50,7 @@ import kotlin.test.assertFalse
 
 class ZipPlaylistDeliveryTest {
     @TempDir lateinit var root: Path
-    private val jobs = mockk<DownloadJobService>(relaxed = true)
+    private val jobs = mockk<JobStore>(relaxed = true)
     private val downloader = mockk<PlaylistEntryDownloader>()
     private val sender = mockk<TelegramMediaSender>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
@@ -85,7 +85,7 @@ class ZipPlaylistDeliveryTest {
         processor().process(job)
 
         coVerify(exactly = 3) { downloader.download(any(), any()) }
-        verify { jobs.markCompleted(job, "zip-file-id") }
+        verify { jobs.complete(job.id, "zip-file-id") }
         verify(exactly = 0) { jobs.savePlaylistResult(any(), any()) }
         verify { jobs.savePlaylistFailures(1, match { it.map(PlaylistAudioResult::position) == listOf(2) }) }
         verify { telegram.editPlaylistProgress(any(), "📦 Creating ZIP archive", 1, job.recipient.language, any()) }
@@ -106,7 +106,7 @@ class ZipPlaylistDeliveryTest {
     fun rejectsActualTotalSizeAndCleansWithoutUploading() = runBlocking {
         successfulDownloads(100)
         processor(limit = 250).process(job)
-        verify { jobs.markFailed(job, any()) }
+        verify { jobs.fail(job.id, any()) }
         verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
@@ -127,7 +127,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(match { it.position == 2 }, any()) } throws IOException("Disk failure")
         processor().process(job)
-        verify { jobs.markFailed(job, "Disk failure") }
+        verify { jobs.fail(job.id, "Disk failure") }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -137,7 +137,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(any(), any()) } throws YtDlpException("Unavailable")
         processor().process(job)
-        verify { jobs.markFailed(job, "No playlist items could be downloaded") }
+        verify { jobs.fail(job.id, "No playlist items could be downloaded") }
         verify { jobs.savePlaylistFailures(1, match { it.size == 3 }) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
@@ -148,8 +148,8 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { sender.sendDocument(any(), any(), any()) } throws IOException("Upload failed")
         processor().process(job)
-        verify { jobs.markFailed(job, "Upload failed") }
-        verify(exactly = 0) { jobs.markCompleted(any(), any()) }
+        verify { jobs.fail(job.id, "Upload failed") }
+        verify(exactly = 0) { jobs.complete(any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
 
@@ -164,10 +164,10 @@ class ZipPlaylistDeliveryTest {
         }
         val processing = launch { processor(builder = builder).process(job) }
         packing.await()
-        every { jobs.isCancelledByUser(1) } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.CANCELLED_BY_USER
         processing.cancelAndJoin()
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
 
@@ -176,7 +176,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(any(), any()) } coAnswers { awaitCancellation() }
         processor(timeout = Duration.ofMillis(100)).process(job)
-        verify { jobs.markFailed(job, "Playlist archive exceeded its time limit") }
+        verify { jobs.fail(job.id, "Playlist archive exceeded its time limit") }
         assertFalse(Files.exists(root.resolve("1")))
     }
 
@@ -204,18 +204,18 @@ class ZipPlaylistDeliveryTest {
         }
         val processing = launch { processor().process(job) }
         downloading.await()
-        every { jobs.isCancelledByUser(1) } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.CANCELLED_BY_USER
         processing.cancelAndJoin()
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
-        verify(exactly = 0) { jobs.markCompleted(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+        verify(exactly = 0) { jobs.complete(any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
 
     private fun successfulDownloads(size: Int = 10) {
-        every { jobs.isProcessing(1) } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
         every { jobs.savePlaylistFailures(1, any()) } returns true
-        every { jobs.markCompleted(any(), any()) } returns true
-        every { jobs.markFailed(any(), any()) } returns true
+        every { jobs.complete(any(), any()) } returns true
+        every { jobs.fail(any(), any()) } returns true
         coEvery { downloader.download(any(), any()) } answers {
             val path = Files.write(secondArg<Path>().resolve("track.mp3"), ByteArray(size))
             DownloadedFile(path, size.toLong())

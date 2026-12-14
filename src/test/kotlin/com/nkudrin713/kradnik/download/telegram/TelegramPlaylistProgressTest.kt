@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
@@ -14,7 +15,7 @@ import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.PlaylistProgress
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.testPlatformResolver
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
@@ -29,8 +30,8 @@ class TelegramPlaylistProgressTest {
     @Test
     fun appendsWarningToStatusThrottlesEditsAndDoesNotPublishAfterCancellation() {
         val sender = mockk<TelegramSender>(relaxed = true)
-        val jobs = mockk<DownloadJobService>()
-        every { jobs.isProcessing(1) } returns true
+        val jobs = mockk<JobStore>()
+        every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
         val job = DownloadJob(
             recipient = JobRecipient(0, 10),
             statusAddress = MessageAddress.Chat(10, 20),
@@ -43,7 +44,7 @@ class TelegramPlaylistProgressTest {
         val warning = telegramMessages().text(job.recipient.language, MessageKey.PLAYLIST_LONG_WARNING)
         verify(exactly = 0) { sender.sendMessage(any(), any()) }
         verify(exactly = 1) { sender.editPlaylistProgress(MessageAddress.Chat(10, 20), match { it.endsWith("\n\n$warning") && it.contains("Long recording") }, 1, job.recipient.language, any()) }
-        every { jobs.isProcessing(1) } returns false
+        every { jobs.statusOf(1) } returns null
         progress.playlist(state)
         verify(exactly = 1) { sender.editPlaylistProgress(any(), any(), 1, job.recipient.language, any()) }
     }
@@ -53,8 +54,8 @@ class TelegramPlaylistProgressTest {
         val messages = telegramMessages()
         for (language in BotLanguage.entries) {
             val sender = mockk<TelegramSender>(relaxed = true)
-            val jobs = mockk<DownloadJobService>()
-            every { jobs.isProcessing(1) } returns true
+            val jobs = mockk<JobStore>()
+            every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
             val job = DownloadJob(
                 recipient = JobRecipient(0, 10, language = language),
                 statusAddress = MessageAddress.Chat(10, 20),

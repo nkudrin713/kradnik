@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
@@ -17,7 +18,7 @@ import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightDecision
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.single.AudioHandler
 import com.nkudrin713.kradnik.download.single.CoverHandler
 import com.nkudrin713.kradnik.download.single.ImagesHandler
@@ -55,7 +56,7 @@ import kotlin.test.assertFalse
 class DownloadJobProcessorTest {
     @TempDir lateinit var root: Path
     private val cache = mockk<ResultCache>()
-    private val jobs = mockk<DownloadJobService>(relaxed = true)
+    private val jobs = mockk<JobStore>(relaxed = true)
     private val preflight = spyk(DownloadPreflightService(AudioUploadPlanner(TelegramUploadLimits(100)), TelegramUploadLimits(100)))
     private val video = mockk<TelegramVideoPreparer>()
     private val sender = mockk<TelegramFileSender>()
@@ -82,9 +83,9 @@ class DownloadJobProcessorTest {
 
     @BeforeEach
     fun setup() {
-        every { jobs.markCompleted(any(), any()) } returns true
-        every { jobs.markFailed(any(), any()) } returns true
-        every { jobs.isCancelledByUser(any()) } returns false
+        every { jobs.complete(any(), any()) } returns true
+        every { jobs.fail(any(), any()) } returns true
+        every { jobs.statusOf(any()) } returns null
         every { cache.find(any()) } returns null
         coEvery { engine.prepare(spec.source) } returns prepared
         every { preflight.check(spec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(spec)
@@ -99,7 +100,7 @@ class DownloadJobProcessorTest {
     @Test
     fun sendsAndCompletesThenCleans() = runTest {
         processor().process(job)
-        verify { jobs.markCompleted(job, "file") }
+        verify { jobs.complete(job.id, "file") }
         verify { telegram.deleteMessage(2, 3) }
         assertFalse(root.resolve("1").exists())
     }
@@ -108,7 +109,7 @@ class DownloadJobProcessorTest {
     fun downloaderFailureMarksFailedAndCleans() = runTest {
         coEvery { engine.download(any(), any(), any(), any()) } throws IllegalStateException("download failed")
         processor().process(job)
-        verify { jobs.markFailed(job, "download failed") }
+        verify { jobs.fail(job.id, "download failed") }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -117,7 +118,7 @@ class DownloadJobProcessorTest {
     fun telegramFailureMarksFailedWithoutRetry() = runTest {
         coEvery { sender.send(any(), any()) } throws IllegalStateException("Telegram unavailable")
         processor().process(job)
-        verify { jobs.markFailed(job, "Telegram unavailable") }
+        verify { jobs.fail(job.id, "Telegram unavailable") }
         coVerify(exactly = 1) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -126,7 +127,7 @@ class DownloadJobProcessorTest {
     fun rejectsOversizeFileBeforeSending() = runTest {
         coEvery { engine.download(any(), any(), any(), any()) } returns DownloadedFile(root.resolve("large"), 101)
         processor().process(job)
-        verify { jobs.markFailed(job, any()) }
+        verify { jobs.fail(job.id, any()) }
         verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, TelegramDownloadStatus.REJECTED_TOO_LARGE.message), any(), job.recipient.language, 1) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
@@ -136,7 +137,7 @@ class DownloadJobProcessorTest {
     fun rejectsKnownOversizeBeforeDownload() = runTest {
         every { preflight.check(any(), any()) } returns DownloadPreflightDecision.Rejected("too large")
         processor().process(job)
-        verify { jobs.markFailed(job, "too large") }
+        verify { jobs.fail(job.id, "too large") }
         coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -145,7 +146,7 @@ class DownloadJobProcessorTest {
     fun cancellationCleansAndLeavesProcessingForRestart() = runTest {
         coEvery { engine.download(any(), any(), any(), any()) } throws CancellationException("stopping")
         assertFailsWith<CancellationException> { processor().process(job) }
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -154,7 +155,7 @@ class DownloadJobProcessorTest {
         every { cache.find(any()) } returns "cached"
         coEvery { sender.sendCached(DeliveryContext.fromJob(job), OutputType.AUDIO, "cached") } returns "cached"
         processor().process(job)
-        verify { jobs.markCompleted(job, "cached") }
+        verify { jobs.complete(job.id, "cached") }
         coVerify(exactly = 0) { engine.prepare(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -163,8 +164,8 @@ class DownloadJobProcessorTest {
     fun statusUpdateFailureDoesNotTurnSuccessfulDeliveryIntoFailure() = runTest {
         every { telegram.deleteMessage(any(), any()) } throws IllegalStateException("message gone")
         processor().process(job)
-        verify { jobs.markCompleted(job, "file") }
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
+        verify { jobs.complete(job.id, "file") }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
     }
 
     @Test
@@ -173,7 +174,7 @@ class DownloadJobProcessorTest {
         coEvery { sender.sendCached(DeliveryContext.fromJob(job), OutputType.AUDIO, "stale") } returns null
         processor().process(job)
         coVerify(exactly = 1) { engine.download(any(), any(), any(), any()) }
-        verify { jobs.markCompleted(job, "file") }
+        verify { jobs.complete(job.id, "file") }
     }
 
     @Test
@@ -184,7 +185,7 @@ class DownloadJobProcessorTest {
             description = "server unavailable",
         )
         processor().process(job)
-        verify { jobs.markFailed(job, any()) }
+        verify { jobs.fail(job.id, any()) }
         coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
     }
 
@@ -200,7 +201,7 @@ class DownloadJobProcessorTest {
         coEvery { video.prepare(raw, any(), 1) } returns compatible
         processor().process(job)
         coVerify { sender.send(DeliveryContext.fromJob(job), MediaArtifact.Video(compatible.file)) }
-        verify { jobs.markCompleted(job, "file") }
+        verify { jobs.complete(job.id, "file") }
     }
 
     @Test
@@ -209,7 +210,7 @@ class DownloadJobProcessorTest {
             com.nkudrin713.kradnik.ytdlp.YtDlpAuthenticationRequiredException("login needed")
         processor().process(job)
         verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), job.recipient.language, 1) }
-        verify { jobs.markFailed(job, "login needed") }
+        verify { jobs.fail(job.id, "login needed") }
     }
 
     @Test
@@ -222,7 +223,7 @@ class DownloadJobProcessorTest {
 
         processor(DownloadPreflightService(AudioUploadPlanner(limits), limits)).process(job)
 
-        verify { jobs.markFailed(job, any()) }
+        verify { jobs.fail(job.id, any()) }
         coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
@@ -240,30 +241,30 @@ class DownloadJobProcessorTest {
 
         coVerify(exactly = 1) { sender.send(any(), any()) }
         coVerify(exactly = 0) { video.prepare(any(), any(), any()) }
-        verify { jobs.markCompleted(job, "file") }
+        verify { jobs.complete(job.id, "file") }
     }
 
     @Test
     fun cancelledCompletionDoesNotDeleteStatusOrMarkFailed() = runTest {
-        every { jobs.markCompleted(job, "file") } returns false
+        every { jobs.complete(job.id, "file") } returns false
 
         processor().process(job)
 
         coVerify(exactly = 1) { sender.send(any(), any()) }
         verify(exactly = 0) { telegram.deleteMessage(any(), any()) }
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
 
     @Test
     fun userCancellationCleansWithoutCompletionOrFailure() = runTest {
         coEvery { engine.download(any(), any(), any(), any()) } throws CancellationException("cancelled")
-        every { jobs.isCancelledByUser(1) } returns true
+        every { jobs.statusOf(1) } returns DownloadJobStatus.CANCELLED_BY_USER
 
         processor().process(job)
 
-        verify(exactly = 0) { jobs.markFailed(any(), any()) }
-        verify(exactly = 0) { jobs.markCompleted(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+        verify(exactly = 0) { jobs.complete(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -289,7 +290,7 @@ class DownloadJobProcessorTest {
         processor().process(job)
 
         coVerify { engine.download(savedSpec.source, any(), prepared, any()) }
-        verify { jobs.markCompleted(job, "file") }
+        verify { jobs.complete(job.id, "file") }
         assertEquals("existing:telegram-video-h264-v1", job.spec.cacheKey)
         assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.settings.extraArgs)
     }
@@ -321,7 +322,7 @@ class DownloadJobProcessorTest {
             preflight.check(postSpec, prepared.metadata)
             engine.download(postSpec.source, any(), prepared, any())
             sender.send(any(), any())
-            jobs.markCompleted(job, "file")
+            jobs.complete(job.id, "file")
         }
     }
 }

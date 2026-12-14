@@ -2,12 +2,14 @@ package com.nkudrin713.kradnik.telegram
 
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.localization.BotLanguage
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -20,6 +22,7 @@ import org.springframework.stereotype.Component
 @Component
 class TelegramDownloadStarter(
     private val downloadJobService: DownloadJobService,
+    private val jobs: JobStore,
     private val telegramSender: TelegramSender,
     private val availability: PlatformAvailability,
 ) {
@@ -88,9 +91,9 @@ class TelegramDownloadStarter(
     private fun showQueuedStatus(created: DownloadJob) {
         val jobAddress = requireNotNull(created.statusAddress)
         runCatching {
-            downloadJobService.queuePosition(created.id)?.let { position ->
+            jobs.queuePosition(created.id)?.let { position ->
                 telegramSender.editQueuedJob(jobAddress, created.id, created.recipient.language, created.spec.workloadType, position) {
-                    downloadJobService.isQueued(created.id)
+                    jobs.statusOf(created.id) == DownloadJobStatus.QUEUED
                 }
             }
         }.onFailure {

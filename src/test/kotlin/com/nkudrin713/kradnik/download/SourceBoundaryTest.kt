@@ -89,7 +89,7 @@ class SourceBoundaryTest {
         val handlers = SingleMediaHandlers(mockk(), mockk(), mockk(), mockk(), PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk()))
         val store = mockk<JobStore>()
         every { store.insert(any()) } answers { firstArg<CreateDownloadJobCommand>().let { DownloadJob(id = 41, spec = it.spec, recipient = it.recipient) } }
-        every { store.complete(41, "custom-post-receipt") } returns 1
+        every { store.complete(41, "custom-post-receipt") } returns true
         val jobs = DownloadJobService(store)
         val selected = source.select(source.spec, MediaSelection.Post("Text"))
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
@@ -107,7 +107,7 @@ class SourceBoundaryTest {
             override suspend fun sendCached(context: DeliveryContext, type: OutputType, receipt: String): String? = error("No cached result")
         }
 
-        DownloadJobProcessor(handlers, cache, delivery, JobLifecycle(jobs, notifications), notifications, WorkDirCleaner(directory.toString())).process(job)
+        DownloadJobProcessor(handlers, cache, delivery, JobLifecycle(store, notifications), notifications, WorkDirCleaner(directory.toString())).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)
         verify(exactly = 1) { store.complete(41, "custom-post-receipt") }
@@ -137,7 +137,7 @@ class SourceBoundaryTest {
             true
         }
         every { store.savePlaylistFailures(42, any()) } returns true
-        every { store.complete(42, "custom-playlist-receipt") } returns 1
+        every { store.complete(42, "custom-playlist-receipt") } returns true
         val notifications = mockk<JobNotifications>(relaxed = true)
         every { notifications.forJob(job) } returns JobProgress {}
         val delivery = mockk<PlaylistDelivery>()
@@ -159,9 +159,9 @@ class SourceBoundaryTest {
         val cleaner = WorkDirCleaner(directory.toString())
         val downloader = PlaylistEntryDownloader(engine, limits)
         val processor = PlaylistJobProcessor(
-            AudioMessagesPlaylistWorkflow(jobs, downloader, delivery, cache, cleaner),
-            ZipPlaylistWorkflow(jobs, downloader, PlaylistZipBuilder(), delivery, limits, cleaner, PlaylistWorkspaceBudget(limits)),
-            JobLifecycle(jobs, notifications),
+            AudioMessagesPlaylistWorkflow(store, downloader, delivery, cache, cleaner),
+            ZipPlaylistWorkflow(store, downloader, PlaylistZipBuilder(), delivery, limits, cleaner, PlaylistWorkspaceBudget(limits)),
+            JobLifecycle(store, notifications),
             notifications,
             cleaner,
         )
@@ -202,7 +202,7 @@ class SourceBoundaryTest {
         val limits = TelegramUploadLimits(10_000)
         val cleaner = WorkDirCleaner(directory.toString())
         val root = cleaner.create(43)
-        val workflow = AudioMessagesPlaylistWorkflow(jobs, PlaylistEntryDownloader(DownloadEngine(PlatformResolver(listOf(source))), limits), delivery, cache, cleaner)
+        val workflow = AudioMessagesPlaylistWorkflow(store, PlaylistEntryDownloader(DownloadEngine(PlatformResolver(listOf(source))), limits), delivery, cache, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
             workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.fromJob(job), root, JobProgress {})

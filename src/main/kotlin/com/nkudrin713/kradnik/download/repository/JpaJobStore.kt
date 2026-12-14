@@ -13,13 +13,12 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 
 @Repository
+@Transactional(readOnly = true)
 class JpaJobStore(private val repository: DownloadJobRepository) :
     JobStore,
     ResultCache {
-    @Transactional(readOnly = true)
     override fun find(cacheKey: String): String? = repository.findCachedCompletedJob(cacheKey)?.telegramFileId
 
-    @Transactional(readOnly = true)
     override fun findPlaylistAudio(sourceId: String, source: SourceRequest): String? {
         val settings = source.settings
         val args = StringListJsonConverter().convertToDatabaseColumn(settings.extraArgs)
@@ -44,7 +43,6 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
 
     override fun findById(jobId: Long) = repository.findById(jobId).orElse(null)?.toJob()
 
-    @Transactional(readOnly = true)
     override fun statusOf(jobId: Long) = repository.statusOf(jobId)
 
     @Transactional
@@ -54,26 +52,34 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     }
 
     override fun queuePosition(jobId: Long) = repository.queuePosition(jobId)
-    override fun findAllByStatusOrderByCreatedAtAscIdAsc(status: DownloadJobStatus) = repository.findAllByStatusOrderByCreatedAtAscIdAsc(status).map(DownloadJobEntity::toJob)
+    override fun queuedJobs() = repository.findAllByStatusOrderByCreatedAtAscIdAsc(DownloadJobStatus.QUEUED).map(DownloadJobEntity::toJob)
 
     @Transactional
     override fun requeueProcessingJobs() = repository.requeueProcessingJobs()
-    override fun complete(jobId: Long, receipt: String) = repository.complete(jobId, receipt)
-    override fun fail(jobId: Long, error: String) = repository.fail(jobId, error)
-    override fun cancelByUser(jobId: Long, userId: Long) = repository.cancelByUser(jobId, userId)
 
-    override fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean {
-        val job = repository.findForUpdate(jobId) ?: return false
-        if (job.status != DownloadJobStatus.PROCESSING) return false
-        if (job.playlistResults.any { it.position == result.position }) return true
-        job.playlistResults = job.playlistResults + result
-        return true
+    @Transactional
+    override fun complete(jobId: Long, receipt: String) = repository.complete(jobId, receipt) == 1
+
+    @Transactional
+    override fun fail(jobId: Long, error: String) = repository.fail(jobId, error.take(1000)) == 1
+
+    @Transactional
+    override fun cancelByUser(jobId: Long, userId: Long) = repository.cancelByUser(jobId, userId) == 1
+
+    @Transactional
+    override fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean = updatePlaylist(jobId) { results ->
+        if (results.any { it.position == result.position }) results else results + result
     }
 
-    override fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean {
+    @Transactional
+    override fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean = updatePlaylist(jobId) {
+        failures.filter { it.fileId == null }
+    }
+
+    private fun updatePlaylist(jobId: Long, update: (List<PlaylistAudioResult>) -> List<PlaylistAudioResult>): Boolean {
         val job = repository.findForUpdate(jobId) ?: return false
         if (job.status != DownloadJobStatus.PROCESSING) return false
-        job.playlistResults = failures.filter { it.fileId == null }
+        job.playlistResults = update(job.playlistResults)
         return true
     }
 }

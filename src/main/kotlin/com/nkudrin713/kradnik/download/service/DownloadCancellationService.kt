@@ -7,15 +7,15 @@ import org.springframework.stereotype.Service
 
 @Service
 class DownloadCancellationService(
-    private val downloadJobService: DownloadJobService,
+    private val jobs: JobStore,
     private val activeDownloads: ActiveDownloadRegistry,
 ) {
     fun cancel(jobId: Long, telegramUserId: Long, address: MessageAddress): DownloadCancellation {
-        val job = downloadJobService.findJob(jobId) ?: return DownloadCancellation.Invalid
+        val job = jobs.findById(jobId) ?: return DownloadCancellation.Invalid
         if (job.recipient.userId != telegramUserId) return DownloadCancellation.NotOwner
         if (job.statusAddress != address) return DownloadCancellation.Invalid
-        if (!downloadJobService.cancelByUser(jobId, telegramUserId)) {
-            val status = downloadJobService.findJob(jobId)?.status
+        if (!jobs.cancelByUser(jobId, telegramUserId)) {
+            val status = jobs.statusOf(jobId)
             return if (status == DownloadJobStatus.CANCELLED_BY_USER) {
                 DownloadCancellation.AlreadyCancelled(job)
             } else {
@@ -27,7 +27,7 @@ class DownloadCancellationService(
     }
 
     fun cancelledJob(jobId: Long, telegramUserId: Long, address: MessageAddress): DownloadJob? {
-        val job = downloadJobService.findJob(jobId) ?: return null
+        val job = jobs.findById(jobId) ?: return null
         return job.takeIf {
             it.recipient.userId == telegramUserId &&
                 it.status == DownloadJobStatus.CANCELLED_BY_USER &&

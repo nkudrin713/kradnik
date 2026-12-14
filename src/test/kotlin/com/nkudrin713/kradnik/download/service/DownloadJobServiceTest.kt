@@ -7,7 +7,6 @@ import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
-import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -15,10 +14,8 @@ import com.nkudrin713.kradnik.download.source.SourceRequest
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
-import io.mockk.verify
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,19 +74,6 @@ class DownloadJobServiceTest {
     }
 
     @Test
-    fun failsWithBoundedDiagnostic() {
-        every { repository.fail(1, any()) } returns 1
-        service.markFailed(job(), "x".repeat(2000))
-        verify { repository.fail(1, "x".repeat(1000)) }
-    }
-
-    @Test
-    fun doesNotOverwriteTerminalJob() {
-        every { repository.complete(1, "file") } returns 0
-        assertFalse(service.markCompleted(job(), "file"))
-    }
-
-    @Test
     fun archivesRetainTheirSelectionWithoutSingleMediaSettings() {
         val base = command()
         val playlist = PlaylistPlan(base.spec.source, "archive", emptyList(), "My playlist", PlaylistDeliveryMode.ZIP)
@@ -115,9 +99,5 @@ class DownloadJobServiceTest {
                 postText = "Post text",
             ),
         )
-    }
-
-    private fun job(): DownloadJob {
-        return DownloadJob(recipient = JobRecipient(0, 2), id = 1, spec = testSpec())
     }
 }

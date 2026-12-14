@@ -6,12 +6,13 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.localization.MessageKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ import java.nio.file.Path
 
 @Component
 class AudioMessagesPlaylistWorkflow(
-    private val downloadJobService: DownloadJobService,
+    private val jobs: JobStore,
     private val entryDownloader: PlaylistEntryDownloader,
     private val telegramFileSender: PlaylistDelivery,
     private val cache: ResultCache,
@@ -66,9 +67,9 @@ class AudioMessagesPlaylistWorkflow(
                 tracker.finished(entry, it != null)
             }
         }
-        if (!downloadJobService.isProcessing(jobId)) return null
+        if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
 
-        val current = downloadJobService.findJob(jobId) ?: return null
+        val current = jobs.findById(jobId) ?: return null
         val successful = current.playlistResults.filter { it.fileId != null }
         if (successful.isEmpty()) {
             throw PlaylistEmptyException(current.playlistResults.filter { it.fileId == null })
@@ -103,7 +104,7 @@ class AudioMessagesPlaylistWorkflow(
                     throw PlaylistOperationException(MessageKey.PLAYLIST_STORAGE_UNAVAILABLE, error)
                 }
             }
-            downloadJobService.savePlaylistResult(
+            jobs.savePlaylistResult(
                 jobId,
                 PlaylistAudioResult(position = entry.position, fileId = fileId),
             )
@@ -119,7 +120,7 @@ class AudioMessagesPlaylistWorkflow(
                 error.message,
                 error,
             )
-            downloadJobService.savePlaylistResult(
+            jobs.savePlaylistResult(
                 jobId,
                 PlaylistAudioResult(
                     position = entry.position,

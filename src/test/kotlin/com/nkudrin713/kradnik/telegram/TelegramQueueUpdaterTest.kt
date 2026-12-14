@@ -6,14 +6,14 @@ import com.nkudrin713.kradnik.download.domain.DownloadPlan
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlin.test.Test
 
 class TelegramQueueUpdaterTest {
-    private val jobs = mockk<DownloadJobService>()
+    private val jobs = mockk<JobStore>()
     private val sender = mockk<TelegramSender>(relaxed = true)
     private val updater = TelegramQueueUpdater(jobs, sender)
 

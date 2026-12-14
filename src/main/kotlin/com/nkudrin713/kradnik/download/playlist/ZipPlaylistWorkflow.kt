@@ -6,12 +6,13 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.localization.MessageKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @Component
 class ZipPlaylistWorkflow(
-    private val downloadJobService: DownloadJobService,
+    private val jobs: JobStore,
     private val entryDownloader: PlaylistEntryDownloader,
     private val zipBuilder: PlaylistZipBuilder,
     private val telegramMediaSender: PlaylistDelivery,
@@ -111,8 +112,8 @@ class ZipPlaylistWorkflow(
             tracker.finished(entry, true)
             PlaylistLocalFile(entry, file.file)
         }
-        if (!downloadJobService.isProcessing(jobId)) return null
-        if (!downloadJobService.savePlaylistFailures(jobId, failures.toList())) return null
+        if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
+        if (!jobs.savePlaylistFailures(jobId, failures.toList())) return null
         if (files.isEmpty()) throw PlaylistEmptyException(failures.toList())
         progress.update(DownloadPhase.PACKING)
         val archive = try {
@@ -124,7 +125,7 @@ class ZipPlaylistWorkflow(
         } catch (error: Exception) {
             throw PlaylistOperationException(MessageKey.PLAYLIST_ARCHIVE_FAILED, error)
         }
-        if (!downloadJobService.isProcessing(jobId)) return null
+        if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
         currentCoroutineContext().ensureActive()
         progress.update(DownloadPhase.UPLOADING)
         val fileId = try {

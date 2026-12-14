@@ -1,13 +1,14 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
-import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 @Component
-class TelegramQueueUpdater(private val jobs: DownloadJobService, private val sender: TelegramSender) {
+class TelegramQueueUpdater(private val jobs: JobStore, private val sender: TelegramSender) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val positions = mutableMapOf<Long, Long>()
     private var nextOffset = 0
@@ -38,7 +39,7 @@ class TelegramQueueUpdater(private val jobs: DownloadJobService, private val sen
             nextOffset = (offset + 1) % updates.size
             val address = job.statusAddress ?: continue
             try {
-                sender.editQueuedJob(address, id, job.recipient.language, job.spec.workloadType, position) { jobs.isQueued(id) }
+                sender.editQueuedJob(address, id, job.recipient.language, job.spec.workloadType, position) { jobs.statusOf(id) == DownloadJobStatus.QUEUED }
                 positions[id] = position
             } catch (error: Exception) {
                 logger.warn("Queued job status refresh failed: jobId={}", id, error)

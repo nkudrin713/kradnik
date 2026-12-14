@@ -5,7 +5,6 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
 import com.nkudrin713.kradnik.download.domain.JobRecipient
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -16,18 +15,18 @@ import org.springframework.transaction.annotation.Transactional
 
 /** Short database transactions; external calls always happen after these methods return. */
 @Service
-class DownloadJobService(private val downloadJobRepository: JobStore) {
+class DownloadJobService(private val jobs: JobStore) {
     fun createJob(command: CreateDownloadJobCommand): DownloadJob? {
         val spec = when (val plan = command.spec) {
             is SinglePlan -> plan.copy(cacheKey = ResultKeyFactory.forNewJob(plan.cacheKey, plan.outputType))
             is PlaylistPlan -> plan
         }
-        return downloadJobRepository.insert(command.copy(spec = spec))
+        return jobs.insert(command.copy(spec = spec))
     }
 
     @Transactional(readOnly = true)
     fun retrySource(jobId: Long, telegramUserId: Long, telegramChatId: Long): DownloadJob? {
-        val job = downloadJobRepository.findById(jobId) ?: return null
+        val job = jobs.findById(jobId) ?: return null
         return job.takeIf { it.canRetry(telegramUserId, telegramChatId) }
     }
 
@@ -41,7 +40,7 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         telegramStatusMessageId: Int,
         deliveryMode: PlaylistDeliveryMode,
     ): DownloadJob? {
-        val source = downloadJobRepository.lockRetrySource(sourceJobId) ?: return null
+        val source = jobs.lockRetrySource(sourceJobId) ?: return null
         if (!source.canRetry(telegramUserId, telegramChatId)) return null
         val playlist = source.playlistPlan()
         if (deliveryMode == PlaylistDeliveryMode.ZIP && playlist.deliveryMode != PlaylistDeliveryMode.ZIP) return null
@@ -61,39 +60,6 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
             ),
         )
     }
-
-    @Transactional(readOnly = true)
-    fun queuePosition(jobId: Long): Long? = downloadJobRepository.queuePosition(jobId)
-
-    @Transactional(readOnly = true)
-    fun queuedJobs(): List<DownloadJob> = downloadJobRepository.findAllByStatusOrderByCreatedAtAscIdAsc(DownloadJobStatus.QUEUED)
-
-    @Transactional
-    fun markCompleted(job: DownloadJob, telegramFileId: String): Boolean = downloadJobRepository.complete(job.id, telegramFileId) == 1
-
-    @Transactional
-    fun markFailed(job: DownloadJob, errorMessage: String): Boolean = downloadJobRepository.fail(job.id, errorMessage.take(1000)) == 1
-
-    @Transactional
-    fun cancelByUser(jobId: Long, telegramUserId: Long): Boolean = downloadJobRepository.cancelByUser(jobId, telegramUserId) == 1
-
-    @Transactional(readOnly = true)
-    fun findJob(jobId: Long): DownloadJob? = downloadJobRepository.findById(jobId)
-
-    @Transactional(readOnly = true)
-    fun isProcessing(jobId: Long): Boolean = downloadJobRepository.statusOf(jobId) == DownloadJobStatus.PROCESSING
-
-    @Transactional(readOnly = true)
-    fun isQueued(jobId: Long): Boolean = downloadJobRepository.statusOf(jobId) == DownloadJobStatus.QUEUED
-
-    @Transactional(readOnly = true)
-    fun isCancelledByUser(jobId: Long): Boolean = downloadJobRepository.statusOf(jobId) == DownloadJobStatus.CANCELLED_BY_USER
-
-    @Transactional
-    fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean = downloadJobRepository.savePlaylistResult(jobId, result)
-
-    @Transactional
-    fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean = downloadJobRepository.savePlaylistFailures(jobId, failures)
 
     private fun DownloadJob.canRetry(telegramUserId: Long, telegramChatId: Long): Boolean {
         return recipient.userId == telegramUserId &&

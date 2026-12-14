@@ -12,14 +12,14 @@ import kotlin.test.Test
 import kotlin.test.assertIs
 
 class DownloadCancellationServiceTest {
-    private val jobs = mockk<DownloadJobService>()
+    private val jobs = mockk<JobStore>()
     private val activeDownloads = mockk<ActiveDownloadRegistry>()
     private val service = DownloadCancellationService(jobs, activeDownloads)
 
     @Test
     fun cancelsOwnedJobAndSignalsActiveWorker() {
         val job = job()
-        every { jobs.findJob(1) } returns job
+        every { jobs.findById(1) } returns job
         every { jobs.cancelByUser(1, 10) } returns true
         every { activeDownloads.cancel(1) } returns true
 
@@ -32,7 +32,7 @@ class DownloadCancellationServiceTest {
 
     @Test
     fun doesNotCancelAnotherUsersJob() {
-        every { jobs.findJob(1) } returns job()
+        every { jobs.findById(1) } returns job()
 
         val result = service.cancel(1, 99, MessageAddress.Chat(20, 30))
 
@@ -44,7 +44,7 @@ class DownloadCancellationServiceTest {
     @Test
     fun returnsCancelledJobForBackToOptions() {
         val job = job().apply { status = DownloadJobStatus.CANCELLED_BY_USER }
-        every { jobs.findJob(1) } returns job
+        every { jobs.findById(1) } returns job
 
         val result = service.cancelledJob(1, 10, MessageAddress.Chat(20, 30))
 

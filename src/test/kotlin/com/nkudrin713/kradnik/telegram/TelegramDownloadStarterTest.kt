@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
@@ -27,17 +28,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TelegramDownloadStarterTest {
+    private val jobs = mockk<JobStore>()
     private val downloadJobService: DownloadJobService = mockk()
     private val telegramSender: TelegramSender = mockk()
     private val availability = mockk<PlatformAvailability>(relaxed = true)
     private val starter = TelegramDownloadStarter(
         downloadJobService = downloadJobService,
+        jobs = jobs,
         telegramSender = telegramSender,
         availability = availability,
     )
 
     init {
-        every { downloadJobService.queuePosition(any()) } returns 1
+        every { jobs.queuePosition(any()) } returns 1
         every { telegramSender.editQueuedJob(any(), any(), any(), any(), any(), any()) } just runs
     }
 

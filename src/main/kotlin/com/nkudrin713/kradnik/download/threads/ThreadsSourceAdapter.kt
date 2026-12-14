@@ -2,12 +2,12 @@ package com.nkudrin713.kradnik.download.threads
 
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
@@ -35,19 +35,21 @@ class ThreadsSourceAdapter(
 ) : PostSourceAdapter {
     override val platform = DownloadPlatform.THREADS
     override fun supports(url: String): Boolean = isThreadsHost(url)
-    override fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec = YtDlpSelections.select(spec, selection)
+    override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)
 
     override fun resolve(url: String): PlatformDownloadSpecs {
         val media = parseThreadsMediaUrl(url) ?: throw UnsupportedUrlException("Threads URL is not supported")
-        val video = DownloadSpec(
-            originalUrl = media.original,
-            normalizedUrl = media.normalized,
+        val video = SinglePlan(
+            source = SourceRequest(
+                originalUrl = media.original,
+                normalizedUrl = media.normalized,
+                platform = DownloadPlatform.THREADS,
+                formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/b[height<=1280][ext=mp4]/b[height<=1280]/best",
+                extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
+                presetName = "threads_video",
+            ),
             cacheKey = ResultKeyFactory.source("threads:${if (media.shared) "share" else "post"}:${media.id}", OutputType.VIDEO, "threads_video"),
             outputType = OutputType.VIDEO,
-            platform = DownloadPlatform.THREADS,
-            presetName = "threads_video",
-            formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/b[height<=1280][ext=mp4]/b[height<=1280]/best",
-            extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
         )
         return PlatformDownloadSpecs(video, video)
     }

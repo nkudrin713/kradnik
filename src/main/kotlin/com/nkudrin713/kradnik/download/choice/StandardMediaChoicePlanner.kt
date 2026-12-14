@@ -1,8 +1,8 @@
 package com.nkudrin713.kradnik.download.choice
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component
 
 @Component
 class StandardMediaChoicePlanner(private val choices: MediaChoiceBuilder) {
-    fun videosOnly(spec: DownloadSpec, metadata: MediaMetadata, language: BotLanguage, messages: Messages): List<DownloadChoiceOptionSnapshot> {
+    fun videosOnly(spec: SinglePlan, metadata: MediaMetadata, language: BotLanguage, messages: Messages): List<DownloadChoiceOptionSnapshot> {
         if (metadata.contentType != MediaContentType.CAROUSEL) {
             return choices.videoOptions(spec, metadata, language, allowUnknownOriginalSize = true).ifEmpty {
                 listOf(choices.option(spec, "video_original", messages.text(language, MessageKey.CHOICE_ORIGINAL), null, false, language = language))

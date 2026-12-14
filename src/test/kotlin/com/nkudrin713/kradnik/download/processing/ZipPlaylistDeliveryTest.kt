@@ -5,11 +5,11 @@ import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
@@ -59,11 +59,12 @@ class ZipPlaylistDeliveryTest {
         telegramRequestMessageId = 21,
         telegramStatusMessageId = 22,
         status = DownloadJobStatus.PROCESSING,
-        spec = testSpec().copy(
-            workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-            playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
-            playlistTitle = "Плейлист",
-            playlistEntries = (1..3).map { PlaylistAudioEntry(it, "video-$it", "https://youtu.be/video-$it", "Track $it", 60) },
+        spec = PlaylistPlan(
+            source = testSpec().source,
+            deliveryMode = PlaylistDeliveryMode.ZIP,
+            title = "Плейлист",
+            entries = (1..3).map { PlaylistAudioEntry(it, "video-$it", "https://youtu.be/video-$it", "Track $it", 60) },
+            cacheKey = testSpec().cacheKey,
         ),
     )
 

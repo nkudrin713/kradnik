@@ -121,8 +121,6 @@ class DownloadCancellationHandlerTest {
         telegramStatusMessageId = 30,
         telegramRequestMessageId = 40,
         language = BotLanguage.RU,
-        spec = testSpec().copy(
-            originalUrl = "https://youtu.be/video",
-        ),
+        spec = testSpec().copy(source = testSpec().source.copy(originalUrl = "https://youtu.be/video")),
     )
 }

@@ -5,7 +5,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.instagram.InstagramContentUnavailableException
 import com.nkudrin713.kradnik.download.instagram.InstagramEmbedDownloader
 import com.nkudrin713.kradnik.download.instagram.InstagramEmbedException
@@ -84,7 +84,7 @@ class DownloadEngineTest {
         coEvery { ytDlpService.extractCatalogMetadata(spec) } returns metadata
         coEvery { coverDownloader.download(thumbnailUrl, outputDir) } returns file
 
-        assertEquals(MediaArtifact.Document(file.file), coverHandler().produce(SingleMediaRequest(spec, OutputType.COVER, "key"), outputDir, 1, JobProgress {}))
+        assertEquals(MediaArtifact.Document(file.file), coverHandler().produce(SinglePlan(spec, OutputType.COVER, "key"), outputDir, 1, JobProgress {}))
     }
 
     @Test
@@ -95,7 +95,7 @@ class DownloadEngineTest {
         }
 
         assertFailsWith<IllegalArgumentException> {
-            coverHandler().produce(SingleMediaRequest(spec, OutputType.COVER, "key"), Path.of("/tmp/cover"), 1, JobProgress {})
+            coverHandler().produce(SinglePlan(spec, OutputType.COVER, "key"), Path.of("/tmp/cover"), 1, JobProgress {})
         }
     }
 

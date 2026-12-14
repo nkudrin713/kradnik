@@ -2,7 +2,8 @@ package com.nkudrin713.kradnik.telegram
 
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
+import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import io.mockk.every
@@ -18,7 +19,7 @@ class TelegramQueueUpdaterTest {
     @Test
     fun updatesOnlyChangedPositionsWithIndependentWorkloadQueues() {
         val first = job(1)
-        val playlist = job(2, DownloadWorkloadType.PLAYLIST_AUDIO)
+        val playlist = job(2, PlaylistPlan(testSpec().source, "playlist", emptyList()))
         val second = job(3).apply { telegramInlineMessageId = "inline" }
         every { jobs.queuedJobs() } returnsMany listOf(listOf(first, playlist, second), listOf(first, playlist, second), listOf(playlist, second))
 
@@ -61,5 +62,5 @@ class TelegramQueueUpdaterTest {
         verify(atLeast = 1) { sender.editQueuedJob(any(), 25, any(), any(), any(), any()) }
     }
 
-    private fun job(id: Long, workload: DownloadWorkloadType = DownloadWorkloadType.SINGLE) = DownloadJob(id = id, telegramChatId = 10, telegramStatusMessageId = id.toInt(), spec = testSpec().copy(workloadType = workload))
+    private fun job(id: Long, plan: DownloadPlan = testSpec()) = DownloadJob(id = id, telegramChatId = 10, telegramStatusMessageId = id.toInt(), spec = plan)
 }

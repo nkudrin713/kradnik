@@ -13,9 +13,6 @@ import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.MediaContentType
@@ -25,7 +22,9 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
@@ -120,7 +119,7 @@ class SourceBoundaryTest {
         val source = FixtureSource()
         val engine = DownloadEngine(PlatformResolver(listOf(source)))
         val initial = source.playlist("https://fixture.test/list", "320K")
-        val selected = initial.copy(playlistDeliveryMode = mode, playlistEntries = initial.playlistEntries + initial.playlistEntries.single().copy(position = 2))
+        val selected = initial.copy(deliveryMode = mode, entries = initial.entries + initial.entries.single().copy(position = 2))
         val store = mockk<JobStore>()
         every { store.save(any()) } answers {
             firstArg<DownloadJob>().apply {
@@ -204,7 +203,7 @@ class SourceBoundaryTest {
         val workflow = AudioMessagesPlaylistWorkflow(jobs, PlaylistEntryDownloader(DownloadEngine(PlatformResolver(listOf(source))), limits), delivery, cache, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
-            workflow.run(43, DownloadRequestMapper.playlist(job), DeliveryContext.fromJob(job), root, JobProgress {})
+            workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.fromJob(job), root, JobProgress {})
         }
 
         assertEquals(PlaylistItemFailure.PRIVATE, failure.failures.single().failure)
@@ -225,9 +224,9 @@ class SourceBoundaryTest {
         val collection = StandardMediaChoicePlanner(choices).videosOnly(source.spec, source.prepared.metadata, BotLanguage.EN, messages).single()
 
         assertEquals(listOf(MediaSelection.OriginalVideo, MediaSelection.Post("Text"), MediaSelection.VideoCollection), source.selections)
-        assertEquals(listOf("native-original", "native-post", "native-collection"), listOf(original, post, collection).map { it.spec.presetName })
+        assertEquals(listOf("native-original", "native-post", "native-collection"), listOf(original, post, collection).map { it.spec.source.presetName })
         assertEquals("fixture:choice:post:native-post", post.spec.cacheKey)
-        assertEquals("Text", post.spec.postText)
+        assertEquals("Text", (post.spec as SinglePlan).postText)
     }
 
     @Test
@@ -238,7 +237,7 @@ class SourceBoundaryTest {
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk())
         val spec = source.select(source.spec, MediaSelection.Post("Text"))
 
-        val artifact = handler.produce(DownloadRequestMapper.single(spec), directory, 1, JobProgress {}) as MediaArtifact.Post
+        val artifact = handler.produce(spec, directory, 1, JobProgress {}) as MediaArtifact.Post
 
         assertEquals("Text", artifact.text)
         assertEquals(listOf("first", "second", "first"), artifact.items.map { Files.readString(it.file) })
@@ -248,7 +247,7 @@ class SourceBoundaryTest {
         val smallLimits = TelegramUploadLimits(10)
         val limitedHandler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(smallLimits), smallLimits), mockk())
         assertFailsWith<DownloadRejectedException> {
-            limitedHandler.produce(DownloadRequestMapper.single(spec), directory.resolve("limited"), 2, JobProgress {})
+            limitedHandler.produce(spec, directory.resolve("limited"), 2, JobProgress {})
         }
         assertEquals(listOf("first", "second"), source.downloadedReferences)
     }
@@ -260,9 +259,9 @@ class SourceBoundaryTest {
         val plan = assertNotNull(PlaylistChoicePlanner(sources, telegramMessages()).planOrNull("https://fixture.test/list", BotLanguage.EN))
         assertEquals(listOf("playlist_all", "playlist_all_zip"), plan.options.map { it.key })
         assertEquals("fixture-list:playlist_all", plan.options.first().spec.cacheKey)
-        assertEquals(DownloadPlatform.VK, plan.options.first().spec.platform)
+        assertEquals(DownloadPlatform.VK, plan.options.first().spec.source.platform)
         assertEquals("320K", source.quality)
-        val entry = plan.options.first().spec.playlistEntries.single()
+        val entry = (plan.options.first().spec as PlaylistPlan).entries.single()
         val downloader = PlaylistEntryDownloader(DownloadEngine(sources), TelegramUploadLimits(10))
         assertEquals("fixture:item", downloader.cacheKey(entry))
         assertEquals(3, downloader.download(entry, directory).sizeBytes)
@@ -306,7 +305,17 @@ class SourceBoundaryTest {
 
     private class FixturePostSource : PostSourceAdapter {
         override val platform = DownloadPlatform.VK
-        val spec = DownloadSpec("https://fixture.test/post", "https://fixture.test/post", "fixture", OutputType.VIDEO, platform, "opaque", presetName = "native")
+        val spec = SinglePlan(
+            source = SourceRequest(
+                originalUrl = "https://fixture.test/post",
+                normalizedUrl = "https://fixture.test/post",
+                platform = platform,
+                formatSelector = "opaque",
+                presetName = "native",
+            ),
+            cacheKey = "fixture",
+            outputType = OutputType.VIDEO,
+        )
         val selections = mutableListOf<MediaSelection>()
         val downloadedReferences = mutableListOf<String>()
         val prepared = object : PreparedPostSource {
@@ -315,12 +324,19 @@ class SourceBoundaryTest {
         }
         override fun supports(url: String): Boolean = url.startsWith("https://fixture.test/")
         override fun resolve(url: String): PlatformDownloadSpecs = PlatformDownloadSpecs(spec, spec)
-        override fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec {
+        override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan {
             selections += selection
             return when (selection) {
-                MediaSelection.OriginalVideo -> spec.copy(presetName = "native-original")
-                is MediaSelection.Post -> spec.copy(outputType = OutputType.POST, presetName = "native-post", postText = selection.text)
-                MediaSelection.VideoCollection -> spec.copy(outputType = OutputType.POST, presetName = "native-collection")
+                MediaSelection.OriginalVideo -> spec.copy(source = spec.source.copy(presetName = "native-original"))
+
+                is MediaSelection.Post -> spec.copy(
+                    source = spec.source.copy(presetName = "native-post"),
+                    outputType = OutputType.POST,
+                    postText = selection.text,
+                )
+
+                MediaSelection.VideoCollection -> spec.copy(source = spec.source.copy(presetName = "native-collection"), outputType = OutputType.POST)
+
                 else -> error("Unsupported fixture selection")
             }
         }
@@ -341,12 +357,22 @@ class SourceBoundaryTest {
         var failure: DownloadFailure? = null
         override fun supports(url: String): Boolean = url.startsWith("https://fixture.test/")
         override fun resolve(url: String): PlatformDownloadSpecs = error("This fixture only supplies playlists")
-        override fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec = error("No single media choices")
+        override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = error("No single media choices")
         override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource = error("No single media")
         override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile = error("No single media")
-        override suspend fun playlist(url: String, audioQuality: String): DownloadSpec {
+        override suspend fun playlist(url: String, audioQuality: String): PlaylistPlan {
             quality = audioQuality
-            return DownloadSpec(url, url, "fixture-list", OutputType.AUDIO, platform, "opaque", presetName = "fixture", workloadType = DownloadWorkloadType.PLAYLIST_AUDIO, playlistEntries = listOf(PlaylistAudioEntry(1, "item", "https://fixture.test/item", "Title", 60, platform)))
+            return PlaylistPlan(
+                source = SourceRequest(
+                    originalUrl = url,
+                    normalizedUrl = url,
+                    platform = platform,
+                    formatSelector = "opaque",
+                    presetName = "fixture",
+                ),
+                cacheKey = "fixture-list",
+                entries = listOf(PlaylistAudioEntry(1, "item", "https://fixture.test/item", "Title", 60, platform)),
+            )
         }
         override fun playlistItemUrl(entry: PlaylistAudioEntry): String = entry.url
         override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String = "fixture:${entry.sourceId}"

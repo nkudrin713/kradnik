@@ -2,6 +2,7 @@ package com.nkudrin713.kradnik.download.playlist
 
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.testPlatformResolver
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
@@ -31,19 +32,19 @@ class PlaylistChoicePlannerTest {
         val plan = assertNotNull(planner.planOrNull(URL, BotLanguage.RU))
 
         assertEquals(2, plan.options.size)
-        assertEquals(PlaylistDeliveryMode.ZIP, plan.options.last().spec.playlistDeliveryMode)
+        assertEquals(PlaylistDeliveryMode.ZIP, (plan.options.last().spec as PlaylistPlan).deliveryMode)
         assertEquals("Все 3 в ZIP", plan.options.last().label)
-        assertEquals("Podcast", plan.options.last().spec.playlistTitle)
+        assertEquals("Podcast", (plan.options.last().spec as PlaylistPlan).title)
         assertTrue(plan.options.last().spec.cacheKey.endsWith(":zip"))
         assertEquals(3, plan.mediaInfo.playlistCount)
         assertEquals(180, plan.mediaInfo.durationSeconds)
         assertEquals(7_200_000, plan.mediaInfo.estimatedSizeBytes)
         assertEquals("Скачать все 3", plan.options.first().label)
         assertEquals(DownloadWorkloadType.PLAYLIST_AUDIO, plan.options.first().spec.workloadType)
-        assertEquals(3, plan.options.first().spec.playlistEntries.size)
+        assertEquals(3, (plan.options.first().spec as PlaylistPlan).entries.size)
         assertEquals(
             listOf("-x", "--audio-format", "mp3", "--audio-quality", "320K", "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"),
-            plan.options.first().spec.extraArgs,
+            plan.options.first().spec.source.extraArgs,
         )
     }
 
@@ -54,10 +55,10 @@ class PlaylistChoicePlannerTest {
         val plan = assertNotNull(planner.planOrNull(URL, BotLanguage.EN))
 
         assertEquals(listOf("playlist_first", "playlist_first_zip", "playlist_last", "playlist_last_zip"), plan.options.map { it.key })
-        assertEquals(1, plan.options.first().spec.playlistEntries.first().position)
-        assertEquals(100, plan.options.first().spec.playlistEntries.last().position)
-        assertEquals(51, plan.options.last().spec.playlistEntries.first().position)
-        assertEquals(150, plan.options.last().spec.playlistEntries.last().position)
+        assertEquals(1, (plan.options.first().spec as PlaylistPlan).entries.first().position)
+        assertEquals(100, (plan.options.first().spec as PlaylistPlan).entries.last().position)
+        assertEquals(51, (plan.options.last().spec as PlaylistPlan).entries.first().position)
+        assertEquals(150, (plan.options.last().spec as PlaylistPlan).entries.last().position)
     }
 
     @Test

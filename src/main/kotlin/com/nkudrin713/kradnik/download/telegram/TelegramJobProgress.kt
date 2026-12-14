@@ -8,9 +8,9 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
 import com.nkudrin713.kradnik.download.playlist.PlaylistOperationException
 import com.nkudrin713.kradnik.download.playlist.PlaylistRetrySelection
@@ -46,7 +46,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                     DownloadPhase.PACKING -> TelegramDownloadStatus.PACKING
                     DownloadPhase.UPLOADING -> TelegramDownloadStatus.UPLOADING
                 }
-                if (job.spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO) {
+                if (job.spec is PlaylistPlan) {
                     sender.editPlaylistProgress(address, withWarning(messages.text(job.language, status.message)), job.requiredId(), job.language) {
                         jobs.isProcessing(job.requiredId())
                     }
@@ -78,7 +78,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
     }
 
     override fun completed(job: DownloadJob) {
-        if (job.spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO) return
+        if (job.spec is PlaylistPlan) return
         if (job.telegramInlineMessageId != null) return
         val id = job.telegramStatusMessageId ?: return
         bestEffort(job) { sender.deleteMessage(job.telegramChatId, id) }
@@ -87,11 +87,11 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
     override fun failed(job: DownloadJob, reason: DownloadFailureReason?) {
         val status = when {
             reason == DownloadFailureReason.TOO_LARGE -> TelegramDownloadStatus.REJECTED_TOO_LARGE
-            job.spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO -> TelegramDownloadStatus.ERROR
+            job.spec is PlaylistPlan -> TelegramDownloadStatus.ERROR
             else -> TelegramDownloadStatus.forFailure(reason)
         }
 
-        if (job.spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO) {
+        if (job.spec is PlaylistPlan) {
             bestEffort(job) { sender.editStatus(requireNotNull(address(job)), status, job.language) }
             return
         }
@@ -103,34 +103,36 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
     }
 
     override fun playlistSummary(job: DownloadJob, result: PlaylistDeliveryResult) {
-        if (job.spec.playlistDeliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && result.successfulCount > 1) {
+        val plan = job.playlistPlan()
+        if (plan.deliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && result.successfulCount > 1) {
             bestEffort(job) { sender.sendMessage(job.telegramChatId, messages.text(job.language, MessageKey.PLAYLIST_PLAYBACK_HINT)) }
         }
         bestEffort(job) {
             val address = address(job)
             if (result.failedCount == 0) {
                 address?.let {
-                    sender.editFinalMessage(it, messages.text(job.language, MessageKey.PLAYLIST_COMPLETED, result.successfulCount, job.spec.playlistEntries.size))
+                    sender.editFinalMessage(it, messages.text(job.language, MessageKey.PLAYLIST_COMPLETED, result.successfulCount, plan.entries.size))
                 }
                 return@bestEffort
             }
-            val header = messages.text(job.language, MessageKey.PLAYLIST_PARTIAL_SUCCESS, result.successfulCount, job.spec.playlistEntries.size)
-            val report = PlaylistFailureReport(messages, engine).render(header, job.spec.playlistEntries, result.failures, job.language)
+            val header = messages.text(job.language, MessageKey.PLAYLIST_PARTIAL_SUCCESS, result.successfulCount, plan.entries.size)
+            val report = PlaylistFailureReport(messages, engine).render(header, plan.entries, result.failures, job.language)
             publishReport(job, report, result.failures)
         }
     }
 
     override fun playlistFailure(job: DownloadJob, error: Exception) {
+        val plan = job.playlistPlan()
         bestEffort(job) {
             if (error is PlaylistEmptyException) {
                 val header = messages.text(job.language, MessageKey.PLAYLIST_ALL_FAILED)
                 val token = address(job)?.let { retryToken(job, it) }
-                publishReport(job, PlaylistFailureReport(messages, engine).render(header, job.spec.playlistEntries, error.failures, job.language), error.failures, token)
+                publishReport(job, PlaylistFailureReport(messages, engine).render(header, plan.entries, error.failures, job.language), error.failures, token)
                 return@bestEffort
             }
             val key = when {
                 error is PlaylistOperationException -> error.userMessage
-                error is PlaylistSizeLimitException && job.spec.playlistDeliveryMode == PlaylistDeliveryMode.ZIP -> MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE
+                error is PlaylistSizeLimitException && plan.deliveryMode == PlaylistDeliveryMode.ZIP -> MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE
                 else -> TelegramDownloadStatus.forFailure((error as? DownloadFailure)?.reason).message
             }
             val address = address(job) ?: return@bestEffort
@@ -148,7 +150,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 (address as? MessageAddress.Chat)?.messageId,
                 (address as? MessageAddress.Inline)?.inlineMessageId,
                 job.language,
-                job.spec.originalUrl,
+                job.spec.source.originalUrl,
             ),
         ).token
     } catch (error: Exception) {
@@ -162,8 +164,9 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
     }
 
     private fun publishReport(job: DownloadJob, report: List<String>, failures: List<PlaylistAudioResult>, repeatToken: UUID? = null) {
-        val retryCount = PlaylistRetrySelection.entries(job.spec.playlistEntries, failures).size
-        val includeZip = job.spec.playlistDeliveryMode == PlaylistDeliveryMode.ZIP
+        val plan = job.playlistPlan()
+        val retryCount = PlaylistRetrySelection.entries(plan.entries, failures).size
+        val includeZip = plan.deliveryMode == PlaylistDeliveryMode.ZIP
         val address = address(job)
         if (address == null) {
             sendReport(job, report.first(), retryCount, includeZip)

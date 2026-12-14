@@ -7,20 +7,20 @@ import kotlin.test.assertEquals
 class DownloadSpecTest {
     @Test
     fun createsExecutionRequestFromJobSnapshot() {
-        val actual = DownloadRequestMapper.single(
-            DownloadJob(
-                spec = testSpec().copy(
+        val actual = DownloadJob(
+            spec = testSpec().copy(
+                source = testSpec().source.copy(
                     originalUrl = "https://example.com/raw",
                     normalizedUrl = "https://example.com/normalized",
-                    cacheKey = "cache-key",
-                    outputType = OutputType.AUDIO,
                     platform = DownloadPlatform.YOUTUBE,
-                    presetName = "preset",
                     formatSelector = "format",
                     extraArgs = listOf("-x", "--audio-format", "mp3"),
+                    presetName = "preset",
                 ),
+                cacheKey = "cache-key",
+                outputType = OutputType.AUDIO,
             ),
-        )
+        ).singlePlan()
 
         assertEquals("https://example.com/raw", actual.source.originalUrl)
         assertEquals("https://example.com/normalized", actual.source.normalizedUrl)

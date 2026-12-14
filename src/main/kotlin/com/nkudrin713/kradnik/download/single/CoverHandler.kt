@@ -3,7 +3,7 @@ package com.nkudrin713.kradnik.download.single
 import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.cover.CoverDownloader
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -12,7 +12,7 @@ import java.nio.file.Path
 
 @Component
 class CoverHandler(private val engine: DownloadEngine, private val preflight: DownloadPreflightService, private val covers: CoverDownloader) : SingleMediaHandler {
-    override suspend fun produce(request: SingleMediaRequest, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
+    override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
         val prepared = engine.prepare(request.source, catalog = true)
         preflight.requireAllowed(request, prepared.metadata)
         progress.update(DownloadPhase.DOWNLOADING)

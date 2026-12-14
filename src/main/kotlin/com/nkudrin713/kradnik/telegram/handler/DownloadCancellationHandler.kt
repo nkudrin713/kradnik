@@ -90,7 +90,7 @@ class DownloadCancellationHandler(
                             telegramRequestMessageId = job.telegramRequestMessageId
                                 ?: (address as? MessageAddress.Chat)?.messageId
                                 ?: 0,
-                            url = job.spec.originalUrl,
+                            url = job.spec.source.originalUrl,
                             language = job.language,
                         ),
                         address,

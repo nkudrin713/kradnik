@@ -8,10 +8,11 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoiceSession
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
 import com.nkudrin713.kradnik.download.choice.REPEAT_LAST_OPTION_KEY
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.OutputType
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
@@ -180,7 +181,7 @@ class DownloadChoiceHandlerTest {
             option = base.option.copy(
                 key = "images",
                 label = "Все изображения",
-                spec = base.option.spec.copy(outputType = OutputType.IMAGES),
+                spec = (base.option.spec as SinglePlan).copy(outputType = OutputType.IMAGES),
             ),
         ).apply {
             session.telegramMenuMessageId = null
@@ -217,7 +218,7 @@ class DownloadChoiceHandlerTest {
             option = base.option.copy(
                 key = "post",
                 label = "Пост целиком",
-                spec = base.option.spec.copy(outputType = OutputType.POST, postText = null),
+                spec = (base.option.spec as SinglePlan).copy(outputType = OutputType.POST, postText = null),
             ),
         ).apply {
             session.telegramMenuMessageId = null
@@ -255,14 +256,16 @@ class DownloadChoiceHandlerTest {
             approximateSize = false,
             available = true,
             unavailableReason = null,
-            spec = DownloadSpec(
-                originalUrl = URL,
-                normalizedUrl = URL,
+            spec = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = URL,
+                    normalizedUrl = URL,
+                    platform = DownloadPlatform.YOUTUBE,
+                    formatSelector = "22",
+                    presetName = "video_720",
+                ),
                 cacheKey = "cache:720",
                 outputType = OutputType.VIDEO,
-                platform = DownloadPlatform.YOUTUBE,
-                presetName = "video_720",
-                formatSelector = "22",
             ),
         )
         return DownloadChoiceSelection.Ready(

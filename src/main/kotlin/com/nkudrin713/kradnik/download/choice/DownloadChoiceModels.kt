@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.choice
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
+import com.nkudrin713.kradnik.download.domain.DownloadPlan
 
 data class DownloadChoicePlan(
     val mediaInfo: DownloadChoiceMediaInfo,
@@ -23,7 +23,7 @@ data class DownloadChoiceOptionSnapshot(
     val approximateSize: Boolean,
     val available: Boolean,
     val unavailableReason: String?,
-    val spec: DownloadSpec,
+    val spec: DownloadPlan,
 )
 
 class DownloadChoicePlanningException(

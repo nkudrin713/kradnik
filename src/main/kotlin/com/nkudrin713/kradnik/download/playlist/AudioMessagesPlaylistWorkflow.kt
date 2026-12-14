@@ -7,8 +7,8 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioRequest
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -40,16 +40,16 @@ class AudioMessagesPlaylistWorkflow(
      * Returns null if the job is no longer processing or no longer exists before delivery.
      * Fails if no successful files remain. Item directories are cleaned after staging; the caller owns [root].
      */
-    suspend fun run(jobId: Long, request: PlaylistAudioRequest, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
-        val completedPositions = request.completedEntries.map(PlaylistAudioResult::position).toSet()
+    suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+        val completedPositions = completedEntries.map(PlaylistAudioResult::position).toSet()
         val pending = request.entries.filterNot { it.position in completedPositions }
         val cached = pending.associate { entry ->
             entry.position to (
-                cache.find(entryDownloader.cacheKey(entry, request.source))
-                    ?: request.source?.let { cache.findPlaylistAudio(entry.sourceId, it) }
+                cache.find(entryDownloader.cacheKey(entry, request.itemSource))
+                    ?: request.itemSource?.let { cache.findPlaylistAudio(entry.sourceId, it) }
                 )
         }
-        val tracker = PlaylistProgressTracker(request.entries, progress, request.completedEntries, pending.filter { cached[it.position] == null })
+        val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries, pending.filter { cached[it.position] == null })
         if (cached.values.any { it == null }) {
             try {
                 telegramFileSender.checkStorage()
@@ -84,7 +84,7 @@ class AudioMessagesPlaylistWorkflow(
         return PlaylistDeliveryResult(successful.size, current.playlistResults.count { it.fileId == null }, receipt, current.playlistResults.filter { it.fileId == null })
     }
 
-    private suspend fun processEntry(jobId: Long, entry: PlaylistAudioEntry, root: Path, request: PlaylistAudioRequest, cached: String?): Boolean? {
+    private suspend fun processEntry(jobId: Long, entry: PlaylistAudioEntry, root: Path, request: PlaylistPlan, cached: String?): Boolean? {
         var outputDir: Path? = null
         try {
             val fileId = if (cached != null) {
@@ -94,7 +94,7 @@ class AudioMessagesPlaylistWorkflow(
                     Files.createDirectory(root.resolve(entry.position.toString()))
                 }
                 outputDir = itemDir
-                val file = entryDownloader.download(entry, itemDir, request.source)
+                val file = entryDownloader.download(entry, itemDir, request.itemSource)
                 try {
                     telegramFileSender.stagePlaylistAudio(file, entry)
                 } catch (error: CancellationException) {

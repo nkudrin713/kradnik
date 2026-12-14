@@ -6,12 +6,11 @@ import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightDecision
@@ -61,11 +60,11 @@ class DownloadJobProcessorTest {
     private val sender = mockk<TelegramFileSender>()
     private val engine = mockk<DownloadEngine>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
-    private fun job(selection: DownloadSpec) = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = selection)
+    private fun job(selection: SinglePlan) = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = selection)
 
     private val audioSelection = testSpec().copy(outputType = OutputType.AUDIO)
     private val job = job(audioSelection)
-    private val spec = DownloadRequestMapper.single(job)
+    private val spec = job.singlePlan()
     private val prepared = YtDlpPreparedSource(mockk<MediaMetadata>(relaxed = true))
 
     private fun processor(preflightService: DownloadPreflightService = preflight): DownloadJobProcessor {
@@ -191,7 +190,7 @@ class DownloadJobProcessorTest {
     @Test
     fun videoPassesThroughCompatibilityCheckBeforeUpload() = runTest {
         val job = job(audioSelection.copy(outputType = OutputType.VIDEO))
-        val videoSpec = DownloadRequestMapper.single(job)
+        val videoSpec = job.singlePlan()
         coEvery { engine.prepare(videoSpec.source) } returns prepared
         every { preflight.check(videoSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(videoSpec)
         val raw = DownloadedFile(root.resolve("raw"), 10)
@@ -271,13 +270,15 @@ class DownloadJobProcessorTest {
     fun queuedJobKeepsItsPersistedFormatArgumentsAndVersionedCacheKey() = runTest {
         val job = job(
             audioSelection.copy(
-                formatSelector = "legacy-format",
-                extraArgs = listOf("-x", "--audio-quality", "40K"),
-                presetName = "legacy-preset",
+                source = audioSelection.source.copy(
+                    formatSelector = "legacy-format",
+                    extraArgs = listOf("-x", "--audio-quality", "40K"),
+                    presetName = "legacy-preset",
+                ),
                 cacheKey = "existing:telegram-video-h264-v1",
             ),
         )
-        val savedSpec = DownloadRequestMapper.single(job)
+        val savedSpec = job.singlePlan()
         coEvery { engine.prepare(savedSpec.source) } returns prepared
         every { preflight.check(savedSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(savedSpec)
         coEvery { engine.download(savedSpec.source, any(), prepared, any()) } returns DownloadedFile(root.resolve("legacy.mp3"), 10)
@@ -287,7 +288,7 @@ class DownloadJobProcessorTest {
         coVerify { engine.download(savedSpec.source, any(), prepared, any()) }
         verify { jobs.markCompleted(job, "file") }
         assertEquals("existing:telegram-video-h264-v1", job.spec.cacheKey)
-        assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.extraArgs)
     }
 
     @Test
@@ -296,7 +297,7 @@ class DownloadJobProcessorTest {
         every { prepared.metadata.artist } returns "Artist"
         every { prepared.metadata.duration } returns BigDecimal("120.9")
         val job = job(audioSelection.copy(postText = "Saved text"))
-        val postSpec = DownloadRequestMapper.single(job)
+        val postSpec = job.singlePlan()
         coEvery { engine.prepare(postSpec.source) } returns prepared
         every { preflight.check(postSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(postSpec)
         coEvery { engine.download(postSpec.source, any(), prepared, any()) } returns DownloadedFile(root.resolve("audio.mp3"), 5)

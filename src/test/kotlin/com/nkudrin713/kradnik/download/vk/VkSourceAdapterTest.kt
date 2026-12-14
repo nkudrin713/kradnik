@@ -3,13 +3,12 @@ package com.nkudrin713.kradnik.download.vk
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.http.HttpMediaDownloader
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
@@ -39,7 +38,7 @@ class VkSourceAdapterTest {
     private val ytDlp = mockk<YtDlpService>()
     private val adapter = VkSourceAdapter(client, media, ytDlp)
     private val mapper = jacksonObjectMapper()
-    private val source = DownloadRequestMapper.source(testPlatformResolver().resolve("https://vk.ru/wall-1_2").video)
+    private val source = testPlatformResolver().resolve("https://vk.ru/wall-1_2").video.source
     private val photo = """{"type":"photo","photo":{"sizes":[{"url":"https://sun9-1.userapi.com/small.jpg","width":100,"height":100},{"url":"https://sun9-1.userapi.com/full.jpg","width":1200,"height":800}]}}"""
     private val video = """{"type":"video","video":{"owner_id":-7,"id":9,"access_key":"abc123"}}"""
 
@@ -52,7 +51,7 @@ class VkSourceAdapterTest {
             DownloadPreflightService(AudioUploadPlanner(limits), limits),
             mockk(),
         )
-        val artifact = handler.produce(SingleMediaRequest(source, OutputType.POST, "key", "Stale menu text"), directory, 1, JobProgress {})
+        val artifact = handler.produce(SinglePlan(source, OutputType.POST, "key", "Stale menu text"), directory, 1, JobProgress {})
         assertEquals(MediaArtifact.Post(emptyList(), "Fresh post text"), artifact)
         coVerify(exactly = 0) { media.download(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { ytDlp.download(any(), any()) }
@@ -72,7 +71,7 @@ class VkSourceAdapterTest {
         coVerify { media.download(URI("https://sun9-1.userapi.com/full.jpg"), directory.resolve("photo.jpg"), "image/", 10_000_000L, Duration.ofMinutes(10)) }
         coEvery { ytDlp.download(any(), directory) } returns result
         adapter.downloadPostItem(source, post, 1, directory)
-        val videoSource = DownloadRequestMapper.source(testPlatformResolver().resolve("https://vk.com/video-7_9?list=abc123").video)
+        val videoSource = testPlatformResolver().resolve("https://vk.com/video-7_9?list=abc123").video.source
         coVerify { ytDlp.download(videoSource, directory) }
     }
 
@@ -148,7 +147,7 @@ class VkSourceAdapterTest {
 
     @Test
     fun preparesStandaloneVideoWithoutRequestingWall() = runTest {
-        val request = DownloadRequestMapper.source(testPlatformResolver().resolve("https://vk.com/video-1_2").video)
+        val request = testPlatformResolver().resolve("https://vk.com/video-1_2").video.source
         val prepared = YtDlpPreparedSource(MediaMetadata())
         coEvery { ytDlp.extractCatalogMetadata(request) } returns mapper.treeToValue(mapper.readTree("{}"), com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto::class.java)
         assertEquals(prepared, adapter.prepare(request, true))

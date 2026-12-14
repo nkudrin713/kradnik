@@ -2,15 +2,16 @@ package com.nkudrin713.kradnik.telegram
 
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import io.mockk.every
 import io.mockk.just
@@ -146,15 +147,17 @@ class TelegramDownloadStarterTest {
         )
     }
 
-    private fun spec(outputType: OutputType): DownloadSpec {
-        return DownloadSpec(
-            originalUrl = URL,
-            normalizedUrl = URL,
+    private fun spec(outputType: OutputType): SinglePlan {
+        return SinglePlan(
+            source = SourceRequest(
+                originalUrl = URL,
+                normalizedUrl = URL,
+                platform = DownloadPlatform.YOUTUBE,
+                formatSelector = "format",
+                presetName = "preset",
+            ),
             cacheKey = "video",
             outputType = outputType,
-            platform = DownloadPlatform.YOUTUBE,
-            formatSelector = "format",
-            presetName = "preset",
         )
     }
 

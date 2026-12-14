@@ -1,11 +1,11 @@
 package com.nkudrin713.kradnik.download.instagram
 
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
@@ -30,7 +30,7 @@ import java.nio.file.Path
 class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, private val ytDlp: YtDlpService) : PostSourceAdapter {
     override val platform = DownloadPlatform.INSTAGRAM
     override fun supports(url: String): Boolean = isInstagramHost(url)
-    override fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec = YtDlpSelections.select(spec, selection)
+    override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)
 
     override fun resolve(url: String): PlatformDownloadSpecs {
         val mediaUrl = parseInstagramMediaUrl(url)
@@ -38,28 +38,31 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
 
         val cacheKeyPrefix = "instagram:${mediaUrl.key}"
         return PlatformDownloadSpecs(
-            video = DownloadSpec(
-                originalUrl = mediaUrl.original,
-                normalizedUrl = mediaUrl.normalized,
+            video = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = mediaUrl.original,
+                    normalizedUrl = mediaUrl.normalized,
+                    platform = DownloadPlatform.INSTAGRAM,
+                    formatSelector = "bv*[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
+                        "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
+                        "b[height<=1280]/best",
+                    extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
+                    presetName = "instagram_mobile_video",
+                ),
                 cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.VIDEO, "instagram_mobile_video"),
                 outputType = OutputType.VIDEO,
-                platform = DownloadPlatform.INSTAGRAM,
-                presetName = "instagram_mobile_video",
-                formatSelector =
-                "bv*[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
-                    "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
-                    "b[height<=1280]/best",
-                extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
             ),
-            audio = DownloadSpec(
-                originalUrl = mediaUrl.original,
-                normalizedUrl = mediaUrl.normalized,
+            audio = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = mediaUrl.original,
+                    normalizedUrl = mediaUrl.normalized,
+                    platform = DownloadPlatform.INSTAGRAM,
+                    formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK,
+                    extraArgs = YtDlpPresets.MP3_AUDIO_ARGS,
+                    presetName = "instagram_audio",
+                ),
                 cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.AUDIO, "instagram_audio"),
                 outputType = OutputType.AUDIO,
-                platform = DownloadPlatform.INSTAGRAM,
-                presetName = "instagram_audio",
-                formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK,
-                extraArgs = YtDlpPresets.MP3_AUDIO_ARGS,
             ),
         )
     }

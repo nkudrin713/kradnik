@@ -3,10 +3,11 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceMediaInfo
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.OutputType
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
@@ -242,14 +243,16 @@ class TelegramSenderTest {
             approximateSize = false,
             available = true,
             unavailableReason = null,
-            spec = DownloadSpec(
-                originalUrl = "https://example.com/video",
-                normalizedUrl = "https://example.com/video",
+            spec = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = "https://example.com/video",
+                    normalizedUrl = "https://example.com/video",
+                    platform = DownloadPlatform.YOUTUBE,
+                    formatSelector = "22",
+                    presetName = "video_720",
+                ),
                 cacheKey = "cache",
                 outputType = OutputType.VIDEO,
-                platform = DownloadPlatform.YOUTUBE,
-                presetName = "video_720",
-                formatSelector = "22",
             ),
         )
     }

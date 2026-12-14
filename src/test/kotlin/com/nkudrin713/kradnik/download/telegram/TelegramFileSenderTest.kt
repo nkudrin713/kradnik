@@ -341,9 +341,7 @@ class TelegramFileSenderTest {
             id = 1,
             telegramChatId = 100,
             telegramRequestMessageId = 200,
-            spec = testSpec().copy(
-                outputType = outputType,
-            ),
+            spec = testSpec().copy(outputType = outputType),
         )
     }
 }

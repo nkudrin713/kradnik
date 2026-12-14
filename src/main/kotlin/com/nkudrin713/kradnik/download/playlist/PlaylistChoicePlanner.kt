@@ -22,7 +22,7 @@ class PlaylistChoicePlanner(
     suspend fun planOrNull(url: String, language: BotLanguage): DownloadChoicePlan? {
         val source = sources.adapter(sources.platformOf(url)) as? PlaylistSourceAdapter ?: return null
         val spec = source.playlist(url, "${AUDIO_BITRATE_KBPS}K") ?: return null
-        val entries = spec.playlistEntries
+        val entries = spec.entries
         if (entries.isEmpty()) {
             throw DownloadChoicePlanningException(messages.text(language, MessageKey.ERROR_NO_OPTIONS))
         }
@@ -40,6 +40,7 @@ class PlaylistChoicePlanner(
         val options = ranges.flatMap { range ->
             val knownSize = range.entries.takeIf { items -> items.all { it.durationSeconds != null } }
                 ?.sumOf { estimatedSize(requireNotNull(it.durationSeconds).toLong()) }
+            val audioPlan = spec.copy(cacheKey = ResultKeyFactory.choice(spec.cacheKey, range.key), entries = range.entries)
             val audioOption = DownloadChoiceOptionSnapshot(
                 key = range.key,
                 label = messages.text(language, range.label, range.entries.size),
@@ -47,10 +48,7 @@ class PlaylistChoicePlanner(
                 approximateSize = true,
                 available = true,
                 unavailableReason = null,
-                spec = spec.copy(
-                    cacheKey = ResultKeyFactory.choice(spec.cacheKey, range.key),
-                    playlistEntries = range.entries,
-                ),
+                spec = audioPlan,
             )
             val zipOption = audioOption.copy(
                 key = "${range.key}_zip",
@@ -58,16 +56,16 @@ class PlaylistChoicePlanner(
                 sizeBytes = knownSize,
                 available = true,
                 unavailableReason = null,
-                spec = audioOption.spec.copy(
-                    cacheKey = ResultKeyFactory.playlistZip(audioOption.spec.cacheKey),
-                    playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
+                spec = audioPlan.copy(
+                    cacheKey = ResultKeyFactory.playlistZip(audioPlan.cacheKey),
+                    deliveryMode = PlaylistDeliveryMode.ZIP,
                 ),
             )
             listOf(audioOption, zipOption)
         }
         return DownloadChoicePlan(
             mediaInfo = DownloadChoiceMediaInfo(
-                title = spec.playlistTitle,
+                title = spec.title,
                 durationSeconds = durationSeconds.takeIf { it > 0 },
                 playlistCount = entries.size,
                 estimatedSizeBytes = estimatedSize,

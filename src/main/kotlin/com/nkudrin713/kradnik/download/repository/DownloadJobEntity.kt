@@ -2,7 +2,6 @@ package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
@@ -132,7 +131,7 @@ class DownloadJobEntity(
 ) {
     fun requiredId(): Long = requireNotNull(id)
     fun toJob(): DownloadJob = DownloadJob(
-        spec = DownloadSpec(
+        spec = SavedPlan(
             originalUrl = originalUrl,
             normalizedUrl = normalizedUrl,
             cacheKey = cacheKey,
@@ -146,7 +145,7 @@ class DownloadJobEntity(
             formatSelector = selectedFormat,
             extraArgs = downloadExtraArgs,
             postText = sourcePostText,
-        ),
+        ).toPlan(),
         id = id,
         telegramUserId = telegramUserId,
         telegramChatId = telegramChatId,
@@ -167,37 +166,40 @@ class DownloadJobEntity(
     )
 
     companion object {
-        fun from(value: DownloadJob): DownloadJobEntity = DownloadJobEntity(
-            id = value.id,
-            telegramUserId = value.telegramUserId,
-            telegramChatId = value.telegramChatId,
-            telegramUpdateId = value.telegramUpdateId,
-            retryOfJobId = value.retryOfJobId,
-            telegramRequestMessageId = value.telegramRequestMessageId,
-            language = value.language,
-            originalUrl = value.spec.originalUrl,
-            normalizedUrl = value.spec.normalizedUrl,
-            cacheKey = value.spec.cacheKey,
-            outputType = value.spec.outputType,
-            platform = value.spec.platform,
-            status = value.status,
-            sourcePostText = value.spec.postText,
-            workloadType = value.spec.workloadType,
-            playlistDeliveryMode = value.spec.playlistDeliveryMode,
-            playlistTitle = value.spec.playlistTitle,
-            playlistEntries = value.spec.playlistEntries,
-            playlistResults = value.playlistResults,
-            downloadPreset = value.spec.presetName,
-            selectedFormat = value.spec.formatSelector,
-            downloadExtraArgs = value.spec.extraArgs,
-            telegramFileId = value.telegramFileId,
-            telegramStatusMessageId = value.telegramStatusMessageId,
-            telegramInlineMessageId = value.telegramInlineMessageId,
-            errorMessage = value.errorMessage,
-            createdAt = value.createdAt,
-            updatedAt = value.updatedAt,
-            completedAt = value.completedAt,
-            startedAt = value.startedAt,
-        )
+        fun from(value: DownloadJob): DownloadJobEntity {
+            val saved = SavedPlan.from(value.spec)
+            return DownloadJobEntity(
+                id = value.id,
+                telegramUserId = value.telegramUserId,
+                telegramChatId = value.telegramChatId,
+                telegramUpdateId = value.telegramUpdateId,
+                retryOfJobId = value.retryOfJobId,
+                telegramRequestMessageId = value.telegramRequestMessageId,
+                language = value.language,
+                originalUrl = saved.originalUrl,
+                normalizedUrl = saved.normalizedUrl,
+                cacheKey = saved.cacheKey,
+                outputType = saved.outputType,
+                platform = saved.platform,
+                status = value.status,
+                sourcePostText = saved.postText,
+                workloadType = saved.workloadType,
+                playlistDeliveryMode = saved.playlistDeliveryMode,
+                playlistTitle = saved.playlistTitle,
+                playlistEntries = saved.playlistEntries,
+                playlistResults = value.playlistResults,
+                downloadPreset = saved.presetName,
+                selectedFormat = saved.formatSelector,
+                downloadExtraArgs = saved.extraArgs,
+                telegramFileId = value.telegramFileId,
+                telegramStatusMessageId = value.telegramStatusMessageId,
+                telegramInlineMessageId = value.telegramInlineMessageId,
+                errorMessage = value.errorMessage,
+                createdAt = value.createdAt,
+                updatedAt = value.updatedAt,
+                completedAt = value.completedAt,
+                startedAt = value.startedAt,
+            )
+        }
     }
 }

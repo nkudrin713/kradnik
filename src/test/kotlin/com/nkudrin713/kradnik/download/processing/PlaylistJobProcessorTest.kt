@@ -8,14 +8,15 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
 import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
 import com.nkudrin713.kradnik.download.testPlatformResolver
@@ -59,12 +60,13 @@ class PlaylistJobProcessorTest {
             telegramRequestMessageId = 21,
             telegramStatusMessageId = 22,
             status = DownloadJobStatus.PROCESSING,
-            spec = testSpec().copy(
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-                playlistEntries = listOf(
+            spec = PlaylistPlan(
+                source = testSpec().source,
+                entries = listOf(
                     PlaylistAudioEntry(1, "one", "https://youtu.be/one", "One", 60),
                     PlaylistAudioEntry(2, "two", "https://youtu.be/two", "Two", 120),
                 ),
+                cacheKey = testSpec().cacheKey,
             ),
         )
         val results = Collections.synchronizedList(mutableListOf<PlaylistAudioResult>())
@@ -84,7 +86,7 @@ class PlaylistJobProcessorTest {
         coVerify {
             fileSender.sendPlaylistAudios(
                 DeliveryContext.fromJob(job),
-                job.spec.playlistEntries,
+                job.playlistPlan().entries,
                 match { it.sortedBy(PlaylistAudioResult::position).map(PlaylistAudioResult::fileId) == listOf("file-one", "file-two") },
             )
         }
@@ -100,9 +102,10 @@ class PlaylistJobProcessorTest {
             id = 1,
             telegramChatId = 20,
             telegramStatusMessageId = 22,
-            spec = testSpec().copy(
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-                playlistEntries = listOf(PlaylistAudioEntry(1, "one", "https://youtu.be/one", "One", 60)),
+            spec = PlaylistPlan(
+                source = testSpec().source,
+                entries = listOf(PlaylistAudioEntry(1, "one", "https://youtu.be/one", "One", 60)),
+                cacheKey = testSpec().cacheKey,
             ),
         )
         every { cache.find(any()) } returns null
@@ -124,12 +127,13 @@ class PlaylistJobProcessorTest {
             id = 1,
             telegramChatId = 20,
             telegramStatusMessageId = 22,
-            spec = testSpec().copy(
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-                playlistEntries = listOf(
+            spec = PlaylistPlan(
+                source = testSpec().source,
+                entries = listOf(
                     PlaylistAudioEntry(1, "one", "https://youtu.be/one", "One", 60),
                     PlaylistAudioEntry(2, "two", "https://youtu.be/two", "Two", 60),
                 ),
+                cacheKey = testSpec().cacheKey,
             ),
         )
         every { cache.find(any()) } returns null
@@ -190,8 +194,8 @@ class PlaylistJobProcessorTest {
     @Test
     fun cancellationBeforeCompletionSuppressesPartialSuccessSummary() = runTest {
         val delivery = mockk<AudioMessagesPlaylistWorkflow>()
-        val job = DownloadJob(id = 1, telegramChatId = 20, telegramStatusMessageId = 22, spec = testSpec().copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO))
-        coEvery { delivery.run(1, any(), any(), any(), any()) } returns PlaylistDeliveryResult(1, 1, "playlist:1")
+        val job = DownloadJob(id = 1, telegramChatId = 20, telegramStatusMessageId = 22, spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey))
+        coEvery { delivery.run(1, any(), any(), any(), any(), any()) } returns PlaylistDeliveryResult(1, 1, "playlist:1")
         every { jobs.markCompleted(job, "playlist:1") } returns false
         val processor = PlaylistJobProcessor(delivery, mockk(), JobLifecycle(jobs, TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))), TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())), WorkDirCleaner(root.toString()))
 
@@ -212,12 +216,13 @@ class PlaylistJobProcessorTest {
             telegramStatusMessageId = 22,
             status = DownloadJobStatus.PROCESSING,
             playlistResults = listOf(PlaylistAudioResult(1, "saved-file")),
-            spec = testSpec().copy(
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-                playlistEntries = listOf(
+            spec = PlaylistPlan(
+                source = testSpec().source,
+                entries = listOf(
                     PlaylistAudioEntry(1, "one", "https://youtu.be/one", "One", 60),
                     PlaylistAudioEntry(2, "two", "https://youtu.be/two", "Two", 60),
                 ),
+                cacheKey = testSpec().cacheKey,
             ),
         )
         every { cache.find(any()) } returns null
@@ -247,7 +252,7 @@ class PlaylistJobProcessorTest {
         processor().process(job)
 
         coVerify(exactly = 1) { ytDlp.download(match { it.originalUrl == "https://youtu.be/two" }, any(), audioOptions) }
-        coVerify { fileSender.sendPlaylistAudios(DeliveryContext.fromJob(job), job.spec.playlistEntries, match { it.map(PlaylistAudioResult::fileId) == listOf("saved-file", "new-file") }) }
+        coVerify { fileSender.sendPlaylistAudios(DeliveryContext.fromJob(job), job.playlistPlan().entries, match { it.map(PlaylistAudioResult::fileId) == listOf("saved-file", "new-file") }) }
         verify { jobs.markCompleted(job, "playlist:2") }
         assertFalse(root.resolve("1").exists())
     }

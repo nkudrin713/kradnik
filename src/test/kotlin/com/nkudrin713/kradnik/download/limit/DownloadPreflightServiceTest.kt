@@ -1,12 +1,11 @@
 package com.nkudrin713.kradnik.download.limit
 
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -371,33 +370,33 @@ class DownloadPreflightServiceTest {
         )
     }
 
-    private fun videoRequest(): SingleMediaRequest {
+    private fun videoRequest(): SinglePlan {
         return request(OutputType.VIDEO)
     }
 
-    private fun audioRequest(): SingleMediaRequest {
+    private fun audioRequest(): SinglePlan {
         return request(OutputType.AUDIO)
     }
 
-    private fun audioRequest(extraArgs: List<String>): SingleMediaRequest {
+    private fun audioRequest(extraArgs: List<String>): SinglePlan {
         return request(OutputType.AUDIO, extraArgs)
     }
 
     private fun request(
         outputType: OutputType,
         extraArgs: List<String> = emptyList(),
-    ): SingleMediaRequest {
-        return DownloadRequestMapper.single(
-            DownloadSpec(
+    ): SinglePlan {
+        return SinglePlan(
+            source = SourceRequest(
                 originalUrl = "https://example.com",
                 normalizedUrl = "https://example.com",
-                cacheKey = "video",
-                outputType = outputType,
                 platform = DownloadPlatform.YOUTUBE,
                 formatSelector = "format",
                 extraArgs = extraArgs,
                 presetName = "preset",
             ),
+            cacheKey = "video",
+            outputType = outputType,
         )
     }
 }

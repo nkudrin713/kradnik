@@ -1,10 +1,10 @@
 package com.nkudrin713.kradnik.download.youtube
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.identity.extractQueryParameter
 import com.nkudrin713.kradnik.download.identity.parseUrlOrNull
@@ -35,7 +35,7 @@ class YouTubeSourceAdapter(
 ) : PlaylistSourceAdapter {
     override val platform = DownloadPlatform.YOUTUBE
     override fun supports(url: String): Boolean = isYouTubeHost(url)
-    override fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec {
+    override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan {
         val selected = YtDlpSelections.select(spec, selection)
         return when (selection) {
             MediaSelection.OriginalVideo, is MediaSelection.Video ->
@@ -48,28 +48,31 @@ class YouTubeSourceAdapter(
         val media = parseYouTubeMediaUrl(url)
 
         return PlatformDownloadSpecs(
-            video = DownloadSpec(
-                originalUrl = media.original,
-                normalizedUrl = media.normalized,
+            video = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = media.original,
+                    normalizedUrl = media.normalized,
+                    platform = DownloadPlatform.YOUTUBE,
+                    formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
+                        "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
+                        "b[height<=1280]/best",
+                    extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
+                    presetName = "youtube_h264_mobile_2gb",
+                ),
                 cacheKey = ResultKeyFactory.source("youtube:video:${media.id}", OutputType.VIDEO, "youtube_h264_mobile_2gb"),
                 outputType = OutputType.VIDEO,
-                platform = DownloadPlatform.YOUTUBE,
-                presetName = "youtube_h264_mobile_2gb",
-                formatSelector =
-                "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
-                    "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
-                    "b[height<=1280]/best",
-                extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
             ),
-            audio = DownloadSpec(
-                originalUrl = media.original,
-                normalizedUrl = media.normalized,
+            audio = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = media.original,
+                    normalizedUrl = media.normalized,
+                    platform = DownloadPlatform.YOUTUBE,
+                    formatSelector = YtDlpPresets.AUDIO_FORMAT,
+                    extraArgs = YtDlpPresets.TAGGED_MP3_ARGS,
+                    presetName = "youtube_audio",
+                ),
                 cacheKey = ResultKeyFactory.source("youtube:video:${media.id}", OutputType.AUDIO, "youtube_audio"),
                 outputType = OutputType.AUDIO,
-                platform = DownloadPlatform.YOUTUBE,
-                presetName = "youtube_audio",
-                formatSelector = YtDlpPresets.AUDIO_FORMAT,
-                extraArgs = YtDlpPresets.TAGGED_MP3_ARGS,
             ),
         )
     }
@@ -84,7 +87,7 @@ class YouTubeSourceAdapter(
         return ytDlp.download(request, directory, sourceOptions(audio = type == SourceMediaType.AUDIO))
     }
 
-    override suspend fun playlist(url: String, audioQuality: String): DownloadSpec? {
+    override suspend fun playlist(url: String, audioQuality: String): PlaylistPlan? {
         if (!supports(url)) return null
         val original = url.trim()
         val uri = parseUrlOrNull(original) ?: return null
@@ -102,18 +105,18 @@ class YouTubeSourceAdapter(
                 durationSeconds = item.duration?.takeIf { it >= BigDecimal.ZERO }?.setScale(0, RoundingMode.DOWN)?.toInt(),
             )
         }
-        return DownloadSpec(
-            originalUrl = original,
-            normalizedUrl = "https://www.youtube.com/playlist?list=$id",
+        return PlaylistPlan(
+            source = SourceRequest(
+                originalUrl = original,
+                normalizedUrl = "https://www.youtube.com/playlist?list=$id",
+                platform = platform,
+                formatSelector = YtDlpPresets.AUDIO_FORMAT,
+                extraArgs = YtDlpPresets.playlistAudioArgs(audioQuality),
+                presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
+            ),
             cacheKey = "youtube:playlist:$id:audio:${audioQuality.removeSuffix("K")}:cbr:v1",
-            outputType = OutputType.AUDIO,
-            platform = platform,
-            presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
-            formatSelector = YtDlpPresets.AUDIO_FORMAT,
-            extraArgs = YtDlpPresets.playlistAudioArgs(audioQuality),
-            workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-            playlistTitle = metadata.title,
-            playlistEntries = entries,
+            title = metadata.title,
+            entries = entries,
         )
     }
 

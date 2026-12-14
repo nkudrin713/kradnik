@@ -2,10 +2,12 @@ package com.nkudrin713.kradnik.telegram
 
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceMediaInfo
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
@@ -23,7 +25,7 @@ class TelegramDownloadChoiceViewTest {
         val archive = audio.copy(
             key = "playlist_first_zip",
             available = false,
-            spec = audio.spec.copy(playlistDeliveryMode = PlaylistDeliveryMode.ZIP),
+            spec = PlaylistPlan(audio.spec.source, audio.spec.cacheKey, emptyList(), deliveryMode = PlaylistDeliveryMode.ZIP),
         )
         val keyboard = view.keyboard(UUID.randomUUID(), listOf(audio, archive), BotLanguage.RU).inlineKeyboard()
         assertEquals(listOf("🎧 Все 100 в ZIP", "✖️ Отмена"), keyboard.map { it.single().text })
@@ -147,22 +149,24 @@ class TelegramDownloadChoiceViewTest {
             approximateSize = approximate,
             available = true,
             unavailableReason = null,
-            spec = DownloadSpec(
-                originalUrl = URL,
-                normalizedUrl = URL,
+            spec = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = URL,
+                    normalizedUrl = URL,
+                    platform = if (key == "cover") {
+                        DownloadPlatform.YOUTUBE
+                    } else {
+                        DownloadPlatform.YOUTUBE
+                    },
+                    formatSelector = "best",
+                    presetName = key,
+                ),
                 cacheKey = "cache:$key",
                 outputType = when (key) {
                     "audio" -> OutputType.AUDIO
                     "cover" -> OutputType.COVER
                     else -> OutputType.VIDEO
                 },
-                platform = if (key == "cover") {
-                    DownloadPlatform.YOUTUBE
-                } else {
-                    DownloadPlatform.YOUTUBE
-                },
-                presetName = key,
-                formatSelector = "best",
             ),
         )
     }

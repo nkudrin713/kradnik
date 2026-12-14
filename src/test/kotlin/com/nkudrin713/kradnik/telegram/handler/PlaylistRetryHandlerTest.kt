@@ -2,6 +2,7 @@ package com.nkudrin713.kradnik.telegram.handler
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
@@ -77,5 +78,15 @@ class PlaylistRetryHandlerTest {
         }
     }
 
-    private fun source() = DownloadJob(id = 1, telegramUserId = 10, telegramChatId = 20, spec = testSpec().copy(playlistDeliveryMode = PlaylistDeliveryMode.ZIP))
+    private fun source() = DownloadJob(
+        id = 1,
+        telegramUserId = 10,
+        telegramChatId = 20,
+        spec = PlaylistPlan(
+            source = testSpec().source,
+            deliveryMode = PlaylistDeliveryMode.ZIP,
+            entries = emptyList(),
+            cacheKey = testSpec().cacheKey,
+        ),
+    )
 }

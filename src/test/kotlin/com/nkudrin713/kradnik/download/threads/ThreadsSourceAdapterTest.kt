@@ -4,11 +4,10 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.OutputType
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
@@ -35,7 +34,7 @@ class ThreadsSourceAdapterTest {
     private val ytDlp = mockk<YtDlpService>()
     private val adapter = ThreadsSourceAdapter(ytDlp)
     private val engine = DownloadEngine(PlatformResolver(listOf(adapter)))
-    private val source = DownloadRequestMapper.source(testPlatformResolver().resolve("https://threads.com/t/POST").video)
+    private val source = testPlatformResolver().resolve("https://threads.com/t/POST").video.source
     private val metadata = jacksonObjectMapper().readValue<YtDlpMetadataDto>(
         """{"id":"POST","webpage_url":"https://www.threads.com/t/POST/","entries":[{"id":"POST_6"},{"id":"POST_9"}]}""",
     )
@@ -49,7 +48,7 @@ class ThreadsSourceAdapterTest {
         val limits = TelegramUploadLimits(1_000)
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
 
-        val result = handler.produce(SingleMediaRequest(source, OutputType.POST, "key"), directory, 1, JobProgress {}) as MediaArtifact.Post
+        val result = handler.produce(SinglePlan(source, OutputType.POST, "key"), directory, 1, JobProgress {}) as MediaArtifact.Post
 
         assertEquals(listOf("item-1", "item-2"), result.items.map { it.file.parent.fileName.toString() })
         coVerify { ytDlp.download(source.copy(extraArgs = source.extraArgs + listOf("--playlist-items", "1")), directory.resolve("item-1"), any()) }
@@ -72,7 +71,7 @@ class ThreadsSourceAdapterTest {
         coEvery { videos.prepare(any(), any(), 1) } answers { firstArg() }
         val limits = TelegramUploadLimits(1_000)
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
-        val request = SingleMediaRequest(source, OutputType.POST, "key")
+        val request = SinglePlan(source, OutputType.POST, "key")
         assertFailsWith<DownloadRejectedException> { handler.produce(request, directory, 1, JobProgress {}) }
         coEvery { ytDlp.download(any(), any(), any()) } throws CancellationException("cancelled")
         assertFailsWith<CancellationException> { handler.produce(request, directory, 1, JobProgress {}) }

@@ -4,7 +4,7 @@ import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.PostMedia
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -19,7 +19,7 @@ class PostHandler(
     private val preflight: DownloadPreflightService,
     private val videoPreparer: TelegramVideoPreparer,
 ) : SingleMediaHandler {
-    override suspend fun produce(request: SingleMediaRequest, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
+    override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
         val prepared = source.preparePost(request.source)
         progress.update(DownloadPhase.DOWNLOADING)
         var totalBytes = 0L

@@ -5,7 +5,7 @@ import java.time.Instant
 
 /** Persistent request and queue state. Audio metadata is local to one processing call; full-post text survives retries. */
 class DownloadJob(
-    val spec: DownloadSpec,
+    val spec: DownloadPlan,
     var id: Long? = null,
     var telegramUserId: Long = 0,
     var telegramChatId: Long = 0,
@@ -24,5 +24,8 @@ class DownloadJob(
     var completedAt: Instant? = null,
     var startedAt: Instant? = null,
 ) {
+    fun singlePlan(): SinglePlan = requireNotNull(spec as? SinglePlan) { "Expected a single download" }
+    fun playlistPlan(): PlaylistPlan = requireNotNull(spec as? PlaylistPlan) { "Expected a playlist" }
+
     fun requiredId(): Long = requireNotNull(id)
 }

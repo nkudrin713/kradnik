@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoiceMediaInfo
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
@@ -89,7 +90,7 @@ class TelegramDownloadChoiceView(
     }
 
     private fun buttonText(option: DownloadChoiceOptionSnapshot, language: BotLanguage): String {
-        val icon = if (option.spec.playlistDeliveryMode == PlaylistDeliveryMode.ZIP) "📦" else option.spec.outputType.icon
+        val icon = if ((option.spec as? PlaylistPlan)?.deliveryMode == PlaylistDeliveryMode.ZIP) "📦" else option.spec.outputType.icon
         val label = "$icon ${option.label}"
         val size = option.sizeBytes
         val prefix = if (option.approximateSize) "≈ " else ""

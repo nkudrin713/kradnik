@@ -3,7 +3,7 @@ package com.nkudrin713.kradnik.download.single
 import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.domain.AudioMetadata
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -13,7 +13,7 @@ import java.nio.file.Path
 
 @Component
 class AudioHandler(private val engine: DownloadEngine, private val preflight: DownloadPreflightService) : SingleMediaHandler {
-    override suspend fun produce(request: SingleMediaRequest, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
+    override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
         val prepared = engine.prepare(request.source)
         val allowed = preflight.requireAllowed(request, prepared.metadata)
         progress.update(DownloadPhase.DOWNLOADING)

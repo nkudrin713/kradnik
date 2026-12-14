@@ -1,10 +1,11 @@
 package com.nkudrin713.kradnik.download.source
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import java.nio.file.Path
@@ -13,7 +14,7 @@ interface SourceAdapter {
     val platform: DownloadPlatform
     fun supports(url: String): Boolean
     fun resolve(url: String): PlatformDownloadSpecs
-    fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec
+    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan
     suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource
     suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile
 }
@@ -38,7 +39,7 @@ interface PostSourceAdapter : SourceAdapter {
 }
 
 interface PlaylistSourceAdapter : SourceAdapter {
-    suspend fun playlist(url: String, audioQuality: String): DownloadSpec?
+    suspend fun playlist(url: String, audioQuality: String): PlaylistPlan?
     fun playlistItemUrl(entry: PlaylistAudioEntry): String
     fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String
     suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest?): DownloadedFile

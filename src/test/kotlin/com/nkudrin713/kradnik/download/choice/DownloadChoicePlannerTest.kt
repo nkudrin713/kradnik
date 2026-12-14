@@ -3,13 +3,12 @@ package com.nkudrin713.kradnik.download.choice
 import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
@@ -21,6 +20,7 @@ import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.testPlatformResolver
 import com.nkudrin713.kradnik.download.threads.ThreadsPreparedSource
 import com.nkudrin713.kradnik.download.vk.VkPreparedSource
@@ -63,8 +63,8 @@ class DownloadChoicePlannerTest {
         val option = planner.plan(url, BotLanguage.RU).options.single()
         assertEquals("Пост целиком", option.label)
         assertEquals(OutputType.POST, option.spec.outputType)
-        assertEquals("Text only", option.spec.postText)
-        assertEquals(canonical, option.spec.normalizedUrl)
+        assertEquals("Text only", (option.spec as SinglePlan).postText)
+        assertEquals(canonical, option.spec.source.normalizedUrl)
         assertTrue(option.spec.cacheKey.startsWith("vk:wall:-1_2:"))
     }
 
@@ -73,10 +73,10 @@ class DownloadChoicePlannerTest {
         val url = "https://vk.com/wall-1_2"
         val specs = testPlatformResolver().resolve(url)
         every { platformResolver.resolve(url) } returns specs
-        every { platformResolver.resolve(specs.video.normalizedUrl) } returns specs
+        every { platformResolver.resolve(specs.video.source.normalizedUrl) } returns specs
         coEvery { downloadEngine.prepare(any(), true) } returns VkPreparedSource(
             metadata(listOf(videoFormat("v720", 720, 200_000_000), audioFormat("a1", 20_000_000))),
-            specs.video.normalizedUrl,
+            specs.video.source.normalizedUrl,
             SourcePost(listOf(SourcePostItem(PostMediaKind.VIDEO, "video-1_3")), "Post text"),
         )
 
@@ -100,7 +100,7 @@ class DownloadChoicePlannerTest {
 
         assertEquals(listOf("video_original", "video_480", "audio", "cover"), options.map { it.key })
         assertEquals(listOf(OutputType.VIDEO, OutputType.VIDEO, OutputType.AUDIO, OutputType.COVER), options.map { it.spec.outputType })
-        assertTrue(options.all { it.spec.platform == DownloadPlatform.VK })
+        assertTrue(options.all { it.spec.source.platform == DownloadPlatform.VK })
     }
 
     @Test
@@ -111,22 +111,22 @@ class DownloadChoicePlannerTest {
         val canonical = resolver.resolve("https://www.threads.com/t/POST/")
         every { platformResolver.platformOf(url) } returns DownloadPlatform.THREADS
         every { platformResolver.resolve(url) } returns initial
-        every { platformResolver.resolve(canonical.video.normalizedUrl) } returns canonical
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(initial.video), true) } returns ThreadsPreparedSource(
+        every { platformResolver.resolve(canonical.video.source.normalizedUrl) } returns canonical
+        coEvery { downloadEngine.prepare(initial.video.source, true) } returns ThreadsPreparedSource(
             MediaMetadata(title = "Title", contentType = MediaContentType.CAROUSEL),
-            canonical.video.normalizedUrl,
+            canonical.video.source.normalizedUrl,
             SourcePost(List(2) { SourcePostItem(PostMediaKind.VIDEO, it.toString()) }),
         )
         val album = planner.plan(url, BotLanguage.RU).options.single()
         assertEquals("Скачать видео", album.label)
         assertEquals(OutputType.POST, album.spec.outputType)
         assertTrue(album.spec.cacheKey.startsWith(canonical.video.cacheKey))
-        assertEquals(canonical.video.normalizedUrl, album.spec.originalUrl)
-        assertEquals(null, album.spec.postText)
+        assertEquals(canonical.video.source.normalizedUrl, album.spec.source.originalUrl)
+        assertEquals(null, (album.spec as SinglePlan).postText)
 
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(initial.video), true) } returns ThreadsPreparedSource(
+        coEvery { downloadEngine.prepare(initial.video.source, true) } returns ThreadsPreparedSource(
             MediaMetadata(title = "Title", thumbnail = "https://example.org/cover.jpg"),
-            canonical.video.normalizedUrl,
+            canonical.video.source.normalizedUrl,
             SourcePost(listOf(SourcePostItem(PostMediaKind.VIDEO, "0"))),
         )
         assertEquals(listOf(OutputType.VIDEO), planner.plan(url).options.map { it.spec.outputType })
@@ -145,17 +145,17 @@ class DownloadChoicePlannerTest {
         val url = "https://www.threads.com/t/POST"
         val specs = testPlatformResolver().resolve(url)
         every { platformResolver.resolve(url) } returns specs
-        every { platformResolver.resolve(specs.video.normalizedUrl) } returns specs
+        every { platformResolver.resolve(specs.video.source.normalizedUrl) } returns specs
         coEvery { downloadEngine.prepare(any(), true) } returns ThreadsPreparedSource(
             metadata(listOf(videoFormat("v720", 720, 200_000_000), videoFormat("v480", 480, 100_000_000), audioFormat("a1", 20_000_000))),
-            specs.video.normalizedUrl,
+            specs.video.source.normalizedUrl,
             SourcePost(listOf(SourcePostItem(PostMediaKind.VIDEO, "0"))),
         )
 
         val options = planner.plan(url).options
 
         assertEquals(listOf("video_original", "video_480"), options.map { it.key })
-        assertTrue(options.all { it.spec.outputType == OutputType.VIDEO && it.spec.postText == null })
+        assertTrue(options.all { it.spec.outputType == OutputType.VIDEO && (it.spec as SinglePlan).postText == null })
     }
 
     private val platformResolver: PlatformResolver = mockk()
@@ -208,7 +208,7 @@ class DownloadChoicePlannerTest {
         val video = resolved(OutputType.VIDEO)
         val audio = resolved(OutputType.AUDIO)
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, audio)
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns prepared(
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns prepared(
             metadata(
                 formats = listOf(
                     videoFormat("v1440", 1440, 600_000_000),
@@ -229,16 +229,16 @@ class DownloadChoicePlannerTest {
         )
         val original = actual.options.first()
         assertEquals("Оригинал · 1440p", original.label)
-        assertEquals("v1440+a1", original.spec.formatSelector)
+        assertEquals("v1440+a1", original.spec.source.formatSelector)
         assertEquals(620_000_000, original.sizeBytes)
         assertFalse(original.approximateSize)
-        assertEquals("v720+a1", actual.options.first { it.key == "video_720" }.spec.formatSelector)
+        assertEquals("v720+a1", actual.options.first { it.key == "video_720" }.spec.source.formatSelector)
         assertTrue(actual.options.first { it.key == "audio" }.approximateSize)
         assertEquals(OutputType.COVER, actual.options.last().spec.outputType)
-        assertEquals(DownloadPlatform.YOUTUBE, actual.options.last().spec.platform)
+        assertEquals(DownloadPlatform.YOUTUBE, actual.options.last().spec.source.platform)
         assertEquals(actual.options.size, actual.options.map { it.spec.cacheKey }.distinct().size)
         assertEquals(DownloadChoiceMediaInfo(title = "Title", durationSeconds = 120), actual.mediaInfo)
-        coVerify(exactly = 1) { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) }
+        coVerify(exactly = 1) { downloadEngine.prepare(video.source, catalog = true) }
     }
 
     @Test
@@ -261,12 +261,12 @@ class DownloadChoicePlannerTest {
             timedOut = false,
             exitCode = 0,
         )
-        val request = DownloadRequestMapper.source(video)
+        val request = video.source
         coEvery { downloadEngine.prepare(request, catalog = true) } coAnswers { youtube.prepare(request, catalog = true) }
 
         val options = planner.plan(URL, BotLanguage.EN).options.filter { it.spec.outputType == OutputType.VIDEO }
 
-        assertEquals(listOf("399+140-1", "788+140-1"), options.map { it.spec.formatSelector })
+        assertEquals(listOf("399+140-1", "788+140-1"), options.map { it.spec.source.formatSelector })
         assertEquals(5_969_915L, options.last().sizeBytes)
         assertTrue(options.all { ":audio-language:v1:" in it.spec.cacheKey })
     }
@@ -275,7 +275,7 @@ class DownloadChoicePlannerTest {
     fun omitsUnavailableResolutionAndMarksOversizedOriginalUnavailable() = runTest {
         val video = resolved(OutputType.VIDEO)
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, resolved(OutputType.AUDIO))
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns prepared(
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns prepared(
             metadata(
                 formats = listOf(
                     videoFormat("v1440", 1440, 1_990_000_000),
@@ -297,7 +297,7 @@ class DownloadChoicePlannerTest {
     fun omitsNamedQualityWhenItDuplicatesOriginal() = runTest {
         val video = resolved(OutputType.VIDEO)
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, resolved(OutputType.AUDIO))
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns prepared(
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns prepared(
             metadata(
                 formats = listOf(
                     videoFormat("v720", 720, 250_000_000),
@@ -314,14 +314,14 @@ class DownloadChoicePlannerTest {
             actual.options.map { it.key },
         )
         assertEquals("Оригинал · 720p", actual.options.first().label)
-        assertEquals("v720+a1", actual.options.first().spec.formatSelector)
+        assertEquals("v720+a1", actual.options.first().spec.source.formatSelector)
     }
 
     @Test
     fun usesApproximateBitrateSizeWhenFormatSizeIsMissing() = runTest {
         val video = resolved(OutputType.VIDEO)
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, resolved(OutputType.AUDIO))
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns prepared(
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns prepared(
             metadata(
                 formats = listOf(
                     videoFormat("v720", 720, size = null, bitrate = 1_000),
@@ -347,12 +347,12 @@ class DownloadChoicePlannerTest {
             ),
         )
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, audio)
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns preparedPost(catalog)
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns preparedPost(catalog)
 
         val actual = planner.plan(URL, BotLanguage.RU)
 
-        assertEquals(DownloadPlatform.INSTAGRAM, actual.options.first().spec.platform)
-        coVerify(exactly = 1) { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) }
+        assertEquals(DownloadPlatform.INSTAGRAM, actual.options.first().spec.source.platform)
+        coVerify(exactly = 1) { downloadEngine.prepare(video.source, catalog = true) }
     }
 
     @Test
@@ -367,7 +367,7 @@ class DownloadChoicePlannerTest {
             channel = null,
         )
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, audio)
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns preparedPost(metadata)
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns preparedPost(metadata)
 
         val actual = planner.plan(URL, BotLanguage.RU)
 
@@ -377,7 +377,7 @@ class DownloadChoicePlannerTest {
         assertEquals("Пост целиком", post.label)
         assertEquals(OutputType.POST, post.spec.outputType)
         assertTrue(original.spec.cacheKey != post.spec.cacheKey)
-        assertEquals("Post text", post.spec.postText)
+        assertEquals("Post text", (post.spec as SinglePlan).postText)
         assertEquals("owner", actual.mediaInfo.authorUsername)
         assertEquals("Оригинал · 1280p", original.label)
         assertEquals(null, original.sizeBytes)
@@ -390,7 +390,7 @@ class DownloadChoicePlannerTest {
         val video = resolved(OutputType.VIDEO)
         val audio = resolved(OutputType.AUDIO)
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, audio)
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns prepared(metadata(formats = emptyList()))
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns prepared(metadata(formats = emptyList()))
 
         val actual = planner.plan(URL, BotLanguage.RU)
 
@@ -403,15 +403,15 @@ class DownloadChoicePlannerTest {
         val audio = resolved(OutputType.AUDIO).withInstagramPlatform()
         val metadata = metadata(formats = emptyList()).copy(description = "Post text", channel = "owner")
         every { platformResolver.resolve(URL) } returns PlatformDownloadSpecs(video, audio)
-        coEvery { downloadEngine.prepare(DownloadRequestMapper.source(video), catalog = true) } returns preparedPost(metadata.copy(contentType = MediaContentType.IMAGES))
+        coEvery { downloadEngine.prepare(video.source, catalog = true) } returns preparedPost(metadata.copy(contentType = MediaContentType.IMAGES))
 
         val actual = planner.plan(URL, BotLanguage.RU)
 
         assertEquals(listOf("post"), actual.options.map { it.key })
         assertEquals("Пост целиком", actual.options.single().label)
         assertEquals(OutputType.POST, actual.options.single().spec.outputType)
-        assertEquals("instagram_post", actual.options.single().spec.presetName)
-        assertEquals("Post text", actual.options.single().spec.postText)
+        assertEquals("instagram_post", actual.options.single().spec.source.presetName)
+        assertEquals("Post text", (actual.options.single().spec as SinglePlan).postText)
         assertEquals("owner", actual.mediaInfo.authorUsername)
     }
 
@@ -433,7 +433,7 @@ class DownloadChoicePlannerTest {
 
         assertEquals("post", option.key)
         assertEquals(OutputType.POST, option.spec.outputType)
-        assertEquals("Post text", option.spec.postText)
+        assertEquals("Post text", (option.spec as SinglePlan).postText)
     }
 
     @Test
@@ -473,33 +473,29 @@ class DownloadChoicePlannerTest {
         }
     }
 
-    private fun resolved(outputType: OutputType): DownloadSpec {
+    private fun resolved(outputType: OutputType): SinglePlan {
         val preset = if (outputType == OutputType.AUDIO) "youtube_audio" else "youtube_h264_mobile_2gb"
-        return DownloadSpec(
-            originalUrl = URL,
-            normalizedUrl = URL,
+        return SinglePlan(
+            source = SourceRequest(
+                originalUrl = URL,
+                normalizedUrl = URL,
+                platform = DownloadPlatform.YOUTUBE,
+                formatSelector = if (outputType == OutputType.AUDIO) "ba" else "best",
+                extraArgs = if (outputType == OutputType.AUDIO) {
+                    listOf("-x", "--audio-format", "mp3")
+                } else {
+                    listOf("--merge-output-format", "mp4")
+                },
+                presetName = preset,
+            ),
             cacheKey = "youtube:video:id:${outputType.dbValue}:$preset",
             outputType = outputType,
-            platform = DownloadPlatform.YOUTUBE,
-            formatSelector = if (outputType == OutputType.AUDIO) "ba" else "best",
-            extraArgs = if (outputType == OutputType.AUDIO) {
-                listOf("-x", "--audio-format", "mp3")
-            } else {
-                listOf("--merge-output-format", "mp4")
-            },
-            presetName = preset,
         )
     }
 
-    private fun DownloadSpec.withInstagramPlatform(): DownloadSpec {
-        return copy(
-            platform = DownloadPlatform.INSTAGRAM,
-            presetName = if (outputType == OutputType.AUDIO) {
-                "instagram_audio"
-            } else {
-                "instagram_mobile_video"
-            },
-        )
+    private fun SinglePlan.withInstagramPlatform(): SinglePlan {
+        val preset = if (outputType == OutputType.AUDIO) "instagram_audio" else "instagram_mobile_video"
+        return copy(source = source.copy(platform = DownloadPlatform.INSTAGRAM, presetName = preset))
     }
 
     private fun preparedPost(value: MediaMetadata): PreparedPostSource = object : PreparedPostSource {

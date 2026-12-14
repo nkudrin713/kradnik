@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.telegram.handler
 
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.localization.MessageKey
@@ -32,7 +33,7 @@ class PlaylistRetryHandler(
         val language = preferences.resolveLanguage(userId)
         val chatId = callbackQuery.maybeInaccessibleMessage()?.chat()?.id()
         val source = chatId?.let { jobs.retrySource(callback.jobId, userId, it) }
-        if (source == null || (mode == PlaylistDeliveryMode.ZIP && source.spec.playlistDeliveryMode != PlaylistDeliveryMode.ZIP)) {
+        if (source == null || (mode == PlaylistDeliveryMode.ZIP && (source.spec as? PlaylistPlan)?.deliveryMode != PlaylistDeliveryMode.ZIP)) {
             sender.answerCallback(callbackQuery.id(), messages.text(language, MessageKey.RETRY_UNAVAILABLE), true)
             return true
         }

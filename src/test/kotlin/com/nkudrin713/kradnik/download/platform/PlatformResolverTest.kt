@@ -20,10 +20,10 @@ class PlatformResolverTest {
         val specs = testPlatformResolver().resolve("https://youtube.com/watch?v=id")
 
         assertEquals(OutputType.VIDEO, specs.video.outputType)
-        assertEquals("youtube_h264_mobile_2gb", specs.video.presetName)
+        assertEquals("youtube_h264_mobile_2gb", specs.video.source.presetName)
         assertEquals(OutputType.AUDIO, specs.audio.outputType)
-        assertEquals("youtube_audio", specs.audio.presetName)
-        assertEquals(listOf("--merge-output-format", "mp4"), specs.video.extraArgs)
+        assertEquals("youtube_audio", specs.audio.source.presetName)
+        assertEquals(listOf("--merge-output-format", "mp4"), specs.video.source.extraArgs)
     }
 
     @Test
@@ -40,10 +40,10 @@ class PlatformResolverTest {
         )
         for (url in urls) {
             val specs = testPlatformResolver().resolve(" $url ")
-            assertEquals(url, specs.video.originalUrl)
-            assertEquals(url, specs.audio.originalUrl)
-            assertEquals("https://www.youtube.com/watch?v=abc", specs.video.normalizedUrl)
-            assertEquals(specs.video.normalizedUrl, specs.audio.normalizedUrl)
+            assertEquals(url, specs.video.source.originalUrl)
+            assertEquals(url, specs.audio.source.originalUrl)
+            assertEquals("https://www.youtube.com/watch?v=abc", specs.video.source.normalizedUrl)
+            assertEquals(specs.video.source.normalizedUrl, specs.audio.source.normalizedUrl)
             assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", specs.video.cacheKey)
             assertEquals("youtube:video:abc:audio:youtube_audio", specs.audio.cacheKey)
         }
@@ -71,9 +71,9 @@ class PlatformResolverTest {
             "https://www.instagram.com/reel/abc/?igshid=tracking",
         )
 
-        assertEquals("https://www.instagram.com/reel/abc/", specs.video.normalizedUrl)
-        assertEquals(DownloadPlatform.INSTAGRAM, specs.video.platform)
-        assertEquals("instagram_mobile_video", specs.video.presetName)
-        assertEquals("instagram_audio", specs.audio.presetName)
+        assertEquals("https://www.instagram.com/reel/abc/", specs.video.source.normalizedUrl)
+        assertEquals(DownloadPlatform.INSTAGRAM, specs.video.source.platform)
+        assertEquals("instagram_mobile_video", specs.video.source.presetName)
+        assertEquals("instagram_audio", specs.audio.source.presetName)
     }
 }

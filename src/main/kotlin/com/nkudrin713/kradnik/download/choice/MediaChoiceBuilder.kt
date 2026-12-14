@@ -1,8 +1,8 @@
 package com.nkudrin713.kradnik.download.choice
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
@@ -18,10 +18,10 @@ import java.math.RoundingMode
 
 @Component
 class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: PlatformResolver) {
-    fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec = sources.adapter(spec.platform).select(spec, selection)
+    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.adapter(spec.source.platform).select(spec, selection)
 
     fun videoOptions(
-        spec: DownloadSpec,
+        spec: SinglePlan,
         metadata: MediaMetadata,
         language: BotLanguage,
         allowUnknownOriginalSize: Boolean = false,
@@ -107,7 +107,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
     }
 
     private fun videoOption(
-        spec: DownloadSpec,
+        spec: SinglePlan,
         key: String,
         label: String,
         selected: SelectedMedia,
@@ -125,7 +125,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
     }
 
     private fun fallbackOriginalOption(
-        spec: DownloadSpec,
+        spec: SinglePlan,
         metadata: MediaMetadata,
         language: BotLanguage,
         allowUnknownSize: Boolean,
@@ -150,7 +150,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
     }
 
     fun audioOption(
-        spec: DownloadSpec,
+        spec: SinglePlan,
         metadata: MediaMetadata,
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot? {
@@ -171,7 +171,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
     }
 
     fun coverOption(
-        spec: DownloadSpec,
+        spec: SinglePlan,
         metadata: MediaMetadata,
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot? {
@@ -189,12 +189,12 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
     }
 
     fun option(
-        spec: DownloadSpec,
+        spec: SinglePlan,
         key: String,
         label: String,
         sizeBytes: Long?,
         approximateSize: Boolean,
-        cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.presetName),
+        cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.presetName),
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot {
         val tooLarge = sizeBytes != null && sizeBytes > uploadLimits.maxUploadBytes

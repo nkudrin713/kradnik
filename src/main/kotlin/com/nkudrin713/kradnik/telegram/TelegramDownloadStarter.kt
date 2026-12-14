@@ -2,7 +2,7 @@ package com.nkudrin713.kradnik.telegram
 
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
+import com.nkudrin713.kradnik.download.domain.DownloadPlan
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
@@ -30,10 +30,10 @@ class TelegramDownloadStarter(
         telegramUpdateId: Int,
         telegramRequestMessageId: Int,
         messageAddress: MessageAddress,
-        spec: DownloadSpec,
+        spec: DownloadPlan,
         language: BotLanguage = BotLanguage.EN,
     ) {
-        availability.requireEnabled(spec.platform)
+        availability.requireEnabled(spec.source.platform)
         val statusMessageId = when (messageAddress) {
             is MessageAddress.Chat -> telegramSender.sendStatus(
                 telegramChatId,
@@ -71,7 +71,7 @@ class TelegramDownloadStarter(
     }
 
     fun retryPlaylist(source: DownloadJob, telegramUserId: Long, telegramUpdateId: Int, deliveryMode: PlaylistDeliveryMode): DownloadJob? {
-        availability.requireEnabled(source.spec.platform)
+        availability.requireEnabled(source.spec.source.platform)
         val chatId = source.telegramChatId
         val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.language)
         val created = try {

@@ -3,8 +3,7 @@ package com.nkudrin713.kradnik.download.choice
 import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.platform.SourceAdmission
@@ -48,14 +47,14 @@ class DownloadChoicePlanner(
         )
     }
 
-    private suspend fun extractCatalog(spec: DownloadSpec, language: BotLanguage): PreparedSource {
+    private suspend fun extractCatalog(spec: SinglePlan, language: BotLanguage): PreparedSource {
         try {
-            return downloadEngine.prepare(DownloadRequestMapper.source(spec), catalog = true)
+            return downloadEngine.prepare(spec.source, catalog = true)
         } catch (error: DownloadFailure) {
             val message = when (error.reason) {
                 DownloadFailureReason.SOURCE_UNAVAILABLE -> MessageKey.ERROR_SOURCE_UNAVAILABLE
-                DownloadFailureReason.SOURCE_RATE_LIMITED -> if (spec.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_RATE_LIMITED else MessageKey.STATUS_SOURCE_RATE_LIMITED
-                DownloadFailureReason.SOURCE_REQUEST_FAILED -> if (spec.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_UNAVAILABLE else MessageKey.STATUS_SOURCE_REQUEST_FAILED
+                DownloadFailureReason.SOURCE_RATE_LIMITED -> if (spec.source.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_RATE_LIMITED else MessageKey.STATUS_SOURCE_RATE_LIMITED
+                DownloadFailureReason.SOURCE_REQUEST_FAILED -> if (spec.source.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_UNAVAILABLE else MessageKey.STATUS_SOURCE_REQUEST_FAILED
                 DownloadFailureReason.METADATA_UNAVAILABLE -> MessageKey.ERROR_METADATA_UNAVAILABLE
                 else -> failureMessage(error.reason)
             }

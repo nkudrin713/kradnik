@@ -6,7 +6,6 @@ import com.nkudrin713.kradnik.download.delivery.MediaDelivery
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobNotifications
 import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
@@ -31,7 +30,7 @@ class DownloadJobProcessor(
     suspend fun process(job: DownloadJob) {
         var outputDir: Path? = null
         try {
-            val request = DownloadRequestMapper.single(job)
+            val request = job.singlePlan()
             val context = DeliveryContext.fromJob(job)
             val cached = cache.find(request.cacheKey)
             if (cached != null) {

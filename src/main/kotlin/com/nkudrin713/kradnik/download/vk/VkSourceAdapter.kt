@@ -3,12 +3,12 @@ package com.nkudrin713.kradnik.download.vk
 import com.fasterxml.jackson.databind.JsonNode
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.http.HttpMediaDownloader
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
@@ -40,47 +40,52 @@ internal const val VK_AUDIO_PRESET = "vk_audio"
 class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMediaDownloader, private val ytDlp: YtDlpService) : PostSourceAdapter {
     override val platform = DownloadPlatform.VK
     override fun supports(url: String): Boolean = isVkHost(url)
-    override fun select(spec: DownloadSpec, selection: MediaSelection): DownloadSpec = YtDlpSelections.select(spec, selection)
+    override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)
 
     override fun resolve(url: String): PlatformDownloadSpecs {
         val media = parseVkMediaUrl(url)
         if (media.type == "wall") {
-            val spec = DownloadSpec(
-                originalUrl = media.original,
-                normalizedUrl = media.normalized,
+            val spec = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = media.original,
+                    normalizedUrl = media.normalized,
+                    platform = DownloadPlatform.VK,
+                    formatSelector = "best",
+                    presetName = "vk_post",
+                ),
                 cacheKey = ResultKeyFactory.source("vk:wall:${media.id}", OutputType.POST, "vk_post"),
                 outputType = OutputType.POST,
-                platform = DownloadPlatform.VK,
-                presetName = "vk_post",
-                formatSelector = "best",
             )
             return PlatformDownloadSpecs(spec, spec)
         }
 
         val cacheKeyPrefix = "vk:${media.type}:${media.id}"
         return PlatformDownloadSpecs(
-            video = DownloadSpec(
-                originalUrl = media.original,
-                normalizedUrl = media.normalized,
+            video = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = media.original,
+                    normalizedUrl = media.normalized,
+                    platform = DownloadPlatform.VK,
+                    formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/" +
+                        "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
+                        "b[height<=1280]/best",
+                    extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
+                    presetName = VK_VIDEO_PRESET,
+                ),
                 cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.VIDEO, VK_VIDEO_PRESET),
                 outputType = OutputType.VIDEO,
-                platform = DownloadPlatform.VK,
-                presetName = VK_VIDEO_PRESET,
-                formatSelector =
-                "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/" +
-                    "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
-                    "b[height<=1280]/best",
-                extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
             ),
-            audio = DownloadSpec(
-                originalUrl = media.original,
-                normalizedUrl = media.normalized,
+            audio = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = media.original,
+                    normalizedUrl = media.normalized,
+                    platform = DownloadPlatform.VK,
+                    formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK,
+                    extraArgs = YtDlpPresets.MP3_AUDIO_ARGS,
+                    presetName = VK_AUDIO_PRESET,
+                ),
                 cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.AUDIO, VK_AUDIO_PRESET),
                 outputType = OutputType.AUDIO,
-                platform = DownloadPlatform.VK,
-                presetName = VK_AUDIO_PRESET,
-                formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK,
-                extraArgs = YtDlpPresets.MP3_AUDIO_ARGS,
             ),
         )
     }
@@ -118,7 +123,7 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
 
             PostMediaKind.VIDEO -> {
                 val video = resolve(item.reference).video
-                ytDlp.download(SourceRequest.fromSpec(video), directory)
+                ytDlp.download(video.source, directory)
             }
         }
     }

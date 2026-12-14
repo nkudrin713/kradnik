@@ -5,7 +5,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
-import com.nkudrin713.kradnik.download.domain.SingleMediaRequest
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import org.springframework.stereotype.Service
 import java.util.Locale
 
@@ -22,7 +22,7 @@ class DownloadPreflightService(
 ) {
     /** Returns an adjusted [DownloadPreflightDecision]; unknown source size remains allowed for the final file-size check. */
     fun check(
-        spec: SingleMediaRequest,
+        spec: SinglePlan,
         metadata: MediaMetadata,
     ): DownloadPreflightDecision {
         if (spec.outputType == OutputType.COVER || spec.outputType == OutputType.IMAGES) {
@@ -57,7 +57,7 @@ class DownloadPreflightService(
         )
     }
 
-    fun requireAllowed(request: SingleMediaRequest, metadata: MediaMetadata): SingleMediaRequest = when (val decision = check(request, metadata)) {
+    fun requireAllowed(request: SinglePlan, metadata: MediaMetadata): SinglePlan = when (val decision = check(request, metadata)) {
         is DownloadPreflightDecision.Allowed -> decision.spec
         is DownloadPreflightDecision.Rejected -> throw DownloadRejectedException(decision.reason)
     }
@@ -112,7 +112,7 @@ class DownloadPreflightService(
 
 sealed interface DownloadPreflightDecision {
     data class Allowed(
-        val spec: SingleMediaRequest,
+        val spec: SinglePlan,
     ) : DownloadPreflightDecision
 
     data class Rejected(

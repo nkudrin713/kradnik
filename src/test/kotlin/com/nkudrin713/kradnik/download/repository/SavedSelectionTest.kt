@@ -1,8 +1,9 @@
 package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -19,7 +20,10 @@ class SavedSelectionTest {
         every { repository.save(any<DownloadJobEntity>()) } answers { firstArg() }
         val jobs = DownloadJobService(JpaJobStore(repository))
         val job = assertNotNull(jobs.createJob(CreateDownloadJobCommand(11, 22, spec = option.spec)))
-        assertEquals(option.spec.copy(cacheKey = job.spec.cacheKey), job.spec)
+        when (val plan = option.spec) {
+            is SinglePlan -> assertEquals(plan.copy(cacheKey = job.spec.cacheKey), job.spec)
+            is PlaylistPlan -> assertEquals(plan, job.spec)
+        }
         return job
     }
 
@@ -36,7 +40,7 @@ class SavedSelectionTest {
                 }
             }]""",
         )
-        val request = DownloadRequestMapper.single(job)
+        val request = job.singlePlan()
         assertEquals("legacy:post:post:v2:telegram-video-h264-v1", request.cacheKey)
         assertEquals("Line one\nLine two", request.postText)
         assertEquals(DownloadPlatform.VK, request.source.platform)
@@ -61,7 +65,7 @@ class SavedSelectionTest {
                 }
             }]""",
         )
-        val request = DownloadRequestMapper.playlist(job)
+        val request = job.playlistPlan()
         assertEquals("legacy:last:zip", job.spec.cacheKey)
         assertEquals(PlaylistDeliveryMode.ZIP, request.deliveryMode)
         assertEquals("Saved", request.title)

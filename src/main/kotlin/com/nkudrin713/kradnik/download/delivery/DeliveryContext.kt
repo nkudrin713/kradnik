@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.delivery
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 
 /** Destination and legacy caption data. New posts carry text in their artifact or cached result. */
 data class DeliveryContext(
@@ -14,7 +15,7 @@ data class DeliveryContext(
             chatId = job.telegramChatId,
             replyToMessageId = job.telegramRequestMessageId,
             inlineMessageId = job.telegramInlineMessageId,
-            postText = job.spec.postText,
+            postText = (job.spec as? SinglePlan)?.postText,
         )
     }
 }

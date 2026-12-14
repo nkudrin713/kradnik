@@ -3,7 +3,6 @@ package com.nkudrin713.kradnik.download.processing
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
 import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
@@ -26,15 +25,15 @@ class PlaylistJobProcessor(
     private val logger = LoggerFactory.getLogger(javaClass)
 
     suspend fun process(job: DownloadJob) {
-        val request = DownloadRequestMapper.playlist(job)
         var outputDir: Path? = null
         try {
+            val request = job.playlistPlan()
             outputDir = workDirCleaner.create(job.requiredId())
             val jobProgress = jobProgressFactory.forJob(job)
             val context = DeliveryContext.fromJob(job)
             jobProgress.update(DownloadPhase.DOWNLOADING)
             val result = when (request.deliveryMode) {
-                PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.requiredId(), request, context, outputDir, jobProgress)
+                PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.requiredId(), request, job.playlistResults, context, outputDir, jobProgress)
                 PlaylistDeliveryMode.ZIP -> zipDelivery.run(job.requiredId(), request, context, outputDir, jobProgress)
             } ?: return
             if (!lifecycle.complete(job, result.receipt)) return

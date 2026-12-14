@@ -1,11 +1,13 @@
 package com.nkudrin713.kradnik.download.service
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -36,17 +38,15 @@ class DownloadJobServiceTest {
         assertEquals(2, actual.telegramChatId)
         assertEquals(3, actual.telegramUpdateId)
         assertEquals(4, actual.telegramRequestMessageId)
-        assertEquals("https://example.com/raw", actual.spec.originalUrl)
-        assertEquals("https://example.com/normalized", actual.spec.normalizedUrl)
+        assertEquals("https://example.com/raw", actual.spec.source.originalUrl)
+        assertEquals("https://example.com/normalized", actual.spec.source.normalizedUrl)
         assertEquals("cache-key", actual.spec.cacheKey)
         assertEquals(OutputType.AUDIO, actual.spec.outputType)
-        assertEquals(DownloadPlatform.YOUTUBE, actual.spec.platform)
-        assertEquals("preset", actual.spec.presetName)
-        assertEquals("format", actual.spec.formatSelector)
-        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.extraArgs)
-        assertEquals("Post text", actual.spec.postText)
-        assertEquals(PlaylistDeliveryMode.ZIP, actual.spec.playlistDeliveryMode)
-        assertEquals("My playlist", actual.spec.playlistTitle)
+        assertEquals(DownloadPlatform.YOUTUBE, actual.spec.source.platform)
+        assertEquals("preset", actual.spec.source.presetName)
+        assertEquals("format", actual.spec.source.formatSelector)
+        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.extraArgs)
+        assertEquals("Post text", actual.singlePlan().postText)
         assertEquals(10, actual.telegramStatusMessageId)
         verify { repository.lockTelegramUpdate(3) }
     }
@@ -73,12 +73,12 @@ class DownloadJobServiceTest {
             OutputType.POST to "cache-key:post:v2:telegram-video-h264-v1",
             OutputType.AUDIO to "cache-key",
         )) {
-            val command = command().let { it.copy(spec = it.spec.copy(outputType = type)) }
+            val command = command().let { it.copy(spec = (it.spec as SinglePlan).copy(outputType = type)) }
             val created = requireNotNull(service.createJob(command))
             assertEquals(key, created.spec.cacheKey)
             assertEquals("cache-key", command.spec.cacheKey)
-            assertEquals(command.spec.formatSelector, created.spec.formatSelector)
-            assertEquals(command.spec.extraArgs, created.spec.extraArgs)
+            assertEquals(command.spec.source.formatSelector, created.spec.source.formatSelector)
+            assertEquals(command.spec.source.extraArgs, created.spec.source.extraArgs)
         }
     }
 
@@ -95,24 +95,33 @@ class DownloadJobServiceTest {
         assertFalse(service.markCompleted(job(), "file"))
     }
 
+    @Test
+    fun archivesRetainTheirSelectionWithoutSingleMediaSettings() {
+        val base = command()
+        val playlist = PlaylistPlan(base.spec.source, "archive", emptyList(), "My playlist", PlaylistDeliveryMode.ZIP)
+        every { repository.save(any()) } answers { firstArg() }
+        val created = assertNotNull(service.createJob(base.copy(telegramUpdateId = null, spec = playlist)))
+        assertEquals(playlist, created.playlistPlan())
+    }
+
     private fun command(): CreateDownloadJobCommand {
         return CreateDownloadJobCommand(
             telegramUserId = 1,
             telegramChatId = 2,
             telegramUpdateId = 3,
             telegramRequestMessageId = 4,
-            spec = DownloadSpec(
-                originalUrl = "https://example.com/raw",
-                normalizedUrl = "https://example.com/normalized",
+            spec = SinglePlan(
+                source = SourceRequest(
+                    originalUrl = "https://example.com/raw",
+                    normalizedUrl = "https://example.com/normalized",
+                    platform = DownloadPlatform.YOUTUBE,
+                    formatSelector = "format",
+                    extraArgs = listOf("-x", "--audio-format", "mp3"),
+                    presetName = "preset",
+                ),
                 cacheKey = "cache-key",
                 outputType = OutputType.AUDIO,
-                platform = DownloadPlatform.YOUTUBE,
-                presetName = "preset",
-                formatSelector = "format",
-                extraArgs = listOf("-x", "--audio-format", "mp3"),
                 postText = "Post text",
-                playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
-                playlistTitle = "My playlist",
             ),
             telegramStatusMessageId = 10,
         )

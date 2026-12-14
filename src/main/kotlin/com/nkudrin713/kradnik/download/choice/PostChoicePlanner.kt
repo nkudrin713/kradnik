@@ -1,7 +1,7 @@
 package com.nkudrin713.kradnik.download.choice
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.MediaContentType
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.MediaSelection
@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component
 class PostChoicePlanner(private val choices: MediaChoiceBuilder, private val messages: Messages) {
     fun options(specs: PlatformDownloadSpecs, prepared: PreparedPostSource, language: BotLanguage): List<DownloadChoiceOptionSnapshot> {
         val metadata = prepared.metadata
-        if (specs.video.platform == DownloadPlatform.THREADS) return StandardMediaChoicePlanner(choices).videosOnly(specs.video, metadata, language, messages)
+        if (specs.video.source.platform == DownloadPlatform.THREADS) return StandardMediaChoicePlanner(choices).videosOnly(specs.video, metadata, language, messages)
         val post = postOption(specs.video, prepared.post.text, language)
-        if (specs.video.platform != DownloadPlatform.INSTAGRAM || metadata.contentType != MediaContentType.VIDEO) return listOf(post)
+        if (specs.video.source.platform != DownloadPlatform.INSTAGRAM || metadata.contentType != MediaContentType.VIDEO) return listOf(post)
         return buildList {
             add(post)
             addAll(choices.videoOptions(specs.video, metadata, language, allowUnknownOriginalSize = true))
@@ -27,7 +27,7 @@ class PostChoicePlanner(private val choices: MediaChoiceBuilder, private val mes
         }
     }
 
-    private fun postOption(spec: DownloadSpec, postText: String?, language: BotLanguage): DownloadChoiceOptionSnapshot {
+    private fun postOption(spec: SinglePlan, postText: String?, language: BotLanguage): DownloadChoiceOptionSnapshot {
         return choices.option(
             spec = choices.select(spec, MediaSelection.Post(postText?.takeIf(String::isNotBlank))),
             key = POST_KEY,

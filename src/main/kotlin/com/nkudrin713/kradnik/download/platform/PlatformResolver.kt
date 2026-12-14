@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.platform
 
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.source.SourceAdapter
 import org.springframework.stereotype.Service
 
@@ -22,4 +22,4 @@ class PlatformResolver(adapters: List<SourceAdapter>) {
     fun adapter(platform: DownloadPlatform): SourceAdapter = adapters.getValue(platform)
 }
 
-data class PlatformDownloadSpecs(val video: DownloadSpec, val audio: DownloadSpec)
+data class PlatformDownloadSpecs(val video: SinglePlan, val audio: SinglePlan)

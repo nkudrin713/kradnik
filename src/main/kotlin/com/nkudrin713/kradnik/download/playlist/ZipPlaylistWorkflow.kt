@@ -6,8 +6,8 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioRequest
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -61,7 +61,7 @@ class ZipPlaylistWorkflow(
      * An empty result fails the attempt. The workflow timeout becomes an [IllegalStateException], while
      * parent cancellation propagates. The caller owns cleanup of [root], including partial files and the ZIP.
      */
-    suspend fun run(jobId: Long, request: PlaylistAudioRequest, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    suspend fun run(jobId: Long, request: PlaylistPlan, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         try {
             return withTimeout(timeout.toMillis().milliseconds) {
                 coroutineScope {
@@ -85,7 +85,7 @@ class ZipPlaylistWorkflow(
         }
     }
 
-    private suspend fun downloadAndSend(jobId: Long, request: PlaylistAudioRequest, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    private suspend fun downloadAndSend(jobId: Long, request: PlaylistPlan, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         val totalBytes = AtomicLong()
         val failures = Collections.synchronizedList(mutableListOf<PlaylistAudioResult>())
         val tracker = PlaylistProgressTracker(request.entries, progress)
@@ -95,7 +95,7 @@ class ZipPlaylistWorkflow(
             tracker.downloading()
             val directory = withContext(Dispatchers.IO) { Files.createDirectory(root.resolve(entry.position.toString())) }
             val file = try {
-                entryDownloader.download(entry, directory, request.source)
+                entryDownloader.download(entry, directory, request.itemSource)
             } catch (error: DownloadFailure) {
                 if (error.reason == DownloadFailureReason.TOO_LARGE) throw PlaylistSizeLimitException(error)
                 if (!error.isPlaylistSourceFailure()) throw error

@@ -5,7 +5,7 @@ import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
@@ -40,7 +40,7 @@ class JobLifecycleTest {
     @Test
     fun sourceFailureHasDifferentSingleAndPlaylistPresentation() {
         val single = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = testSpec())
-        val playlist = DownloadJob(id = 2, telegramChatId = 2, telegramStatusMessageId = 4, spec = testSpec().copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO))
+        val playlist = DownloadJob(id = 2, telegramChatId = 2, telegramStatusMessageId = 4, spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey))
         every { jobs.markFailed(any(), any()) } returns true
         val failure = DownloadFailure(DownloadFailureReason.AUTHENTICATION_REQUIRED, "login")
         lifecycle.fail(single, failure)

@@ -71,8 +71,11 @@ internal class DownloadWorkerPool(
         }
     }
 
-    fun shutdown() {
+    fun interrupt() {
         executor.shutdownNow()
+    }
+
+    fun awaitTermination() {
         try {
             if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
                 logger.warn("{} workers did not stop within 30 seconds", category)

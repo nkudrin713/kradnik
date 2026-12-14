@@ -29,9 +29,14 @@ import kotlin.test.assertTrue
 class DownloadQueueWorkerTest {
     private val jobs = mockk<JobStore>(relaxed = true)
     private val processor = mockk<DownloadJobProcessor>()
+    private val playlistProcessor = mockk<PlaylistJobProcessor>()
     private val cleaner = mockk<WorkDirCleaner>(relaxed = true)
     private val activeDownloads = ActiveDownloadRegistry()
     private val runtime = AdminRuntime(true)
+
+    init {
+        every { jobs.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO) } returns null
+    }
 
     @Test
     fun threeJobsRunTogetherAndRemainingJobsStayInDatabaseUntilCapacityIsFree() {
@@ -61,7 +66,7 @@ class DownloadQueueWorkerTest {
                 active.decrementAndGet()
             }
         }
-        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 3, pollDelayMs = 1, runtime = runtime)
+        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 3, pollDelayMs = 1, runtime = runtime)
         try {
             worker.start()
             assertTrue(started.await(10, TimeUnit.SECONDS))
@@ -100,7 +105,7 @@ class DownloadQueueWorkerTest {
         val processed = CountDownLatch(1)
         coEvery { processor.process(match { it.id == 1L }) } throws IllegalStateException("unexpected failure")
         coEvery { processor.process(match { it.id == 2L }) } coAnswers { processed.countDown() }
-        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 1, pollDelayMs = 1, runtime = runtime)
+        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1, runtime = runtime)
         try {
             worker.start()
             assertTrue(processed.await(10, TimeUnit.SECONDS))
@@ -119,7 +124,7 @@ class DownloadQueueWorkerTest {
             checked.countDown()
             DownloadJobStatus.CANCELLED_BY_USER
         }
-        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 1, pollDelayMs = 1)
+        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1)
         try {
             worker.start()
             assertTrue(checked.await(10, TimeUnit.SECONDS))
@@ -144,7 +149,7 @@ class DownloadQueueWorkerTest {
                 stopped.countDown()
             }
         }
-        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 1, pollDelayMs = 1, runtime = runtime)
+        val worker = DownloadQueueWorker(jobs, processor, playlistProcessor, activeDownloads, cleaner, playlistWorkers = 1, workers = 1, pollDelayMs = 1, runtime = runtime)
         try {
             worker.start()
             assertTrue(started.await(10, TimeUnit.SECONDS))

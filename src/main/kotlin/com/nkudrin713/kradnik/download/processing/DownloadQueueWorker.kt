@@ -18,36 +18,43 @@ import org.springframework.stereotype.Component
 class DownloadQueueWorker(
     private val jobs: JobStore,
     private val downloadJobProcessor: DownloadJobProcessor,
-    private val activeDownloads: ActiveDownloadRegistry,
+    private val playlistJobProcessor: PlaylistJobProcessor,
+    activeDownloads: ActiveDownloadRegistry,
     private val workDirCleaner: WorkDirCleaner,
     @Value($$"${download.workers:3}") private val workers: Int,
-    @Value($$"${download.worker-delay-ms:1000}") private val pollDelayMs: Long = 1000,
-    private val runtime: BotTelemetry = BotTelemetry.NONE,
+    @Value($$"${download.playlist-workers:1}") private val playlistWorkers: Int,
+    @Value($$"${download.worker-delay-ms:1000}") pollDelayMs: Long = 1000,
+    runtime: BotTelemetry = BotTelemetry.NONE,
 ) {
     init {
         require(workers > 0) { "download.workers must be positive" }
+        require(playlistWorkers > 0) { "download.playlist-workers must be positive" }
         require(pollDelayMs > 0) { "download.worker-delay-ms must be positive" }
     }
 
     private val logger = LoggerFactory.getLogger(javaClass)
-    private val pool = DownloadWorkerPool("download", workers, pollDelayMs, activeDownloads, runtime)
+    private val singles = DownloadWorkerPool("download", workers, pollDelayMs, activeDownloads, runtime)
+    private val playlists = DownloadWorkerPool("playlist", playlistWorkers, pollDelayMs, activeDownloads, runtime)
 
-    /**
-     * Cleans interrupted workspaces and recovers persisted jobs before starting the fixed worker pool.
-     * Each worker claims its next job only after the previous job has finished.
-     */
     @PostConstruct
     fun start() {
         workDirCleaner.cleanInterruptedJobs()
         val recovered = jobs.requeueProcessingJobs()
-        logger.info("Starting {} download workers; recovered {} interrupted jobs", workers, recovered)
-        pool.start(jobs, DownloadWorkloadType.SINGLE, downloadJobProcessor::process)
+        logger.info("Starting {} download and {} playlist workers; recovered {} interrupted jobs", workers, playlistWorkers, recovered)
+        try {
+            singles.start(jobs, DownloadWorkloadType.SINGLE, downloadJobProcessor::process)
+            playlists.start(jobs, DownloadWorkloadType.PLAYLIST_AUDIO, playlistJobProcessor::process)
+        } catch (error: Exception) {
+            shutdown()
+            throw error
+        }
     }
 
-    /**
-     * Interrupts polling and active coroutine bridges, then waits up to 30 seconds for workers to exit.
-     * Logs a timeout and preserves interruption of the shutdown thread.
-     */
     @PreDestroy
-    fun shutdown() = pool.shutdown()
+    fun shutdown() {
+        singles.interrupt()
+        playlists.interrupt()
+        singles.awaitTermination()
+        playlists.awaitTermination()
+    }
 }

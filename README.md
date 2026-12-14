@@ -15,7 +15,7 @@ Use the bot in a private chat or inline in other chats with `@your_bot <link>`. 
 
 Selecting a language with `/language` also updates command descriptions in the private chat's Menu, independently of the Telegram interface language.
 
-The two worker pools claim jobs through one transaction per claim. The store serializes claims across pools, skips locked rows and takes the oldest eligible job for the requested workload. A user can have only one processing job across both pools.
+One coordinator cleans interrupted workspaces and requeues interrupted jobs before starting either worker pool. Single downloads and playlists keep separate worker limits. Shutdown interrupts both pools before waiting for either to finish. Each claim runs in one transaction. The store serializes claims across pools, skips locked rows and takes the oldest eligible job for the requested workload. A user can have only one processing job across both pools.
 
 Queue positions update automatically and appear on one line. Download errors briefly explain the problem and suggest what to do next.
 

@@ -9,6 +9,7 @@ import com.nkudrin713.kradnik.telegram.TelegramAudio
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramSendException
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
+import kotlinx.coroutines.delay
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 
@@ -48,12 +49,24 @@ class TelegramPlaylistSender(private val telegramMediaSender: TelegramMediaSende
                 durationSeconds = entry.durationSeconds,
             )
         }
-        telegramMediaSender.sendCachedAudios(
+        sendCachedAudios(
             chatId = context.chatId,
             audios = audios,
             replyToMessageId = context.replyToMessageId,
         )
         return TelegramReceiptCodec.playlist(results.count { it.fileId != null })
+    }
+
+    internal suspend fun sendCachedAudios(
+        chatId: Long,
+        audios: List<TelegramAudio>,
+        replyToMessageId: Int? = null,
+    ): List<String> {
+        require(audios.isNotEmpty())
+        return audios.chunked(TelegramMediaSender.MAX_MEDIA_GROUP_SIZE).flatMapIndexed { index, batch ->
+            if (index > 0) delay(1000)
+            telegramMediaSender.sendCachedAudioBatch(chatId, batch, replyToMessageId.takeIf { index == 0 })
+        }
     }
 
     override suspend fun sendArchive(context: DeliveryContext, path: Path): String = telegramMediaSender.sendDocument(context.chatId, path, context.replyToMessageId)

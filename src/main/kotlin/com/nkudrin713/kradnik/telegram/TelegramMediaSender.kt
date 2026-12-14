@@ -16,7 +16,6 @@ import com.pengrad.telegrambot.request.SendMessage
 import com.pengrad.telegrambot.request.SendPhoto
 import com.pengrad.telegrambot.request.SendVideo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -149,36 +148,26 @@ class TelegramMediaSender(
         return audio.fileId ?: throw TelegramSendException("Telegram audio file_id is empty")
     }
 
-    suspend fun sendCachedAudios(
-        chatId: Long,
-        audios: List<TelegramAudio>,
-        replyToMessageId: Int? = null,
-    ): List<String> {
-        require(audios.isNotEmpty()) { "At least one audio file is required" }
-        return audios.chunked(MAX_MEDIA_GROUP_SIZE).flatMapIndexed { index, chunk ->
-            // Pace large playlists without blocking cancellation between Telegram requests.
-            if (index > 0) delay(1000)
-            val replyId = replyToMessageId.takeIf { index == 0 }
-            if (chunk.size == 1) {
-                val audio = chunk.single()
-                listOf(sendCachedAudio(chatId, audio.fileId, audio.title, audio.performer, audio.durationSeconds, replyId))
-            } else {
-                val media = chunk.map { audio ->
-                    InputMediaAudio(audio.fileId).title(audio.title).also {
-                        audio.performer?.let(it::performer)
-                        audio.durationSeconds?.let(it::duration)
-                    }
-                }
-                val request = SendMediaGroup(chatId, *media.toTypedArray())
-                addReplyParameters(request, replyId)
-                val returned = apiClient.executeIo(request).messages()
-                    ?: throw TelegramSendException("Telegram response does not contain playlist audio")
-                if (returned.size != chunk.size) throw TelegramSendException("Telegram playlist audio count does not match")
-                returned.map { message ->
-                    message.audio()?.fileId
-                        ?: throw TelegramSendException("Telegram playlist response does not contain audio")
-                }
+    internal suspend fun sendCachedAudioBatch(chatId: Long, chunk: List<TelegramAudio>, replyId: Int?): List<String> {
+        require(chunk.size in 1..MAX_MEDIA_GROUP_SIZE)
+        if (chunk.size == 1) {
+            val audio = chunk.single()
+            return listOf(sendCachedAudio(chatId, audio.fileId, audio.title, audio.performer, audio.durationSeconds, replyId))
+        }
+        val media = chunk.map { audio ->
+            InputMediaAudio(audio.fileId).title(audio.title).also {
+                audio.performer?.let(it::performer)
+                audio.durationSeconds?.let(it::duration)
             }
+        }
+        val request = SendMediaGroup(chatId, *media.toTypedArray())
+        addReplyParameters(request, replyId)
+        val returned = apiClient.executeIo(request).messages()
+            ?: throw TelegramSendException("Telegram response does not contain playlist audio")
+        if (returned.size != chunk.size) throw TelegramSendException("Telegram playlist audio count does not match")
+        return returned.map { message ->
+            message.audio()?.fileId
+                ?: throw TelegramSendException("Telegram playlist response does not contain audio")
         }
     }
 
@@ -392,9 +381,9 @@ class TelegramMediaSender(
         )
     }
 
-    private companion object {
+    internal companion object {
         private const val BYTES_IN_MEGABYTE = 1024.0 * 1024.0
-        private const val MAX_MEDIA_GROUP_SIZE = 10
+        const val MAX_MEDIA_GROUP_SIZE = 10
     }
 }
 

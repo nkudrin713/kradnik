@@ -3,6 +3,8 @@ package com.nkudrin713.kradnik.download.choice
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
@@ -365,13 +367,7 @@ class DownloadChoiceSessionServiceTest {
             available = available,
             unavailableReason = if (available) null else "too large",
             spec = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = URL,
-                    normalizedUrl = URL,
-                    platform = DownloadPlatform.YOUTUBE,
-                    formatSelector = "22",
-                    presetName = "youtube_video_720",
-                ),
+                source = SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, URL, URL), DownloadSettings("youtube_video_720", "22")),
                 cacheKey = "cache",
                 outputType = OutputType.VIDEO,
             ),

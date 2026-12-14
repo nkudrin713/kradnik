@@ -10,6 +10,7 @@ import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
+import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
@@ -17,6 +18,7 @@ import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpException
 import com.nkudrin713.kradnik.ytdlp.YtDlpPresets
@@ -35,34 +37,27 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
     override fun resolve(url: String): PlatformDownloadSpecs {
         val mediaUrl = parseInstagramMediaUrl(url)
             ?: throw UnsupportedUrlException("Instagram URL is not supported")
+        val ref = SourceRef(platform, mediaUrl.original, mediaUrl.normalized)
 
         val cacheKeyPrefix = "instagram:${mediaUrl.key}"
         return PlatformDownloadSpecs(
-            video = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = mediaUrl.original,
-                    normalizedUrl = mediaUrl.normalized,
-                    platform = DownloadPlatform.INSTAGRAM,
+            video = ResultKeyFactory.single(
+                ref,
+                cacheKeyPrefix,
+                OutputType.VIDEO,
+                DownloadSettings(
+                    presetName = "instagram_mobile_video",
                     formatSelector = "bv*[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
                         "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                         "b[height<=1280]/best",
                     extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
-                    presetName = "instagram_mobile_video",
                 ),
-                cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.VIDEO, "instagram_mobile_video"),
-                outputType = OutputType.VIDEO,
             ),
-            audio = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = mediaUrl.original,
-                    normalizedUrl = mediaUrl.normalized,
-                    platform = DownloadPlatform.INSTAGRAM,
-                    formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK,
-                    extraArgs = YtDlpPresets.MP3_AUDIO_ARGS,
-                    presetName = "instagram_audio",
-                ),
-                cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.AUDIO, "instagram_audio"),
-                outputType = OutputType.AUDIO,
+            audio = ResultKeyFactory.single(
+                ref,
+                cacheKeyPrefix,
+                OutputType.AUDIO,
+                DownloadSettings("instagram_audio", YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
             ),
         )
     }
@@ -92,7 +87,7 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
         return if (item.uri != null) {
             instagram.downloadItem(item, directory)
         } else {
-            ytDlp.download(request.copy(extraArgs = request.extraArgs + listOf("--playlist-items", (index + 1).toString())), directory)
+            ytDlp.download(YtDlpSelections.postItem(request, index), directory)
         }
     }
 

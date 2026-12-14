@@ -93,12 +93,12 @@ class YtDlpService(
     }
 
     /**
-     * Extracts metadata for [SourceRequest.formatSelector], including selected-format data used by preflight checks.
+     * Extracts metadata for [SourceRequest.settings.formatSelector], including selected-format data used by preflight checks.
      * Disables playlist expansion and applies the metadata timeout without downloading media.
      * Process failures and empty or truncated output are rejected before JSON parsing.
      */
     suspend fun extractMetadata(spec: SourceRequest, options: List<String> = emptyList()): YtDlpMetadataDto {
-        return extractMetadata(spec, spec.formatSelector, options)
+        return extractMetadata(spec, spec.settings.formatSelector, options)
     }
 
     /**
@@ -140,7 +140,7 @@ class YtDlpService(
                 args = listOf(
                     DUMP_SINGLE_JSON,
                     IGNORE_NO_FORMATS_ERROR,
-                    spec.originalUrl,
+                    spec.ref.originalUrl,
                 ),
                 workingDir = null,
                 timeout = metadataTimeout.toKotlinDuration(),
@@ -155,8 +155,8 @@ class YtDlpService(
                 args = buildList {
                     addAll(listOf(DUMP_SINGLE_JSON, NO_PLAYLIST))
                     addAll(options)
-                    if (!catalog) addAll(listOf(FORMAT, spec.formatSelector))
-                    add(spec.originalUrl)
+                    if (!catalog) addAll(listOf(FORMAT, spec.settings.formatSelector))
+                    add(spec.ref.originalUrl)
                 },
                 workingDir = null,
                 timeout = metadataTimeout.toKotlinDuration(),
@@ -183,7 +183,7 @@ class YtDlpService(
                         add(formatSelector)
                     }
                     addAll(options)
-                    add(spec.originalUrl)
+                    add(spec.ref.originalUrl)
                 },
                 workingDir = null,
                 timeout = metadataTimeout.toKotlinDuration(),
@@ -220,7 +220,7 @@ class YtDlpService(
             add(NO_PLAYLIST)
             add(NO_RESTRICT_FILENAMES)
             add(FORMAT)
-            add(spec.formatSelector)
+            add(spec.settings.formatSelector)
             add(OUTPUT)
             add(TITLE_EXT)
             if (uploadLimits.localMode) {
@@ -230,8 +230,8 @@ class YtDlpService(
             add(PRINT)
             add(FINAL_FILEPATH)
             addAll(options)
-            addAll(spec.audioQuality?.let { YtDlpPresets.withAudioQuality(spec.extraArgs, it) } ?: spec.extraArgs)
-            add(spec.originalUrl)
+            addAll(spec.audioQuality?.let { YtDlpPresets.withAudioQuality(spec.settings.extraArgs, it) } ?: spec.settings.extraArgs)
+            add(spec.ref.originalUrl)
         }
 
         val command = YtDlpCommand(

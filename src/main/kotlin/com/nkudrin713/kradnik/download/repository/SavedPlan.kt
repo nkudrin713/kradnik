@@ -9,6 +9,8 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 
 /** Flat menu format shared with older deployments. */
@@ -28,7 +30,10 @@ internal data class SavedPlan(
     val playlistEntries: List<PlaylistAudioEntry> = emptyList(),
 ) {
     fun toPlan(): DownloadPlan {
-        val source = SourceRequest(originalUrl, normalizedUrl, platform, formatSelector, extraArgs, presetName)
+        val source = SourceRequest(
+            SourceRef(platform, originalUrl, normalizedUrl),
+            DownloadSettings(presetName, formatSelector, extraArgs),
+        )
         return when (workloadType) {
             DownloadWorkloadType.SINGLE -> SinglePlan(source, outputType, cacheKey, postText)
             DownloadWorkloadType.PLAYLIST_AUDIO -> PlaylistPlan(source, cacheKey, playlistEntries, playlistTitle, playlistDeliveryMode)
@@ -47,14 +52,14 @@ internal data class SavedPlan(
         fun from(value: DownloadPlan): SavedPlan {
             val playlist = value as? PlaylistPlan
             return SavedPlan(
-                originalUrl = value.source.originalUrl,
-                normalizedUrl = value.source.normalizedUrl,
+                originalUrl = value.source.ref.originalUrl,
+                normalizedUrl = value.source.ref.normalizedUrl,
                 cacheKey = value.cacheKey,
                 outputType = value.outputType,
-                platform = value.source.platform,
-                formatSelector = value.source.formatSelector,
-                extraArgs = value.source.extraArgs,
-                presetName = value.source.presetName,
+                platform = value.source.ref.platform,
+                formatSelector = value.source.settings.formatSelector,
+                extraArgs = value.source.settings.extraArgs,
+                presetName = value.source.settings.presetName,
                 postText = (value as? SinglePlan)?.postText,
                 workloadType = value.workloadType,
                 playlistDeliveryMode = playlist?.deliveryMode ?: PlaylistDeliveryMode.AUDIO_MESSAGES,

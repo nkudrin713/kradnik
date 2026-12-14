@@ -3,6 +3,8 @@ package com.nkudrin713.kradnik.download.instagram
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
 import io.mockk.coEvery
@@ -16,7 +18,10 @@ import kotlin.test.assertNotNull
 class InstagramCarouselTest {
     private val http: InstagramHttpClient = mockk(relaxed = true)
     private val downloader = InstagramEmbedDownloader(http)
-    private val request = SourceRequest("https://www.instagram.com/p/TEST/", "https://www.instagram.com/p/TEST/", DownloadPlatform.INSTAGRAM, "best", presetName = "instagram")
+    private val request = SourceRequest(
+        SourceRef(DownloadPlatform.INSTAGRAM, "https://www.instagram.com/p/TEST/", "https://www.instagram.com/p/TEST/"),
+        DownloadSettings("instagram", "best"),
+    )
     private val mapper = jacksonObjectMapper()
 
     @Test

@@ -53,7 +53,9 @@ class SourceOptionsTest {
         val adapter = YouTubeSourceAdapter(service, " http://provider:4416/ ")
         val url = "https://youtu.be/video"
         val request = adapter.resolve(url).audio.source
-        val legacy = request.copy(presetName = "default_audio", extraArgs = listOf("-x", "--audio-format", "mp3"))
+        val legacy = request.copy(
+            settings = request.settings.copy(presetName = "default_audio", extraArgs = listOf("-x", "--audio-format", "mp3")),
+        )
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"id":"video","title":"Title"}""", timedOut = false, exitCode = 0)

@@ -150,7 +150,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 (address as? MessageAddress.Chat)?.messageId,
                 (address as? MessageAddress.Inline)?.inlineMessageId,
                 job.language,
-                job.spec.source.originalUrl,
+                job.spec.source.ref.originalUrl,
             ),
         ).token
     } catch (error: Exception) {

@@ -20,7 +20,9 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.CoverHandler
+import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.SourceMediaType
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.vk.VkSourceAdapter
 import com.nkudrin713.kradnik.download.youtube.YouTubeSourceAdapter
@@ -193,11 +195,8 @@ class DownloadEngineTest {
         outputType: OutputType = OutputType.VIDEO,
     ): SourceRequest {
         return SourceRequest(
-            originalUrl = "https://example.com/video",
-            normalizedUrl = "https://example.com/video",
-            platform = platform,
-            formatSelector = "format",
-            presetName = "preset",
+            SourceRef(platform, "https://example.com/video", "https://example.com/video"),
+            DownloadSettings("preset", "format"),
         )
     }
 }

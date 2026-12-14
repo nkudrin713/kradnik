@@ -13,6 +13,7 @@ import com.nkudrin713.kradnik.download.http.HttpMediaDownloader
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
+import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
@@ -20,6 +21,7 @@ import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.vk.parseVkPostUrl
 import com.nkudrin713.kradnik.ytdlp.YtDlpPreparedSource
@@ -44,54 +46,37 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
 
     override fun resolve(url: String): PlatformDownloadSpecs {
         val media = parseVkMediaUrl(url)
+        val ref = SourceRef(platform, media.original, media.normalized)
         if (media.type == "wall") {
-            val spec = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = media.original,
-                    normalizedUrl = media.normalized,
-                    platform = DownloadPlatform.VK,
-                    formatSelector = "best",
-                    presetName = "vk_post",
-                ),
-                cacheKey = ResultKeyFactory.source("vk:wall:${media.id}", OutputType.POST, "vk_post"),
-                outputType = OutputType.POST,
-            )
+            val spec = ResultKeyFactory.single(ref, "vk:wall:${media.id}", OutputType.POST, DownloadSettings("vk_post", "best"))
             return PlatformDownloadSpecs(spec, spec)
         }
 
         val cacheKeyPrefix = "vk:${media.type}:${media.id}"
         return PlatformDownloadSpecs(
-            video = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = media.original,
-                    normalizedUrl = media.normalized,
-                    platform = DownloadPlatform.VK,
+            video = ResultKeyFactory.single(
+                ref,
+                cacheKeyPrefix,
+                OutputType.VIDEO,
+                DownloadSettings(
+                    presetName = VK_VIDEO_PRESET,
                     formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/" +
                         "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                         "b[height<=1280]/best",
                     extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
-                    presetName = VK_VIDEO_PRESET,
                 ),
-                cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.VIDEO, VK_VIDEO_PRESET),
-                outputType = OutputType.VIDEO,
             ),
-            audio = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = media.original,
-                    normalizedUrl = media.normalized,
-                    platform = DownloadPlatform.VK,
-                    formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK,
-                    extraArgs = YtDlpPresets.MP3_AUDIO_ARGS,
-                    presetName = VK_AUDIO_PRESET,
-                ),
-                cacheKey = ResultKeyFactory.source(cacheKeyPrefix, OutputType.AUDIO, VK_AUDIO_PRESET),
-                outputType = OutputType.AUDIO,
+            audio = ResultKeyFactory.single(
+                ref,
+                cacheKeyPrefix,
+                OutputType.AUDIO,
+                DownloadSettings(VK_AUDIO_PRESET, YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
             ),
         )
     }
 
     override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource {
-        val url = parseVkPostUrl(request.normalizedUrl)
+        val url = parseVkPostUrl(request.ref.normalizedUrl)
         if (url == null) {
             val metadata = if (catalog) ytDlp.extractCatalogMetadata(request) else ytDlp.extractMetadata(request)
             return YtDlpPreparedSource(metadata.toMediaMetadata())

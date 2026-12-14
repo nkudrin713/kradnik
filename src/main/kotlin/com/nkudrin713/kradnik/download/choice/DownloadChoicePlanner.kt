@@ -53,8 +53,8 @@ class DownloadChoicePlanner(
         } catch (error: DownloadFailure) {
             val message = when (error.reason) {
                 DownloadFailureReason.SOURCE_UNAVAILABLE -> MessageKey.ERROR_SOURCE_UNAVAILABLE
-                DownloadFailureReason.SOURCE_RATE_LIMITED -> if (spec.source.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_RATE_LIMITED else MessageKey.STATUS_SOURCE_RATE_LIMITED
-                DownloadFailureReason.SOURCE_REQUEST_FAILED -> if (spec.source.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_UNAVAILABLE else MessageKey.STATUS_SOURCE_REQUEST_FAILED
+                DownloadFailureReason.SOURCE_RATE_LIMITED -> if (spec.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_RATE_LIMITED else MessageKey.STATUS_SOURCE_RATE_LIMITED
+                DownloadFailureReason.SOURCE_REQUEST_FAILED -> if (spec.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_UNAVAILABLE else MessageKey.STATUS_SOURCE_REQUEST_FAILED
                 DownloadFailureReason.METADATA_UNAVAILABLE -> MessageKey.ERROR_METADATA_UNAVAILABLE
                 else -> failureMessage(error.reason)
             }

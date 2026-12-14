@@ -17,10 +17,10 @@ class ThreadsPlatformResolverTest {
             "https://www.threads.com/t/ABC_123",
         )
         val specs = urls.map { resolver.resolve(it).video }
-        assertEquals(setOf("https://www.threads.com/t/ABC_123/"), specs.map { it.source.normalizedUrl }.toSet())
+        assertEquals(setOf("https://www.threads.com/t/ABC_123/"), specs.map { it.source.ref.normalizedUrl }.toSet())
         assertEquals(1, specs.map { it.cacheKey }.distinct().size)
-        assertEquals(setOf(DownloadPlatform.THREADS), specs.map { it.source.platform }.toSet())
-        assertEquals("https://www.threads.com/share/SHARED/", resolver.resolve("https://threads.net/share/SHARED?xmt=x").video.source.normalizedUrl)
+        assertEquals(setOf(DownloadPlatform.THREADS), specs.map { it.source.ref.platform }.toSet())
+        assertEquals("https://www.threads.com/share/SHARED/", resolver.resolve("https://threads.net/share/SHARED?xmt=x").video.source.ref.normalizedUrl)
     }
 
     @Test

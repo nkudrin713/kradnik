@@ -5,6 +5,8 @@ import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -388,12 +390,8 @@ class DownloadPreflightServiceTest {
     ): SinglePlan {
         return SinglePlan(
             source = SourceRequest(
-                originalUrl = "https://example.com",
-                normalizedUrl = "https://example.com",
-                platform = DownloadPlatform.YOUTUBE,
-                formatSelector = "format",
-                extraArgs = extraArgs,
-                presetName = "preset",
+                SourceRef(DownloadPlatform.YOUTUBE, "https://example.com", "https://example.com"),
+                DownloadSettings("preset", "format", extraArgs),
             ),
             cacheKey = "video",
             outputType = outputType,

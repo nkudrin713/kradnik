@@ -27,7 +27,7 @@ class InstagramEmbedDownloader(
     private val logger = LoggerFactory.getLogger(javaClass)
 
     suspend fun prepare(spec: SourceRequest): InstagramPreparedDownload {
-        val shortcode = parseInstagramMediaUrl(spec.originalUrl)?.shortcode
+        val shortcode = parseInstagramMediaUrl(spec.ref.originalUrl)?.shortcode
             ?: throw InstagramEmbedException("Instagram URL is not supported by embed downloader")
         val embedUri = URI.create("https://www.instagram.com/p/$shortcode/embed/captioned/")
         val html = try {
@@ -113,7 +113,7 @@ class InstagramEmbedDownloader(
         }
         val imageUris = items.filter { it.kind == PostMediaKind.PHOTO }.map { requireNotNull(it.uri) }
 
-        val shortcode = parseInstagramMediaUrl(spec.originalUrl)?.shortcode ?: return null
+        val shortcode = parseInstagramMediaUrl(spec.ref.originalUrl)?.shortcode ?: return null
         return InstagramPreparedDownload(
             shortcode = shortcode,
             items = items,

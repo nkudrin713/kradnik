@@ -26,6 +26,8 @@ import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.observability.RuntimeError
@@ -89,10 +91,12 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             job("threads-album") {
                 copy(
                     source = source.copy(
-                        originalUrl = "https://www.threads.com/t/POST/",
-                        normalizedUrl = "https://www.threads.com/t/POST/",
-                        platform = DownloadPlatform.THREADS,
-                        presetName = "threads_videos",
+                        ref = source.ref.copy(
+                            platform = DownloadPlatform.THREADS,
+                            originalUrl = "https://www.threads.com/t/POST/",
+                            normalizedUrl = "https://www.threads.com/t/POST/",
+                        ),
+                        settings = source.settings.copy(presetName = "threads_videos"),
                     ),
                     outputType = OutputType.POST,
                 )
@@ -139,7 +143,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             snapshot.status = DownloadJobStatus.COMPLETED
         }
         val stored = repository.findById(saved.requiredId()).orElseThrow()
-        assertEquals(saved.spec.source.formatSelector, stored.selectedFormat)
+        assertEquals(saved.spec.source.settings.formatSelector, stored.selectedFormat)
         assertEquals(DownloadJobStatus.QUEUED, stored.status)
     }
 
@@ -177,9 +181,11 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             job("playlist-cache") {
                 PlaylistPlan(
                     source = source.copy(
-                        formatSelector = "ba/bestaudio",
-                        extraArgs = listOf("--audio-quality", "320K"),
-                        presetName = "youtube_playlist_audio_320",
+                        settings = source.settings.copy(
+                            presetName = "youtube_playlist_audio_320",
+                            formatSelector = "ba/bestaudio",
+                            extraArgs = listOf("--audio-quality", "320K"),
+                        ),
                     ),
                     entries = entries,
                     cacheKey = cacheKey,
@@ -190,13 +196,13 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
                 completedAt = Instant.now()
             },
         )
-        val args = StringListJsonConverter().convertToDatabaseColumn(saved.spec.source.extraArgs)
-        assertEquals("file-320", repository.findCachedPlaylistFile("video", saved.spec.source.presetName, saved.spec.source.formatSelector, args))
-        assertNull(repository.findCachedPlaylistFile("video", saved.spec.source.presetName, saved.spec.source.formatSelector, "[\"--audio-quality\",\"96K\"]"))
-        assertNull(repository.findCachedPlaylistFile("other-video", saved.spec.source.presetName, saved.spec.source.formatSelector, args))
+        val args = StringListJsonConverter().convertToDatabaseColumn(saved.spec.source.settings.extraArgs)
+        assertEquals("file-320", repository.findCachedPlaylistFile("video", saved.spec.source.settings.presetName, saved.spec.source.settings.formatSelector, args))
+        assertNull(repository.findCachedPlaylistFile("video", saved.spec.source.settings.presetName, saved.spec.source.settings.formatSelector, "[\"--audio-quality\",\"96K\"]"))
+        assertNull(repository.findCachedPlaylistFile("other-video", saved.spec.source.settings.presetName, saved.spec.source.settings.formatSelector, args))
         saved.status = DownloadJobStatus.FAILED
         persistJob(saved)
-        assertNull(repository.findCachedPlaylistFile("video", saved.spec.source.presetName, saved.spec.source.formatSelector, args))
+        assertNull(repository.findCachedPlaylistFile("video", saved.spec.source.settings.presetName, saved.spec.source.settings.formatSelector, args))
     }
 
     @Test
@@ -358,11 +364,8 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             unavailableReason = null,
             spec = SinglePlan(
                 source = SourceRequest(
-                    originalUrl = "https://example.com/video",
-                    normalizedUrl = "https://example.com/video",
-                    platform = DownloadPlatform.YOUTUBE,
-                    formatSelector = "best",
-                    presetName = "youtube_cover",
+                    SourceRef(DownloadPlatform.YOUTUBE, "https://example.com/video", "https://example.com/video"),
+                    DownloadSettings("youtube_cover", "best"),
                 ),
                 cacheKey = "cover-cache",
                 outputType = OutputType.COVER,
@@ -382,7 +385,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         )
         val coverJob = persistJob(
             job("cover") {
-                copy(source = source.copy(platform = DownloadPlatform.YOUTUBE), outputType = OutputType.COVER)
+                copy(source = source.copy(ref = source.ref.copy(platform = DownloadPlatform.YOUTUBE)), outputType = OutputType.COVER)
             }.apply {
                 language = BotLanguage.RU
             },
@@ -390,7 +393,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val imageJob = persistJob(
             job("images") {
                 copy(
-                    source = source.copy(platform = DownloadPlatform.INSTAGRAM),
+                    source = source.copy(ref = source.ref.copy(platform = DownloadPlatform.INSTAGRAM)),
                     outputType = OutputType.IMAGES,
                     postText = "Post text",
                 )
@@ -411,7 +414,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val persistedJob = repository.findById(requireNotNull(coverJob.id)).orElseThrow()
         val persistedImageJob = repository.findById(requireNotNull(imageJob.id)).orElseThrow()
         assertEquals(OutputType.COVER, persistedOption.spec.outputType)
-        assertEquals(DownloadPlatform.YOUTUBE, persistedOption.spec.source.platform)
+        assertEquals(DownloadPlatform.YOUTUBE, persistedOption.spec.source.ref.platform)
         assertEquals(OutputType.COVER, persistedJob.outputType)
         assertEquals(DownloadPlatform.YOUTUBE, persistedJob.platform)
         assertEquals(OutputType.IMAGES, persistedImageJob.outputType)
@@ -483,11 +486,8 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             telegramUpdateId = 123,
             spec = SinglePlan(
                 source = SourceRequest(
-                    originalUrl = "https://example.com/raw",
-                    normalizedUrl = "https://example.com/normalized",
-                    platform = DownloadPlatform.YOUTUBE,
-                    formatSelector = "format",
-                    presetName = "preset",
+                    SourceRef(DownloadPlatform.YOUTUBE, "https://example.com/raw", "https://example.com/normalized"),
+                    DownloadSettings("preset", "format"),
                 ),
                 cacheKey = "same-update",
                 outputType = OutputType.VIDEO,
@@ -721,8 +721,8 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(source.id, retry.retryOfJobId)
         assertEquals(listOf(2), retry.playlistPlan().entries.map { it.position })
         assertEquals(PlaylistDeliveryMode.AUDIO_MESSAGES, retry.playlistPlan().deliveryMode)
-        assertEquals(source.spec.source.presetName, retry.spec.source.presetName)
-        assertEquals(source.spec.source.formatSelector, retry.spec.source.formatSelector)
+        assertEquals(source.spec.source.settings.presetName, retry.spec.source.settings.presetName)
+        assertEquals(source.spec.source.settings.formatSelector, retry.spec.source.settings.formatSelector)
         assertNull(downloadJobService.createRetryJob(source.requiredId(), 1, 2, 902, 51, PlaylistDeliveryMode.ZIP))
         assertNull(downloadJobService.retrySource(source.requiredId(), 99, 2))
         assertNull(downloadJobService.retrySource(source.requiredId(), 1, 99))
@@ -771,10 +771,8 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             telegramChatId = 2,
             spec = testSpec().copy(
                 source = testSpec().source.copy(
-                    originalUrl = "https://example.com/$cacheKey",
-                    normalizedUrl = "https://example.com/$cacheKey",
-                    formatSelector = "format",
-                    presetName = "preset",
+                    ref = testSpec().source.ref.copy(originalUrl = "https://example.com/$cacheKey", normalizedUrl = "https://example.com/$cacheKey"),
+                    settings = testSpec().source.settings.copy(presetName = "preset", formatSelector = "format"),
                 ),
                 cacheKey = cacheKey,
             ).select(),

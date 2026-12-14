@@ -42,10 +42,10 @@ class DownloadRequestMapperTest {
         )
         val spec = options.single().spec
         val request = spec as SinglePlan
-        assertEquals("old-video+old-audio", request.source.formatSelector)
-        assertEquals(listOf("--merge-output-format", "mp4"), request.source.extraArgs)
-        assertEquals("https://vk.com/video-1_2?context=old", request.source.originalUrl)
-        assertEquals("old-preset", request.source.presetName)
+        assertEquals("old-video+old-audio", request.source.settings.formatSelector)
+        assertEquals(listOf("--merge-output-format", "mp4"), request.source.settings.extraArgs)
+        assertEquals("https://vk.com/video-1_2?context=old", request.source.ref.originalUrl)
+        assertEquals("old-preset", request.source.settings.presetName)
         assertEquals("legacy-video", request.cacheKey)
         assertEquals("legacy-video:telegram-video-h264-v1", ResultKeyFactory.forNewJob(spec.cacheKey, spec.outputType))
     }
@@ -54,7 +54,9 @@ class DownloadRequestMapperTest {
     fun queuedJobIsNotReversionedAndExecutionQualityDoesNotMutateItsSnapshot() {
         val job = DownloadJob(
             spec = testSpec().copy(
-                source = testSpec().source.copy(formatSelector = "old-format", extraArgs = listOf("--audio-quality", "40K", "--embed-metadata")),
+                source = testSpec().source.copy(
+                    settings = testSpec().source.settings.copy(formatSelector = "old-format", extraArgs = listOf("--audio-quality", "40K", "--embed-metadata")),
+                ),
                 cacheKey = "legacy:telegram-video-h264-v1",
                 postText = "Saved description",
             ),
@@ -64,10 +66,10 @@ class DownloadRequestMapperTest {
         assertEquals(job.spec.cacheKey, request.cacheKey)
         assertEquals(job.spec.cacheKey, adjusted.cacheKey)
         assertEquals("Saved description", request.postText)
-        assertEquals("old-format", adjusted.source.formatSelector)
+        assertEquals("old-format", adjusted.source.settings.formatSelector)
         assertEquals("96K", adjusted.source.audioQuality)
-        assertEquals(job.spec.source.extraArgs, adjusted.source.extraArgs)
-        assertEquals(listOf("--audio-quality", "40K", "--embed-metadata"), job.spec.source.extraArgs)
+        assertEquals(job.spec.source.settings.extraArgs, adjusted.source.settings.extraArgs)
+        assertEquals(listOf("--audio-quality", "40K", "--embed-metadata"), job.spec.source.settings.extraArgs)
     }
 
     @Test
@@ -76,18 +78,20 @@ class DownloadRequestMapperTest {
             val job = DownloadJob(
                 spec = PlaylistPlan(
                     source = testSpec().source.copy(
-                        formatSelector = "saved-format",
-                        extraArgs = listOf("-x", "--audio-format", "mp3", "--audio-quality", quality),
-                        presetName = "saved-preset",
+                        settings = testSpec().source.settings.copy(
+                            presetName = "saved-preset",
+                            formatSelector = "saved-format",
+                            extraArgs = listOf("-x", "--audio-format", "mp3", "--audio-quality", quality),
+                        ),
                     ),
                     entries = emptyList(),
                     cacheKey = testSpec().cacheKey,
                 ),
             )
             val request = job.playlistPlan()
-            assertEquals(job.spec.source.formatSelector, request.itemSource?.formatSelector)
-            assertEquals(job.spec.source.extraArgs, request.itemSource?.extraArgs)
-            assertEquals(job.spec.source.presetName, request.itemSource?.presetName)
+            assertEquals(job.spec.source.settings.formatSelector, request.itemSource?.settings?.formatSelector)
+            assertEquals(job.spec.source.settings.extraArgs, request.itemSource?.settings?.extraArgs)
+            assertEquals(job.spec.source.settings.presetName, request.itemSource?.settings?.presetName)
         }
     }
 

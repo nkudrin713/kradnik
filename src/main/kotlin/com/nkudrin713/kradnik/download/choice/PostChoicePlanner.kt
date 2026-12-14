@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component
 class PostChoicePlanner(private val choices: MediaChoiceBuilder, private val messages: Messages) {
     fun options(specs: PlatformDownloadSpecs, prepared: PreparedPostSource, language: BotLanguage): List<DownloadChoiceOptionSnapshot> {
         val metadata = prepared.metadata
-        if (specs.video.source.platform == DownloadPlatform.THREADS) return StandardMediaChoicePlanner(choices).videosOnly(specs.video, metadata, language, messages)
+        if (specs.video.platform == DownloadPlatform.THREADS) return StandardMediaChoicePlanner(choices).videosOnly(specs.video, metadata, language, messages)
         val post = postOption(specs.video, prepared.post.text, language)
-        if (specs.video.source.platform != DownloadPlatform.INSTAGRAM || metadata.contentType != MediaContentType.VIDEO) return listOf(post)
+        if (specs.video.platform != DownloadPlatform.INSTAGRAM || metadata.contentType != MediaContentType.VIDEO) return listOf(post)
         return buildList {
             add(post)
             addAll(choices.videoOptions(specs.video, metadata, language, allowUnknownOriginalSize = true))

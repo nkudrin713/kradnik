@@ -7,6 +7,8 @@ import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import io.mockk.every
 import io.mockk.mockk
@@ -38,14 +40,14 @@ class DownloadJobServiceTest {
         assertEquals(2, actual.telegramChatId)
         assertEquals(3, actual.telegramUpdateId)
         assertEquals(4, actual.telegramRequestMessageId)
-        assertEquals("https://example.com/raw", actual.spec.source.originalUrl)
-        assertEquals("https://example.com/normalized", actual.spec.source.normalizedUrl)
+        assertEquals("https://example.com/raw", actual.spec.source.ref.originalUrl)
+        assertEquals("https://example.com/normalized", actual.spec.source.ref.normalizedUrl)
         assertEquals("cache-key", actual.spec.cacheKey)
         assertEquals(OutputType.AUDIO, actual.spec.outputType)
-        assertEquals(DownloadPlatform.YOUTUBE, actual.spec.source.platform)
-        assertEquals("preset", actual.spec.source.presetName)
-        assertEquals("format", actual.spec.source.formatSelector)
-        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.extraArgs)
+        assertEquals(DownloadPlatform.YOUTUBE, actual.spec.source.ref.platform)
+        assertEquals("preset", actual.spec.source.settings.presetName)
+        assertEquals("format", actual.spec.source.settings.formatSelector)
+        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.settings.extraArgs)
         assertEquals("Post text", actual.singlePlan().postText)
         assertEquals(10, actual.telegramStatusMessageId)
         verify { repository.lockTelegramUpdate(3) }
@@ -77,8 +79,8 @@ class DownloadJobServiceTest {
             val created = requireNotNull(service.createJob(command))
             assertEquals(key, created.spec.cacheKey)
             assertEquals("cache-key", command.spec.cacheKey)
-            assertEquals(command.spec.source.formatSelector, created.spec.source.formatSelector)
-            assertEquals(command.spec.source.extraArgs, created.spec.source.extraArgs)
+            assertEquals(command.spec.source.settings.formatSelector, created.spec.source.settings.formatSelector)
+            assertEquals(command.spec.source.settings.extraArgs, created.spec.source.settings.extraArgs)
         }
     }
 
@@ -112,12 +114,8 @@ class DownloadJobServiceTest {
             telegramRequestMessageId = 4,
             spec = SinglePlan(
                 source = SourceRequest(
-                    originalUrl = "https://example.com/raw",
-                    normalizedUrl = "https://example.com/normalized",
-                    platform = DownloadPlatform.YOUTUBE,
-                    formatSelector = "format",
-                    extraArgs = listOf("-x", "--audio-format", "mp3"),
-                    presetName = "preset",
+                    SourceRef(DownloadPlatform.YOUTUBE, "https://example.com/raw", "https://example.com/normalized"),
+                    DownloadSettings("preset", "format", listOf("-x", "--audio-format", "mp3")),
                 ),
                 cacheKey = "cache-key",
                 outputType = OutputType.AUDIO,

@@ -43,9 +43,9 @@ class SavedSelectionTest {
         val request = job.singlePlan()
         assertEquals("legacy:post:post:v2:telegram-video-h264-v1", request.cacheKey)
         assertEquals("Line one\nLine two", request.postText)
-        assertEquals(DownloadPlatform.VK, request.source.platform)
-        assertEquals("saved-format", request.source.formatSelector)
-        assertEquals(listOf("--no-playlist"), request.source.extraArgs)
+        assertEquals(DownloadPlatform.VK, request.source.ref.platform)
+        assertEquals("saved-format", request.source.settings.formatSelector)
+        assertEquals(listOf("--no-playlist"), request.source.settings.extraArgs)
     }
 
     @Test
@@ -71,6 +71,6 @@ class SavedSelectionTest {
         assertEquals("Saved", request.title)
         assertEquals(listOf(41, 43), request.entries.map { it.position })
         assertEquals(listOf("repeat", "repeat"), request.entries.map { it.sourceId })
-        assertEquals(listOf("-x", "--audio-quality", "96K"), request.source?.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "96K"), request.source.settings.extraArgs)
     }
 }

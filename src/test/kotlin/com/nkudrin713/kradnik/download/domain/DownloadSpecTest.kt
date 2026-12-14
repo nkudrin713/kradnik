@@ -10,25 +10,25 @@ class DownloadSpecTest {
         val actual = DownloadJob(
             spec = testSpec().copy(
                 source = testSpec().source.copy(
-                    originalUrl = "https://example.com/raw",
-                    normalizedUrl = "https://example.com/normalized",
-                    platform = DownloadPlatform.YOUTUBE,
-                    formatSelector = "format",
-                    extraArgs = listOf("-x", "--audio-format", "mp3"),
-                    presetName = "preset",
+                    ref = testSpec().source.ref.copy(
+                        platform = DownloadPlatform.YOUTUBE,
+                        originalUrl = "https://example.com/raw",
+                        normalizedUrl = "https://example.com/normalized",
+                    ),
+                    settings = testSpec().source.settings.copy(presetName = "preset", formatSelector = "format", extraArgs = listOf("-x", "--audio-format", "mp3")),
                 ),
                 cacheKey = "cache-key",
                 outputType = OutputType.AUDIO,
             ),
         ).singlePlan()
 
-        assertEquals("https://example.com/raw", actual.source.originalUrl)
-        assertEquals("https://example.com/normalized", actual.source.normalizedUrl)
+        assertEquals("https://example.com/raw", actual.source.ref.originalUrl)
+        assertEquals("https://example.com/normalized", actual.source.ref.normalizedUrl)
         assertEquals("cache-key", actual.cacheKey)
         assertEquals(OutputType.AUDIO, actual.outputType)
-        assertEquals(DownloadPlatform.YOUTUBE, actual.source.platform)
-        assertEquals("preset", actual.source.presetName)
-        assertEquals("format", actual.source.formatSelector)
-        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.source.extraArgs)
+        assertEquals(DownloadPlatform.YOUTUBE, actual.source.ref.platform)
+        assertEquals("preset", actual.source.settings.presetName)
+        assertEquals("format", actual.source.settings.formatSelector)
+        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.source.settings.extraArgs)
     }
 }

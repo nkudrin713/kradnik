@@ -5,6 +5,8 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.repository.DownloadChoiceOptionsJsonConverter
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,11 +57,8 @@ class PlaylistChoiceCompatibilityTest {
         unavailableReason = null,
         spec = PlaylistPlan(
             source = SourceRequest(
-                originalUrl = "https://youtube.com/playlist?list=PL1",
-                normalizedUrl = "https://youtube.com/playlist?list=PL1",
-                platform = DownloadPlatform.YOUTUBE,
-                formatSelector = "bestaudio",
-                presetName = "playlist",
+                SourceRef(DownloadPlatform.YOUTUBE, "https://youtube.com/playlist?list=PL1", "https://youtube.com/playlist?list=PL1"),
+                DownloadSettings("playlist", "bestaudio"),
             ),
             cacheKey = "playlist:zip",
             deliveryMode = PlaylistDeliveryMode.ZIP,

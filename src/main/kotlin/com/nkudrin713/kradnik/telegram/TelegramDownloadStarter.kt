@@ -33,7 +33,7 @@ class TelegramDownloadStarter(
         spec: DownloadPlan,
         language: BotLanguage = BotLanguage.EN,
     ) {
-        availability.requireEnabled(spec.source.platform)
+        availability.requireEnabled(spec.platform)
         val statusMessageId = when (messageAddress) {
             is MessageAddress.Chat -> telegramSender.sendStatus(
                 telegramChatId,
@@ -71,7 +71,7 @@ class TelegramDownloadStarter(
     }
 
     fun retryPlaylist(source: DownloadJob, telegramUserId: Long, telegramUpdateId: Int, deliveryMode: PlaylistDeliveryMode): DownloadJob? {
-        availability.requireEnabled(source.spec.source.platform)
+        availability.requireEnabled(source.spec.platform)
         val chatId = source.telegramChatId
         val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.language)
         val created = try {

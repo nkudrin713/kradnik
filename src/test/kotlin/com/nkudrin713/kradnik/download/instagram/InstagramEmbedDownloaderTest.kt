@@ -5,6 +5,8 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
 import com.nkudrin713.kradnik.ytdlp.YtDlpThumbnailDto
@@ -247,13 +249,7 @@ class InstagramEmbedDownloaderTest {
         url: String,
         outputType: OutputType = OutputType.VIDEO,
     ): SourceRequest {
-        return SourceRequest(
-            originalUrl = url,
-            normalizedUrl = url,
-            platform = DownloadPlatform.INSTAGRAM,
-            formatSelector = "format",
-            presetName = "instagram",
-        )
+        return SourceRequest(SourceRef(DownloadPlatform.INSTAGRAM, url, url), DownloadSettings("instagram", "format"))
     }
 
     private companion object {

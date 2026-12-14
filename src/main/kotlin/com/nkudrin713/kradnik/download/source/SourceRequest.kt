@@ -2,14 +2,22 @@ package com.nkudrin713.kradnik.download.source
 
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 
-/** Saved source settings are opaque to workflows. Audio quality is a runtime override; the saved snapshot stays intact. */
-data class SourceRequest(
+data class SourceRef(
+    val platform: DownloadPlatform,
     val originalUrl: String,
     val normalizedUrl: String,
-    val platform: DownloadPlatform,
+)
+
+data class DownloadSettings(
+    val presetName: String,
     val formatSelector: String,
     val extraArgs: List<String> = emptyList(),
-    val presetName: String,
+)
+
+/** Audio quality can be adjusted at execution time without rewriting the saved settings. */
+data class SourceRequest(
+    val ref: SourceRef,
+    val settings: DownloadSettings,
     val audioQuality: String? = null,
 )
 

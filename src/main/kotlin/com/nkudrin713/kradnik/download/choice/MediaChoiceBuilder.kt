@@ -18,7 +18,7 @@ import java.math.RoundingMode
 
 @Component
 class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: PlatformResolver) {
-    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.adapter(spec.source.platform).select(spec, selection)
+    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.adapter(spec.platform).select(spec, selection)
 
     fun videoOptions(
         spec: SinglePlan,
@@ -194,7 +194,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         label: String,
         sizeBytes: Long?,
         approximateSize: Boolean,
-        cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.presetName),
+        cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.settings.presetName),
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot {
         val tooLarge = sizeBytes != null && sizeBytes > uploadLimits.maxUploadBytes

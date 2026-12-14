@@ -3,6 +3,8 @@ package com.nkudrin713.kradnik.ytdlp
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessExecutionResult
@@ -27,7 +29,11 @@ import kotlin.test.assertTrue
 class YtDlpServiceTest {
     @Test
     fun appliesRuntimeAudioQualityWithoutChangingSavedArguments(@TempDir directory: Path) = runTest {
-        val source = testRequest().copy(extraArgs = listOf("-x", "--audio-quality", "96K", "--embed-metadata"), audioQuality = "40K")
+        val initial = testRequest()
+        val source = initial.copy(
+            settings = initial.settings.copy(extraArgs = listOf("-x", "--audio-quality", "96K", "--embed-metadata")),
+            audioQuality = "40K",
+        )
         val file = directory.resolve("track.mp3").apply { writeText("audio") }
         coEvery { processRunner.run(any()) } returns ProcessExecutionResult(stdout = "KRADNIK_FILEPATH:\"$file\"", timedOut = false, exitCode = 0)
         service.download(source, directory)
@@ -35,12 +41,13 @@ class YtDlpServiceTest {
         coVerify { processRunner.run(capture(command)) }
         assertEquals("40K", command.captured.args[command.captured.args.indexOf("--audio-quality") + 1])
         assertFalse("96K" in command.captured.args)
-        assertEquals(listOf("-x", "--audio-quality", "96K", "--embed-metadata"), source.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "96K", "--embed-metadata"), source.settings.extraArgs)
     }
 
     @Test
     fun postMetadataKeepsEntriesAndAdapterOptions() = runTest {
-        val source = testRequest().copy(platform = DownloadPlatform.THREADS)
+        val initial = testRequest()
+        val source = initial.copy(ref = initial.ref.copy(platform = DownloadPlatform.THREADS))
         coEvery { processRunner.run(any()) } returns ProcessExecutionResult(
             stdout = """{"id":"POST","webpage_url":"https://www.threads.com/t/POST/","entries":[{"id":"POST_6"},{"id":"POST_9"}]}""",
             timedOut = false,
@@ -648,7 +655,8 @@ class YtDlpServiceTest {
 
     @Test
     fun downloadFailureKeepsSafeDetailsFromVerboseOutput(@TempDir tempDir: Path) = runTest {
-        val request = youtubeRequest().copy(formatSelector = "ba/bestaudio")
+        val initial = youtubeRequest()
+        val request = initial.copy(settings = initial.settings.copy(formatSelector = "ba/bestaudio"))
         coEvery { processRunner.run(any()) } returns ProcessExecutionResult(
             timedOut = false,
             exitCode = 1,
@@ -737,21 +745,20 @@ class YtDlpServiceTest {
 
     private fun testRequest(): SourceRequest {
         return SourceRequest(
-            originalUrl = "https://example.com",
-            normalizedUrl = "https://example.com",
-            platform = DownloadPlatform.VK,
-            formatSelector = "bv*+ba/b",
-            extraArgs = listOf("--merge-output-format", "mp4"),
-            presetName = "test",
+            SourceRef(DownloadPlatform.VK, "https://example.com", "https://example.com"),
+            DownloadSettings("test", "bv*+ba/b", listOf("--merge-output-format", "mp4")),
         )
     }
 
     private fun youtubeRequest(): SourceRequest {
-        return testRequest().copy(
-            originalUrl = "https://youtube.com/watch?v=video-id",
-            normalizedUrl = "https://youtube.com/watch?v=video-id",
-            platform = DownloadPlatform.YOUTUBE,
-            presetName = "youtube_h264_mobile_2gb",
+        val initial = testRequest()
+        return initial.copy(
+            ref = initial.ref.copy(
+                platform = DownloadPlatform.YOUTUBE,
+                originalUrl = "https://youtube.com/watch?v=video-id",
+                normalizedUrl = "https://youtube.com/watch?v=video-id",
+            ),
+            settings = initial.settings.copy(presetName = "youtube_h264_mobile_2gb"),
         )
     }
 

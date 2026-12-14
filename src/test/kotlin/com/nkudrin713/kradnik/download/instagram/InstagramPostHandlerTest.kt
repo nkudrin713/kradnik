@@ -16,6 +16,8 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.PostHandler
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
@@ -37,7 +39,10 @@ class InstagramPostHandlerTest {
     private val videos: TelegramVideoPreparer = mockk()
     private val limits = TelegramUploadLimits(1_000)
     private val handler = PostHandler(DownloadEngine(PlatformResolver(listOf(source))), DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
-    private val sourceRequest = SourceRequest("https://www.instagram.com/p/TEST/", "https://www.instagram.com/p/TEST/", DownloadPlatform.INSTAGRAM, "best", presetName = "instagram")
+    private val sourceRequest = SourceRequest(
+        SourceRef(DownloadPlatform.INSTAGRAM, "https://www.instagram.com/p/TEST/", "https://www.instagram.com/p/TEST/"),
+        DownloadSettings("instagram", "best"),
+    )
     private val request = SinglePlan(sourceRequest, OutputType.POST, "key")
     private val metadata = jacksonObjectMapper().readValue<YtDlpMetadataDto>("{}")
     private val prepared = InstagramPreparedSource(
@@ -79,6 +84,6 @@ class InstagramPostHandlerTest {
         val file = DownloadedFile(dir.resolve("video.mp4"), 100)
         coEvery { ytDlp.download(any(), dir) } returns file
         assertEquals(file, adapter.downloadPostItem(sourceRequest, prepared, 2, dir))
-        coVerify { ytDlp.download(sourceRequest.copy(extraArgs = listOf("--playlist-items", "3")), dir) }
+        coVerify { ytDlp.download(sourceRequest.copy(settings = sourceRequest.settings.copy(extraArgs = listOf("--playlist-items", "3"))), dir) }
     }
 }

@@ -21,8 +21,8 @@ class PlatformIdentityTest {
             outputType = OutputType.VIDEO,
         )
 
-        assertEquals("https://www.youtube.com/watch?v=abc&utm_source=x", actual.source.originalUrl)
-        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.normalizedUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc&utm_source=x", actual.source.ref.originalUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.ref.normalizedUrl)
         assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", actual.cacheKey)
     }
 
@@ -33,7 +33,7 @@ class PlatformIdentityTest {
             outputType = OutputType.AUDIO,
         )
 
-        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.normalizedUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.ref.normalizedUrl)
         assertEquals("youtube:video:abc:audio:youtube_audio", actual.cacheKey)
     }
 
@@ -44,7 +44,7 @@ class PlatformIdentityTest {
             outputType = OutputType.VIDEO,
         )
 
-        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.normalizedUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.ref.normalizedUrl)
         assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", actual.cacheKey)
     }
 
@@ -55,7 +55,7 @@ class PlatformIdentityTest {
             outputType = OutputType.VIDEO,
         )
 
-        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.normalizedUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.ref.normalizedUrl)
         assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", actual.cacheKey)
     }
 
@@ -66,7 +66,7 @@ class PlatformIdentityTest {
             outputType = OutputType.AUDIO,
         )
 
-        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.normalizedUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.ref.normalizedUrl)
         assertEquals("youtube:video:abc:audio:youtube_audio", actual.cacheKey)
     }
 
@@ -77,7 +77,7 @@ class PlatformIdentityTest {
             outputType = OutputType.VIDEO,
         )
 
-        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.normalizedUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc", actual.source.ref.normalizedUrl)
         assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", actual.cacheKey)
     }
 
@@ -98,8 +98,8 @@ class PlatformIdentityTest {
             outputType = OutputType.VIDEO,
         )
 
-        assertEquals("https://www.instagram.com/reel/abc/?igshid=tracking", actual.source.originalUrl)
-        assertEquals("https://www.instagram.com/reel/abc/", actual.source.normalizedUrl)
+        assertEquals("https://www.instagram.com/reel/abc/?igshid=tracking", actual.source.ref.originalUrl)
+        assertEquals("https://www.instagram.com/reel/abc/", actual.source.ref.normalizedUrl)
         assertEquals("instagram:reel:abc:video:instagram_mobile_video", actual.cacheKey)
     }
 
@@ -110,7 +110,7 @@ class PlatformIdentityTest {
             outputType = OutputType.AUDIO,
         )
 
-        assertEquals("https://www.instagram.com/p/abc/", actual.source.normalizedUrl)
+        assertEquals("https://www.instagram.com/p/abc/", actual.source.ref.normalizedUrl)
         assertEquals("instagram:p:abc:audio:instagram_audio", actual.cacheKey)
     }
 
@@ -143,9 +143,9 @@ class PlatformIdentityTest {
 
         assertEquals(
             "https://vkvideo.ru/video-127553155_456242961?utm_source=x",
-            actual.source.originalUrl,
+            actual.source.ref.originalUrl,
         )
-        assertEquals("https://vk.com/video-127553155_456242961", actual.source.normalizedUrl)
+        assertEquals("https://vk.com/video-127553155_456242961", actual.source.ref.normalizedUrl)
         assertEquals(
             "vk:video:-127553155_456242961:video:$VK_VIDEO_PRESET",
             actual.cacheKey,
@@ -163,7 +163,7 @@ class PlatformIdentityTest {
             outputType = OutputType.AUDIO,
         )
 
-        assertEquals("https://vk.com/clip-74006511_456247211", query.source.normalizedUrl)
+        assertEquals("https://vk.com/clip-74006511_456247211", query.source.ref.normalizedUrl)
         assertEquals("vk:clip:-74006511_456247211:audio:$VK_AUDIO_PRESET", direct.cacheKey)
         assertEquals(direct.cacheKey, query.cacheKey)
     }

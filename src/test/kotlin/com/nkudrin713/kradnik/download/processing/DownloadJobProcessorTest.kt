@@ -271,9 +271,11 @@ class DownloadJobProcessorTest {
         val job = job(
             audioSelection.copy(
                 source = audioSelection.source.copy(
-                    formatSelector = "legacy-format",
-                    extraArgs = listOf("-x", "--audio-quality", "40K"),
-                    presetName = "legacy-preset",
+                    settings = audioSelection.source.settings.copy(
+                        presetName = "legacy-preset",
+                        formatSelector = "legacy-format",
+                        extraArgs = listOf("-x", "--audio-quality", "40K"),
+                    ),
                 ),
                 cacheKey = "existing:telegram-video-h264-v1",
             ),
@@ -288,7 +290,7 @@ class DownloadJobProcessorTest {
         coVerify { engine.download(savedSpec.source, any(), prepared, any()) }
         verify { jobs.markCompleted(job, "file") }
         assertEquals("existing:telegram-video-h264-v1", job.spec.cacheKey)
-        assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.settings.extraArgs)
     }
 
     @Test

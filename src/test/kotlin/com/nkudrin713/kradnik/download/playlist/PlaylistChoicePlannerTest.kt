@@ -44,7 +44,7 @@ class PlaylistChoicePlannerTest {
         assertEquals(3, (plan.options.first().spec as PlaylistPlan).entries.size)
         assertEquals(
             listOf("-x", "--audio-format", "mp3", "--audio-quality", "320K", "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"),
-            plan.options.first().spec.source.extraArgs,
+            plan.options.first().spec.source.settings.extraArgs,
         )
     }
 

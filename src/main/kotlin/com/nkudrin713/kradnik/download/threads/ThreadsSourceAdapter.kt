@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
+import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
@@ -19,6 +20,7 @@ import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpPresets
 import com.nkudrin713.kradnik.ytdlp.YtDlpSelections
@@ -39,17 +41,12 @@ class ThreadsSourceAdapter(
 
     override fun resolve(url: String): PlatformDownloadSpecs {
         val media = parseThreadsMediaUrl(url) ?: throw UnsupportedUrlException("Threads URL is not supported")
-        val video = SinglePlan(
-            source = SourceRequest(
-                originalUrl = media.original,
-                normalizedUrl = media.normalized,
-                platform = DownloadPlatform.THREADS,
-                formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/b[height<=1280][ext=mp4]/b[height<=1280]/best",
-                extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
-                presetName = "threads_video",
-            ),
-            cacheKey = ResultKeyFactory.source("threads:${if (media.shared) "share" else "post"}:${media.id}", OutputType.VIDEO, "threads_video"),
-            outputType = OutputType.VIDEO,
+        val ref = SourceRef(platform, media.original, media.normalized)
+        val video = ResultKeyFactory.single(
+            ref,
+            "threads:${if (media.shared) "share" else "post"}:${media.id}",
+            OutputType.VIDEO,
+            DownloadSettings("threads_video", "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/b[height<=1280][ext=mp4]/b[height<=1280]/best", YtDlpPresets.MERGE_MP4_ARGS),
         )
         return PlatformDownloadSpecs(video, video)
     }
@@ -76,7 +73,7 @@ class ThreadsSourceAdapter(
 
     override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
         require(prepared is ThreadsPreparedSource && index in prepared.post.items.indices)
-        return ytDlp.download(request.copy(extraArgs = request.extraArgs + listOf("--playlist-items", (index + 1).toString())), directory, sourceOptions())
+        return ytDlp.download(YtDlpSelections.postItem(request, index), directory, sourceOptions())
     }
 
     private fun sourceOptions(): List<String> = listOf("--plugin-dirs", Path.of(pluginDirectory).toAbsolutePath().toString(), "--concat-playlist", "never")

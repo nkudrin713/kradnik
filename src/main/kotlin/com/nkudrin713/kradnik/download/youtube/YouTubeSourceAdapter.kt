@@ -10,10 +10,12 @@ import com.nkudrin713.kradnik.download.identity.extractQueryParameter
 import com.nkudrin713.kradnik.download.identity.parseUrlOrNull
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
+import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SourceMediaType
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpPreparedSource
 import com.nkudrin713.kradnik.ytdlp.YtDlpPresets
@@ -46,38 +48,31 @@ class YouTubeSourceAdapter(
     }
     override fun resolve(url: String): PlatformDownloadSpecs {
         val media = parseYouTubeMediaUrl(url)
+        val ref = SourceRef(platform, media.original, media.normalized)
 
         return PlatformDownloadSpecs(
-            video = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = media.original,
-                    normalizedUrl = media.normalized,
-                    platform = DownloadPlatform.YOUTUBE,
+            video = ResultKeyFactory.single(
+                ref,
+                "youtube:video:${media.id}",
+                OutputType.VIDEO,
+                DownloadSettings(
+                    presetName = "youtube_h264_mobile_2gb",
                     formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
                         "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                         "b[height<=1280]/best",
                     extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
-                    presetName = "youtube_h264_mobile_2gb",
                 ),
-                cacheKey = ResultKeyFactory.source("youtube:video:${media.id}", OutputType.VIDEO, "youtube_h264_mobile_2gb"),
-                outputType = OutputType.VIDEO,
             ),
-            audio = SinglePlan(
-                source = SourceRequest(
-                    originalUrl = media.original,
-                    normalizedUrl = media.normalized,
-                    platform = DownloadPlatform.YOUTUBE,
-                    formatSelector = YtDlpPresets.AUDIO_FORMAT,
-                    extraArgs = YtDlpPresets.TAGGED_MP3_ARGS,
-                    presetName = "youtube_audio",
-                ),
-                cacheKey = ResultKeyFactory.source("youtube:video:${media.id}", OutputType.AUDIO, "youtube_audio"),
-                outputType = OutputType.AUDIO,
+            audio = ResultKeyFactory.single(
+                ref,
+                "youtube:video:${media.id}",
+                OutputType.AUDIO,
+                DownloadSettings("youtube_audio", YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.TAGGED_MP3_ARGS),
             ),
         )
     }
     override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource {
-        val options = sourceOptions(audio = !catalog && "-x" in request.extraArgs)
+        val options = sourceOptions(audio = !catalog && "-x" in request.settings.extraArgs)
         val metadata = if (catalog) ytDlp.extractCatalogMetadata(request, options) else ytDlp.extractMetadata(request, options)
         return YtDlpPreparedSource(metadata.toMediaMetadata())
     }
@@ -107,12 +102,12 @@ class YouTubeSourceAdapter(
         }
         return PlaylistPlan(
             source = SourceRequest(
-                originalUrl = original,
-                normalizedUrl = "https://www.youtube.com/playlist?list=$id",
-                platform = platform,
-                formatSelector = YtDlpPresets.AUDIO_FORMAT,
-                extraArgs = YtDlpPresets.playlistAudioArgs(audioQuality),
-                presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
+                SourceRef(platform, original, "https://www.youtube.com/playlist?list=$id"),
+                DownloadSettings(
+                    presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
+                    formatSelector = YtDlpPresets.AUDIO_FORMAT,
+                    extraArgs = YtDlpPresets.playlistAudioArgs(audioQuality),
+                ),
             ),
             cacheKey = "youtube:playlist:$id:audio:${audioQuality.removeSuffix("K")}:cbr:v1",
             title = metadata.title,
@@ -123,7 +118,7 @@ class YouTubeSourceAdapter(
     override fun playlistItemUrl(entry: PlaylistAudioEntry): String = "https://www.youtube.com/watch?v=" + URLEncoder.encode(entry.sourceId, StandardCharsets.UTF_8)
 
     override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String {
-        val args = source?.extraArgs ?: YtDlpPresets.playlistAudioArgs("96K")
+        val args = source?.settings?.extraArgs ?: YtDlpPresets.playlistAudioArgs("96K")
         val quality = args.getOrNull(args.indexOf("--audio-quality") + 1)?.takeIf { "--audio-quality" in args } ?: "96K"
         return if (quality == "96K") {
             ResultKeyFactory.choice(ResultKeyFactory.source("youtube:video:${entry.sourceId}", OutputType.AUDIO, "youtube_audio"), ResultKeyFactory.audioSuffix("96K"))
@@ -133,13 +128,13 @@ class YouTubeSourceAdapter(
     }
 
     override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest?): DownloadedFile {
-        val request = (source ?: SourceRequest(entry.url, playlistItemUrl(entry), platform, YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"), "youtube_audio"))
-            .copy(originalUrl = entry.url, normalizedUrl = "https://www.youtube.com/watch?v=${entry.sourceId}")
-        val selected = when (request.formatSelector) {
-            YtDlpPresets.AUDIO_FORMAT, "ba", "bestaudio" -> request.copy(formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK)
-            else -> request
+        val ref = SourceRef(platform, entry.url, "https://www.youtube.com/watch?v=${entry.sourceId}")
+        val saved = source?.settings ?: DownloadSettings("youtube_audio", YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"))
+        val settings = when (saved.formatSelector) {
+            YtDlpPresets.AUDIO_FORMAT, "ba", "bestaudio" -> saved.copy(formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK)
+            else -> saved
         }
-        return ytDlp.download(selected, directory, sourceOptions(audio = true))
+        return ytDlp.download(SourceRequest(ref, settings, source?.audioQuality), directory, sourceOptions(audio = true))
     }
 
     private fun sourceOptions(audio: Boolean = false): List<String> = buildList {

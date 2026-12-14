@@ -11,6 +11,8 @@ import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
+import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import io.mockk.every
@@ -149,13 +151,7 @@ class TelegramDownloadStarterTest {
 
     private fun spec(outputType: OutputType): SinglePlan {
         return SinglePlan(
-            source = SourceRequest(
-                originalUrl = URL,
-                normalizedUrl = URL,
-                platform = DownloadPlatform.YOUTUBE,
-                formatSelector = "format",
-                presetName = "preset",
-            ),
+            source = SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, URL, URL), DownloadSettings("preset", "format")),
             cacheKey = "video",
             outputType = outputType,
         )

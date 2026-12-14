@@ -1,10 +1,12 @@
 package com.nkudrin713.kradnik.download.domain
 
+import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.source.SourceRequest
 
 /** Shared by menus, queued jobs and execution. Progress belongs to the job. */
 sealed interface DownloadPlan {
     val source: SourceRequest
+    val platform: DownloadPlatform get() = source.ref.platform
     val cacheKey: String
     val outputType: OutputType
     val workloadType: DownloadWorkloadType
@@ -32,5 +34,5 @@ data class PlaylistPlan(
     override val outputType get() = OutputType.AUDIO
 
     /** Jobs saved before per-playlist encoding settings use the source's legacy defaults. */
-    val itemSource get() = source.takeIf { it.formatSelector.isNotBlank() }
+    val itemSource get() = source.takeIf { it.settings.formatSelector.isNotBlank() }
 }

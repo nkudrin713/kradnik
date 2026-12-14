@@ -147,7 +147,7 @@ class PlaylistJobProcessorTest {
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {
             val spec = firstArg<com.nkudrin713.kradnik.download.source.SourceRequest>()
-            if (!hasSuccess || spec.originalUrl.endsWith("two")) {
+            if (!hasSuccess || spec.ref.originalUrl.endsWith("two")) {
                 throw com.nkudrin713.kradnik.download.domain.DownloadFailure(com.nkudrin713.kradnik.download.domain.DownloadFailureReason.SOURCE_UNAVAILABLE, "Private video", playlistFailure = com.nkudrin713.kradnik.download.domain.PlaylistItemFailure.PRIVATE)
             }
             DownloadedFile(Files.write(secondArg<Path>().resolve("track.mp3"), byteArrayOf(1)), 1)
@@ -236,7 +236,7 @@ class PlaylistJobProcessorTest {
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {
             val spec = firstArg<com.nkudrin713.kradnik.download.source.SourceRequest>()
-            assertEquals(listOf("--audio-quality", "96K"), spec.extraArgs.drop(3).take(2))
+            assertEquals(listOf("--audio-quality", "96K"), spec.settings.extraArgs.drop(3).take(2))
             val path = Files.write(secondArg<Path>().resolve("track.mp3"), byteArrayOf(1))
             DownloadedFile(path, 1)
         }
@@ -251,7 +251,7 @@ class PlaylistJobProcessorTest {
 
         processor().process(job)
 
-        coVerify(exactly = 1) { ytDlp.download(match { it.originalUrl == "https://youtu.be/two" }, any(), audioOptions) }
+        coVerify(exactly = 1) { ytDlp.download(match { it.ref.originalUrl == "https://youtu.be/two" }, any(), audioOptions) }
         coVerify { fileSender.sendPlaylistAudios(DeliveryContext.fromJob(job), job.playlistPlan().entries, match { it.map(PlaylistAudioResult::fileId) == listOf("saved-file", "new-file") }) }
         verify { jobs.markCompleted(job, "playlist:2") }
         assertFalse(root.resolve("1").exists())

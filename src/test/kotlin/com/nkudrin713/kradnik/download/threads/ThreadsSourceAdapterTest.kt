@@ -51,8 +51,11 @@ class ThreadsSourceAdapterTest {
         val result = handler.produce(SinglePlan(source, OutputType.POST, "key"), directory, 1, JobProgress {}) as MediaArtifact.Post
 
         assertEquals(listOf("item-1", "item-2"), result.items.map { it.file.parent.fileName.toString() })
-        coVerify { ytDlp.download(source.copy(extraArgs = source.extraArgs + listOf("--playlist-items", "1")), directory.resolve("item-1"), any()) }
-        coVerify { ytDlp.download(source.copy(extraArgs = source.extraArgs + listOf("--playlist-items", "2")), directory.resolve("item-2"), any()) }
+        for (position in 1..2) {
+            val args = source.settings.extraArgs + listOf("--playlist-items", position.toString())
+            val expected = source.copy(settings = source.settings.copy(extraArgs = args))
+            coVerify { ytDlp.download(expected, directory.resolve("item-$position"), any()) }
+        }
     }
 
     @Test

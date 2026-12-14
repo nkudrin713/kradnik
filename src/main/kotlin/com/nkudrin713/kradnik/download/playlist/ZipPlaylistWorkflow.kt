@@ -17,12 +17,8 @@ import com.nkudrin713.kradnik.localization.MessageKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.slf4j.LoggerFactory
@@ -65,19 +61,8 @@ class ZipPlaylistWorkflow(
     suspend fun run(jobId: Long, request: PlaylistPlan, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         try {
             return withTimeout(timeout.toMillis().milliseconds) {
-                coroutineScope {
-                    budget.check(root)
-                    val monitor = launch {
-                        while (true) {
-                            delay(250.milliseconds)
-                            budget.check(root)
-                        }
-                    }
-                    try {
-                        downloadAndSend(jobId, request, context, root, progress)
-                    } finally {
-                        monitor.cancelAndJoin()
-                    }
+                monitorWorkspace({ budget.check(root) }) {
+                    downloadAndSend(jobId, request, context, root, progress)
                 }
             }
         } catch (error: TimeoutCancellationException) {

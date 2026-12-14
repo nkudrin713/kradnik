@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.process
 
+import com.nkudrin713.kradnik.workspace.workspaceExceedsLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -14,8 +15,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.springframework.stereotype.Service
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -98,7 +97,7 @@ class DefaultProcessRunner : ProcessRunner {
 
         launch(Dispatchers.IO) {
             while (isActive && process.isAlive) {
-                if (runCatching { directorySizeExceeds(workingDir, maxBytes) }.getOrDefault(false)) {
+                if (runCatching { workspaceExceedsLimit(workingDir, maxBytes) }.getOrDefault(false)) {
                     limitExceeded.set(true)
                     terminateProcessTree(process)
                     return@launch
@@ -106,29 +105,6 @@ class DefaultProcessRunner : ProcessRunner {
                 delay(WORKING_DIRECTORY_POLL_MS.milliseconds)
             }
         }
-    }
-
-    private fun directorySizeExceeds(directory: Path, maxBytes: Long): Boolean {
-        if (!Files.exists(directory)) {
-            return false
-        }
-
-        var totalBytes = 0L
-        Files.walk(directory).use { paths ->
-            val iterator = paths.iterator()
-            while (iterator.hasNext()) {
-                val path = iterator.next()
-                if (!Files.isRegularFile(path)) {
-                    continue
-                }
-                val size = Files.size(path)
-                if (size > maxBytes - totalBytes) {
-                    return true
-                }
-                totalBytes += size
-            }
-        }
-        return false
     }
 
     private suspend fun terminateProcessTree(process: Process) {

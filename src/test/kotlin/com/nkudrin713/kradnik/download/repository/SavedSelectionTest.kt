@@ -2,7 +2,6 @@ package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadRequestMapper
-import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
@@ -20,7 +19,7 @@ class SavedSelectionTest {
         every { repository.save(any<DownloadJobEntity>()) } answers { firstArg() }
         val jobs = DownloadJobService(JpaJobStore(repository))
         val job = assertNotNull(jobs.createJob(CreateDownloadJobCommand(11, 22, spec = option.spec)))
-        assertEquals(option.spec.copy(cacheKey = job.cacheKey), DownloadSpec.fromJob(job))
+        assertEquals(option.spec.copy(cacheKey = job.spec.cacheKey), job.spec)
         return job
     }
 
@@ -63,7 +62,7 @@ class SavedSelectionTest {
             }]""",
         )
         val request = DownloadRequestMapper.playlist(job)
-        assertEquals("legacy:last:zip", job.cacheKey)
+        assertEquals("legacy:last:zip", job.spec.cacheKey)
         assertEquals(PlaylistDeliveryMode.ZIP, request.deliveryMode)
         assertEquals("Saved", request.title)
         assertEquals(listOf(41, 43), request.entries.map { it.position })

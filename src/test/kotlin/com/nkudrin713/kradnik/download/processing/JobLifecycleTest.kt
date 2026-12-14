@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testPlatformResolver
@@ -26,7 +27,7 @@ class JobLifecycleTest {
 
     @Test
     fun failureCannotOverwriteCancellationOrItsStatus() {
-        val job = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3)
+        val job = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = testSpec())
         every { jobs.markFailed(job, any()) } returns false
         every { jobs.markCompleted(job, any()) } returns false
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "limit"))
@@ -38,8 +39,8 @@ class JobLifecycleTest {
 
     @Test
     fun sourceFailureHasDifferentSingleAndPlaylistPresentation() {
-        val single = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3)
-        val playlist = DownloadJob(id = 2, telegramChatId = 2, telegramStatusMessageId = 4, workloadType = DownloadWorkloadType.PLAYLIST_AUDIO)
+        val single = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = testSpec())
+        val playlist = DownloadJob(id = 2, telegramChatId = 2, telegramStatusMessageId = 4, spec = testSpec().copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO))
         every { jobs.markFailed(any(), any()) } returns true
         val failure = DownloadFailure(DownloadFailureReason.AUTHENTICATION_REQUIRED, "login")
         lifecycle.fail(single, failure)
@@ -62,8 +63,8 @@ class JobLifecycleTest {
         )
         for (language in BotLanguage.entries) {
             for ((reason, status) in statuses) {
-                val chat = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, language = language)
-                val inline = DownloadJob(id = 2, telegramInlineMessageId = "inline", language = language)
+                val chat = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, language = language, spec = testSpec())
+                val inline = DownloadJob(id = 2, telegramInlineMessageId = "inline", language = language, spec = testSpec())
                 lifecycle.fail(chat, DownloadFailure(reason, "Private diagnostic"))
                 lifecycle.fail(inline, DownloadFailure(reason, "Private diagnostic"))
                 verify { sender.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(language, status.message), any(), language, 1) }

@@ -14,7 +14,7 @@ data class DeliveryContext(
             chatId = job.telegramChatId,
             replyToMessageId = job.telegramRequestMessageId,
             inlineMessageId = job.telegramInlineMessageId,
-            postText = job.sourcePostText,
+            postText = job.spec.postText,
         )
     }
 }

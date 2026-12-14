@@ -32,7 +32,7 @@ class PlaylistRetryHandler(
         val language = preferences.resolveLanguage(userId)
         val chatId = callbackQuery.maybeInaccessibleMessage()?.chat()?.id()
         val source = chatId?.let { jobs.retrySource(callback.jobId, userId, it) }
-        if (source == null || (mode == PlaylistDeliveryMode.ZIP && source.playlistDeliveryMode != PlaylistDeliveryMode.ZIP)) {
+        if (source == null || (mode == PlaylistDeliveryMode.ZIP && source.spec.playlistDeliveryMode != PlaylistDeliveryMode.ZIP)) {
             sender.answerCallback(callbackQuery.id(), messages.text(language, MessageKey.RETRY_UNAVAILABLE), true)
             return true
         }

@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import io.mockk.every
 import io.mockk.mockk
@@ -17,16 +18,16 @@ class TelegramQueueUpdaterTest {
     @Test
     fun updatesOnlyChangedPositionsWithIndependentWorkloadQueues() {
         val first = job(1)
-        val playlist = job(2).apply { workloadType = DownloadWorkloadType.PLAYLIST_AUDIO }
+        val playlist = job(2, DownloadWorkloadType.PLAYLIST_AUDIO)
         val second = job(3).apply { telegramInlineMessageId = "inline" }
         every { jobs.queuedJobs() } returnsMany listOf(listOf(first, playlist, second), listOf(first, playlist, second), listOf(playlist, second))
 
         repeat(3) { updater.refresh() }
 
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 1), 1, first.language, first.workloadType, 1, any()) }
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 2), 2, playlist.language, playlist.workloadType, 1, any()) }
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.language, second.workloadType, 2, any()) }
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.language, second.workloadType, 1, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 1), 1, first.language, first.spec.workloadType, 1, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 2), 2, playlist.language, playlist.spec.workloadType, 1, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.language, second.spec.workloadType, 2, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.language, second.spec.workloadType, 1, any()) }
     }
 
     @Test
@@ -44,7 +45,7 @@ class TelegramQueueUpdaterTest {
 
     @Test
     fun boundsEditsPerTickAndContinuesOnNextTick() {
-        every { jobs.queuedJobs() } returns (1L..25).map(::job)
+        every { jobs.queuedJobs() } returns (1L..25).map { job(it) }
 
         updater.refresh()
         verify(exactly = 20) { sender.editQueuedJob(any(), any(), any(), any(), any(), any()) }
@@ -54,11 +55,11 @@ class TelegramQueueUpdaterTest {
 
     @Test
     fun failedOldMessagesCannotStarveLaterQueueUpdates() {
-        every { jobs.queuedJobs() } returns (1L..25).map(::job)
+        every { jobs.queuedJobs() } returns (1L..25).map { job(it) }
         every { sender.editQueuedJob(any(), any(), any(), any(), any(), any()) } throws IllegalStateException("message gone")
         repeat(2) { updater.refresh() }
         verify(atLeast = 1) { sender.editQueuedJob(any(), 25, any(), any(), any(), any()) }
     }
 
-    private fun job(id: Long) = DownloadJob(id = id, telegramChatId = 10, telegramStatusMessageId = id.toInt())
+    private fun job(id: Long, workload: DownloadWorkloadType = DownloadWorkloadType.SINGLE) = DownloadJob(id = id, telegramChatId = 10, telegramStatusMessageId = id.toInt(), spec = testSpec().copy(workloadType = workload))
 }

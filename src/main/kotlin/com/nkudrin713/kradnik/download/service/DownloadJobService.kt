@@ -28,25 +28,13 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         val spec = command.spec.copy(cacheKey = ResultKeyFactory.forNewJob(command.spec.cacheKey, command.spec.outputType))
         return downloadJobRepository.save(
             DownloadJob(
+                spec = spec,
                 telegramUserId = command.telegramUserId,
                 telegramChatId = command.telegramChatId,
                 telegramUpdateId = command.telegramUpdateId,
                 retryOfJobId = command.retryOfJobId,
                 telegramRequestMessageId = command.telegramRequestMessageId,
                 language = command.language,
-                originalUrl = spec.originalUrl,
-                normalizedUrl = spec.normalizedUrl,
-                cacheKey = spec.cacheKey,
-                outputType = spec.outputType,
-                platform = spec.platform,
-                downloadPreset = spec.presetName,
-                selectedFormat = spec.formatSelector,
-                downloadExtraArgs = spec.extraArgs,
-                sourcePostText = spec.postText,
-                workloadType = spec.workloadType,
-                playlistEntries = spec.playlistEntries,
-                playlistDeliveryMode = spec.playlistDeliveryMode,
-                playlistTitle = spec.playlistTitle,
                 telegramStatusMessageId = command.telegramStatusMessageId,
                 telegramInlineMessageId = command.telegramInlineMessageId,
             ),
@@ -71,11 +59,11 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
     ): DownloadJob? {
         val source = downloadJobRepository.findForUpdate(sourceJobId) ?: return null
         if (!source.canRetry(telegramUserId, telegramChatId)) return null
-        if (deliveryMode == PlaylistDeliveryMode.ZIP && source.playlistDeliveryMode != PlaylistDeliveryMode.ZIP) return null
+        if (deliveryMode == PlaylistDeliveryMode.ZIP && source.spec.playlistDeliveryMode != PlaylistDeliveryMode.ZIP) return null
         if (downloadJobRepository.findByRetryOfJobId(sourceJobId) != null) return null
-        val entries = PlaylistRetrySelection.entries(source.playlistEntries, source.playlistResults)
-        val spec = DownloadSpec.fromJob(source).copy(
-            cacheKey = "${source.cacheKey}:retry:$sourceJobId",
+        val entries = PlaylistRetrySelection.entries(source.spec.playlistEntries, source.playlistResults)
+        val spec = source.spec.copy(
+            cacheKey = "${source.spec.cacheKey}:retry:$sourceJobId",
             playlistEntries = entries,
             playlistDeliveryMode = deliveryMode,
         )
@@ -146,9 +134,9 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         return this.telegramUserId == telegramUserId &&
             this.telegramChatId == telegramChatId &&
             telegramInlineMessageId == null &&
-            workloadType == DownloadWorkloadType.PLAYLIST_AUDIO &&
+            spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO &&
             status in setOf(DownloadJobStatus.COMPLETED, DownloadJobStatus.FAILED) &&
-            PlaylistRetrySelection.entries(playlistEntries, playlistResults).isNotEmpty()
+            PlaylistRetrySelection.entries(spec.playlistEntries, playlistResults).isNotEmpty()
     }
 }
 

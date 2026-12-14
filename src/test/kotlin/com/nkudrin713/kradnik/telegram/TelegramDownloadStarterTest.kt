@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
@@ -50,7 +51,7 @@ class TelegramDownloadStarterTest {
     fun disabledPlatformRejectsPlaylistRetryWithoutStatusOrJob() {
         every { availability.requireEnabled(DownloadPlatform.YOUTUBE) } throws PlatformDisabledException(DownloadPlatform.YOUTUBE)
 
-        assertFailsWith<PlatformDisabledException> { starter.retryPlaylist(DownloadJob(), 300, 400, PlaylistDeliveryMode.ZIP) }
+        assertFailsWith<PlatformDisabledException> { starter.retryPlaylist(DownloadJob(spec = testSpec()), 300, 400, PlaylistDeliveryMode.ZIP) }
 
         verify(exactly = 0) { telegramSender.sendStatus(any(), any(), any()) }
         verify(exactly = 0) { downloadJobService.createRetryJob(any(), any(), any(), any(), any(), any()) }
@@ -121,14 +122,14 @@ class TelegramDownloadStarterTest {
 
     @Test
     fun queuesRetryWithNewStatusMessage() {
-        val source = DownloadJob(id = 1, telegramUserId = 300, telegramChatId = 100, language = BotLanguage.RU)
-        val retry = DownloadJob(id = 2, telegramUserId = 300, telegramChatId = 100, telegramStatusMessageId = 500, language = BotLanguage.RU)
+        val source = DownloadJob(id = 1, telegramUserId = 300, telegramChatId = 100, language = BotLanguage.RU, spec = testSpec())
+        val retry = DownloadJob(id = 2, telegramUserId = 300, telegramChatId = 100, telegramStatusMessageId = 500, language = BotLanguage.RU, spec = testSpec())
         every { telegramSender.sendStatus(100, TelegramDownloadStatus.QUEUED, BotLanguage.RU) } returns 500
         every { downloadJobService.createRetryJob(1, 300, 100, 400, 500, PlaylistDeliveryMode.ZIP) } returns retry
 
         assertEquals(retry, starter.retryPlaylist(source, 300, 400, PlaylistDeliveryMode.ZIP))
 
-        verify { telegramSender.editQueuedJob(MessageAddress.Chat(100, 500), 2, BotLanguage.RU, retry.workloadType, 1, any()) }
+        verify { telegramSender.editQueuedJob(MessageAddress.Chat(100, 500), 2, BotLanguage.RU, retry.spec.workloadType, 1, any()) }
     }
 
     private fun start(
@@ -164,6 +165,7 @@ class TelegramDownloadStarterTest {
         telegramStatusMessageId = command.telegramStatusMessageId,
         telegramInlineMessageId = command.telegramInlineMessageId,
         language = command.language,
+        spec = testSpec(),
     )
 
     private companion object {

@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
@@ -23,12 +24,12 @@ class JobProgressFactoryTest {
         val telegram = mockk<TelegramJobProgress>()
         val delivered = mutableListOf<DownloadPhase>()
         every { telegram.forJob(any()) } returns JobProgress { delivered += it }
-        val progress = JobProgressFactory(telegram, telemetry).forJob(DownloadJob(id = 42))
+        val progress = JobProgressFactory(telegram, telemetry).forJob(DownloadJob(id = 42, spec = testSpec()))
         DownloadPhase.entries.forEach(progress::update)
         assertEquals(DownloadPhase.entries.toList(), delivered)
         assertEquals(DownloadPhase.entries.map { 42L to it }, phases)
         every { telegram.forJob(any()) } returns JobProgress { throw IllegalStateException("delivery failed") }
-        assertFailsWith<IllegalStateException> { JobProgressFactory(telegram, telemetry).forJob(DownloadJob(id = 43)).update(DownloadPhase.UPLOADING) }
+        assertFailsWith<IllegalStateException> { JobProgressFactory(telegram, telemetry).forJob(DownloadJob(id = 43, spec = testSpec())).update(DownloadPhase.UPLOADING) }
         assertEquals(43L to DownloadPhase.UPLOADING, phases.last())
     }
 }

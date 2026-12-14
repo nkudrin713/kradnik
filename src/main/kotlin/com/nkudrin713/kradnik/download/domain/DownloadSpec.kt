@@ -2,7 +2,7 @@ package com.nkudrin713.kradnik.download.domain
 
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 
-/** Persisted menu snapshot. Runtime execution uses separate single-media and playlist requests. */
+/** Saved selection shared by the menu and the queued job. Progress is stored separately. */
 data class DownloadSpec(
     val originalUrl: String,
     val normalizedUrl: String,
@@ -17,24 +17,4 @@ data class DownloadSpec(
     val playlistDeliveryMode: PlaylistDeliveryMode = PlaylistDeliveryMode.AUDIO_MESSAGES,
     val playlistTitle: String? = null,
     val playlistEntries: List<PlaylistAudioEntry> = emptyList(),
-) {
-    companion object {
-        fun fromJob(job: DownloadJob): DownloadSpec {
-            return DownloadSpec(
-                originalUrl = job.originalUrl,
-                normalizedUrl = job.normalizedUrl,
-                cacheKey = job.cacheKey,
-                outputType = job.outputType,
-                platform = job.platform,
-                formatSelector = job.selectedFormat,
-                extraArgs = job.downloadExtraArgs,
-                presetName = job.downloadPreset,
-                postText = job.sourcePostText,
-                workloadType = job.workloadType,
-                playlistEntries = job.playlistEntries,
-                playlistDeliveryMode = job.playlistDeliveryMode,
-                playlistTitle = job.playlistTitle,
-            )
-        }
-    }
-}
+)

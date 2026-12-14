@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,30 +52,32 @@ class DownloadRequestMapperTest {
     @Test
     fun queuedJobIsNotReversionedAndExecutionQualityDoesNotMutateItsSnapshot() {
         val job = DownloadJob(
-            cacheKey = "legacy:telegram-video-h264-v1",
-            selectedFormat = "old-format",
-            downloadExtraArgs = listOf("--audio-quality", "40K", "--embed-metadata"),
-            sourcePostText = "Saved description",
+            spec = testSpec().copy(
+                cacheKey = "legacy:telegram-video-h264-v1",
+                formatSelector = "old-format",
+                extraArgs = listOf("--audio-quality", "40K", "--embed-metadata"),
+                postText = "Saved description",
+            ),
         )
         val request = DownloadRequestMapper.single(job)
         val adjusted = request.withAudioQuality("96K")
-        assertEquals(job.cacheKey, request.cacheKey)
-        assertEquals(job.cacheKey, adjusted.cacheKey)
+        assertEquals(job.spec.cacheKey, request.cacheKey)
+        assertEquals(job.spec.cacheKey, adjusted.cacheKey)
         assertEquals("Saved description", request.postText)
         assertEquals("old-format", adjusted.source.formatSelector)
         assertEquals("96K", adjusted.source.audioQuality)
-        assertEquals(job.downloadExtraArgs, adjusted.source.extraArgs)
-        assertEquals(listOf("--audio-quality", "40K", "--embed-metadata"), job.downloadExtraArgs)
+        assertEquals(job.spec.extraArgs, adjusted.source.extraArgs)
+        assertEquals(listOf("--audio-quality", "40K", "--embed-metadata"), job.spec.extraArgs)
     }
 
     @Test
     fun playlistUsesSavedPresetAndQualityAcrossRestarts() {
         for (quality in listOf("96K", "320K")) {
-            val job = DownloadJob(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO, selectedFormat = "saved-format", downloadPreset = "saved-preset", downloadExtraArgs = listOf("-x", "--audio-format", "mp3", "--audio-quality", quality))
+            val job = DownloadJob(spec = testSpec().copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO, formatSelector = "saved-format", presetName = "saved-preset", extraArgs = listOf("-x", "--audio-format", "mp3", "--audio-quality", quality)))
             val request = DownloadRequestMapper.playlist(job)
-            assertEquals(job.selectedFormat, request.source?.formatSelector)
-            assertEquals(job.downloadExtraArgs, request.source?.extraArgs)
-            assertEquals(job.downloadPreset, request.source?.presetName)
+            assertEquals(job.spec.formatSelector, request.source?.formatSelector)
+            assertEquals(job.spec.extraArgs, request.source?.extraArgs)
+            assertEquals(job.spec.presetName, request.source?.presetName)
         }
     }
 
@@ -82,13 +85,13 @@ class DownloadRequestMapperTest {
     fun playlistSnapshotRetainsFailedPositionsAndDeliveryMode() {
         val entries = listOf(PlaylistAudioEntry(3, "id", "url", "Title", 60))
         val results = listOf(PlaylistAudioResult(3, error = "Unavailable"))
-        val job = DownloadJob(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO, playlistEntries = entries, playlistResults = results, playlistTitle = "Playlist", playlistDeliveryMode = PlaylistDeliveryMode.ZIP)
+        val job = DownloadJob(playlistResults = results, spec = testSpec().copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO, playlistEntries = entries, playlistTitle = "Playlist", playlistDeliveryMode = PlaylistDeliveryMode.ZIP))
         val request = DownloadRequestMapper.playlist(job)
         assertEquals(entries, request.entries)
         assertEquals(results, request.completedEntries)
         assertEquals("Playlist", request.title)
         assertEquals(PlaylistDeliveryMode.ZIP, request.deliveryMode)
         assertFailsWith<IllegalArgumentException> { DownloadRequestMapper.single(job) }
-        assertFailsWith<IllegalArgumentException> { DownloadRequestMapper.playlist(DownloadJob()) }
+        assertFailsWith<IllegalArgumentException> { DownloadRequestMapper.playlist(DownloadJob(spec = testSpec())) }
     }
 }

@@ -10,6 +10,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.playlist.PlaylistWorkspaceBudget
@@ -58,10 +59,12 @@ class ZipPlaylistDeliveryTest {
         telegramRequestMessageId = 21,
         telegramStatusMessageId = 22,
         status = DownloadJobStatus.PROCESSING,
-        workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
-        playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
-        playlistTitle = "Плейлист",
-        playlistEntries = (1..3).map { PlaylistAudioEntry(it, "video-$it", "https://youtu.be/video-$it", "Track $it", 60) },
+        spec = testSpec().copy(
+            workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
+            playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
+            playlistTitle = "Плейлист",
+            playlistEntries = (1..3).map { PlaylistAudioEntry(it, "video-$it", "https://youtu.be/video-$it", "Track $it", 60) },
+        ),
     )
 
     @Test

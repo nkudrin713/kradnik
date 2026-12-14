@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadSpec
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import io.mockk.every
 import io.mockk.mockk
@@ -35,19 +36,17 @@ class DownloadJobServiceTest {
         assertEquals(2, actual.telegramChatId)
         assertEquals(3, actual.telegramUpdateId)
         assertEquals(4, actual.telegramRequestMessageId)
-        assertEquals("https://example.com/raw", actual.originalUrl)
-        assertEquals("https://example.com/normalized", actual.normalizedUrl)
-        assertEquals("cache-key", actual.cacheKey)
-        assertEquals(OutputType.AUDIO, actual.outputType)
-        assertEquals(DownloadPlatform.YOUTUBE, actual.platform)
-        assertEquals("preset", actual.downloadPreset)
-        assertEquals("format", actual.selectedFormat)
-        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.downloadExtraArgs)
-        assertEquals("Post text", actual.sourcePostText)
-        assertEquals(PlaylistDeliveryMode.ZIP, actual.playlistDeliveryMode)
-        assertEquals("My playlist", actual.playlistTitle)
-        assertEquals("My playlist", DownloadSpec.fromJob(actual).playlistTitle)
-        assertEquals(PlaylistDeliveryMode.ZIP, DownloadSpec.fromJob(actual).playlistDeliveryMode)
+        assertEquals("https://example.com/raw", actual.spec.originalUrl)
+        assertEquals("https://example.com/normalized", actual.spec.normalizedUrl)
+        assertEquals("cache-key", actual.spec.cacheKey)
+        assertEquals(OutputType.AUDIO, actual.spec.outputType)
+        assertEquals(DownloadPlatform.YOUTUBE, actual.spec.platform)
+        assertEquals("preset", actual.spec.presetName)
+        assertEquals("format", actual.spec.formatSelector)
+        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.extraArgs)
+        assertEquals("Post text", actual.spec.postText)
+        assertEquals(PlaylistDeliveryMode.ZIP, actual.spec.playlistDeliveryMode)
+        assertEquals("My playlist", actual.spec.playlistTitle)
         assertEquals(10, actual.telegramStatusMessageId)
         verify { repository.lockTelegramUpdate(3) }
     }
@@ -76,10 +75,10 @@ class DownloadJobServiceTest {
         )) {
             val command = command().let { it.copy(spec = it.spec.copy(outputType = type)) }
             val created = requireNotNull(service.createJob(command))
-            assertEquals(key, created.cacheKey)
+            assertEquals(key, created.spec.cacheKey)
             assertEquals("cache-key", command.spec.cacheKey)
-            assertEquals(command.spec.formatSelector, created.selectedFormat)
-            assertEquals(command.spec.extraArgs, created.downloadExtraArgs)
+            assertEquals(command.spec.formatSelector, created.spec.formatSelector)
+            assertEquals(command.spec.extraArgs, created.spec.extraArgs)
         }
     }
 
@@ -123,6 +122,7 @@ class DownloadJobServiceTest {
         return DownloadJob(
             id = 1,
             telegramChatId = 2,
+            spec = testSpec(),
         )
     }
 }

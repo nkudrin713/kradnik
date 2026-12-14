@@ -25,8 +25,8 @@ class TelegramQueueUpdater(private val jobs: DownloadJobService, private val sen
         val counters = mutableMapOf<DownloadWorkloadType, Long>()
         val updates = mutableListOf<Pair<com.nkudrin713.kradnik.download.domain.DownloadJob, Long>>()
         for (job in queued) {
-            val position = (counters[job.workloadType] ?: 0L) + 1
-            counters[job.workloadType] = position
+            val position = (counters[job.spec.workloadType] ?: 0L) + 1
+            counters[job.spec.workloadType] = position
             val id = job.requiredId()
             if (positions[id] != position) updates += job to position
         }
@@ -41,7 +41,7 @@ class TelegramQueueUpdater(private val jobs: DownloadJobService, private val sen
                 ?: job.telegramStatusMessageId?.let { MessageAddress.Chat(job.telegramChatId, it) }
                 ?: continue
             try {
-                sender.editQueuedJob(address, id, job.language, job.workloadType, position) { jobs.isQueued(id) }
+                sender.editQueuedJob(address, id, job.language, job.spec.workloadType, position) { jobs.isQueued(id) }
                 positions[id] = position
             } catch (error: Exception) {
                 logger.warn("Queued job status refresh failed: jobId={}", id, error)

@@ -20,6 +20,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -82,12 +83,14 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun persistsThreadsVideoAlbumWithTheMigratedPlatformConstraint() {
         val saved = persistJob(
-            job("threads-album").apply {
-                platform = DownloadPlatform.THREADS
-                outputType = OutputType.POST
-                originalUrl = "https://www.threads.com/t/POST/"
-                normalizedUrl = originalUrl
-                downloadPreset = "threads_videos"
+            job("threads-album") {
+                copy(
+                    platform = DownloadPlatform.THREADS,
+                    outputType = OutputType.POST,
+                    originalUrl = "https://www.threads.com/t/POST/",
+                    normalizedUrl = "https://www.threads.com/t/POST/",
+                    presetName = "threads_videos",
+                )
             },
         )
         assertEquals(DownloadPlatform.THREADS, repository.findById(saved.requiredId()).orElseThrow().platform)
@@ -127,21 +130,24 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val saved = persistJob(job("snapshot"))
         transactionTemplate.executeWithoutResult {
             val snapshot = requireNotNull(downloadJobService.findJob(saved.requiredId()))
-            snapshot.selectedFormat = "unexpected replacement"
+            assertEquals(saved.spec, snapshot.spec)
             snapshot.status = DownloadJobStatus.COMPLETED
         }
         val stored = repository.findById(saved.requiredId()).orElseThrow()
-        assertEquals(saved.selectedFormat, stored.selectedFormat)
+        assertEquals(saved.spec.formatSelector, stored.selectedFormat)
         assertEquals(DownloadJobStatus.QUEUED, stored.status)
     }
 
     @Test
     fun normalizesLegacyPlaylistReasonsOnReadWithoutRewritingTheSavedData() {
         val source = persistJob(
-            job("legacy-reasons").apply {
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO
+            job("legacy-reasons") {
+                copy(
+                    workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
+                    playlistEntries = (1..3).map { PlaylistAudioEntry(it, "id-$it", "https://youtu.be/id-$it", "Track $it", 60) },
+                )
+            }.apply {
                 status = DownloadJobStatus.COMPLETED
-                playlistEntries = (1..3).map { PlaylistAudioEntry(it, "id-$it", "https://youtu.be/id-$it", "Track $it", 60) }
                 playlistResults = listOf(
                     PlaylistAudioResult(1, error = "Private video. Sign in", failure = PlaylistItemFailure.SOURCE),
                     PlaylistAudioResult(2, error = "Connection reset by peer", failure = PlaylistItemFailure.SOURCE),
@@ -155,31 +161,34 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(original, jdbcTemplate.queryForObject("SELECT playlist_results_json FROM download_jobs WHERE id = ?", String::class.java, source.requiredId()))
 
         val retry = requireNotNull(downloadJobService.createRetryJob(source.requiredId(), source.telegramUserId, source.telegramChatId, 903, 50, PlaylistDeliveryMode.AUDIO_MESSAGES))
-        assertEquals(listOf(2), retry.playlistEntries.map { it.position })
+        assertEquals(listOf(2), retry.spec.playlistEntries.map { it.position })
     }
 
     @Test
     fun playlistCacheMatchesSavedEncodingAndOnlySuccessfulCompletedItems() {
         val entries = listOf(PlaylistAudioEntry(1, "video", "url", "Title", 60))
         val saved = persistJob(
-            job("playlist-cache").apply {
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO
-                downloadPreset = "youtube_playlist_audio_320"
-                selectedFormat = "ba/bestaudio"
-                downloadExtraArgs = listOf("--audio-quality", "320K")
-                playlistEntries = entries
+            job("playlist-cache") {
+                copy(
+                    workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
+                    presetName = "youtube_playlist_audio_320",
+                    formatSelector = "ba/bestaudio",
+                    extraArgs = listOf("--audio-quality", "320K"),
+                    playlistEntries = entries,
+                )
+            }.apply {
                 playlistResults = listOf(PlaylistAudioResult(1, "file-320"))
                 status = DownloadJobStatus.COMPLETED
                 completedAt = Instant.now()
             },
         )
-        val args = StringListJsonConverter().convertToDatabaseColumn(saved.downloadExtraArgs)
-        assertEquals("file-320", repository.findCachedPlaylistFile("video", saved.downloadPreset, saved.selectedFormat, args))
-        assertNull(repository.findCachedPlaylistFile("video", saved.downloadPreset, saved.selectedFormat, "[\"--audio-quality\",\"96K\"]"))
-        assertNull(repository.findCachedPlaylistFile("other-video", saved.downloadPreset, saved.selectedFormat, args))
+        val args = StringListJsonConverter().convertToDatabaseColumn(saved.spec.extraArgs)
+        assertEquals("file-320", repository.findCachedPlaylistFile("video", saved.spec.presetName, saved.spec.formatSelector, args))
+        assertNull(repository.findCachedPlaylistFile("video", saved.spec.presetName, saved.spec.formatSelector, "[\"--audio-quality\",\"96K\"]"))
+        assertNull(repository.findCachedPlaylistFile("other-video", saved.spec.presetName, saved.spec.formatSelector, args))
         saved.status = DownloadJobStatus.FAILED
         persistJob(saved)
-        assertNull(repository.findCachedPlaylistFile("video", saved.downloadPreset, saved.selectedFormat, args))
+        assertNull(repository.findCachedPlaylistFile("video", saved.spec.presetName, saved.spec.formatSelector, args))
     }
 
     @Test
@@ -362,21 +371,27 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             ),
         )
         val coverJob = persistJob(
-            job("cover").apply {
-                outputType = OutputType.COVER
-                platform = DownloadPlatform.YOUTUBE
+            job("cover") {
+                copy(
+                    outputType = OutputType.COVER,
+                    platform = DownloadPlatform.YOUTUBE,
+                )
+            }.apply {
                 language = BotLanguage.RU
             },
         )
         val imageJob = persistJob(
-            job("images").apply {
-                outputType = OutputType.IMAGES
-                platform = DownloadPlatform.INSTAGRAM
+            job("images") {
+                copy(
+                    outputType = OutputType.IMAGES,
+                    platform = DownloadPlatform.INSTAGRAM,
+                    postText = "Post text",
+                )
+            }.apply {
                 language = BotLanguage.RU
-                sourcePostText = "Post text"
             },
         )
-        val postJob = persistJob(job("post").apply { outputType = OutputType.POST })
+        val postJob = persistJob(job("post") { copy(outputType = OutputType.POST) })
         assertEquals(OutputType.POST, repository.findById(requireNotNull(postJob.id)).orElseThrow().outputType)
         val preference = preferenceRepository.saveAndFlush(
             TelegramUserPreference(
@@ -513,12 +528,14 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     fun workerTypesClaimOnlyTheirOwnJobs() {
         val single = persistJob(job("single"))
         val playlist = persistJob(
-            job("playlist", 2).apply {
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO
-                playlistDeliveryMode = PlaylistDeliveryMode.ZIP
-                playlistTitle = "Playlist archive"
-                playlistEntries = listOf(
-                    PlaylistAudioEntry(1, "video-1", "https://youtu.be/video-1", "Episode", 60),
+            job("playlist", 2) {
+                copy(
+                    workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
+                    playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
+                    playlistTitle = "Playlist archive",
+                    playlistEntries = listOf(
+                        PlaylistAudioEntry(1, "video-1", "https://youtu.be/video-1", "Episode", 60),
+                    ),
                 )
             },
         )
@@ -526,10 +543,10 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(single.id, downloadJobService.claimNextQueuedJob()?.id)
         val claimedPlaylist = downloadJobService.claimNextQueuedPlaylistJob()
         assertEquals(playlist.id, claimedPlaylist?.id)
-        assertEquals(DownloadWorkloadType.PLAYLIST_AUDIO, claimedPlaylist?.workloadType)
-        assertEquals(PlaylistDeliveryMode.ZIP, claimedPlaylist?.playlistDeliveryMode)
-        assertEquals("Playlist archive", claimedPlaylist?.playlistTitle)
-        assertEquals(PlaylistDeliveryMode.AUDIO_MESSAGES, single.playlistDeliveryMode)
+        assertEquals(DownloadWorkloadType.PLAYLIST_AUDIO, claimedPlaylist?.spec?.workloadType)
+        assertEquals(PlaylistDeliveryMode.ZIP, claimedPlaylist?.spec?.playlistDeliveryMode)
+        assertEquals("Playlist archive", claimedPlaylist?.spec?.playlistTitle)
+        assertEquals(PlaylistDeliveryMode.AUDIO_MESSAGES, single.spec.playlistDeliveryMode)
     }
 
     @Test
@@ -547,7 +564,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun persistsPlaylistResultWhileJobIsProcessing() {
         val playlist = persistJob(
-            job("playlist-result").apply { workloadType = DownloadWorkloadType.PLAYLIST_AUDIO },
+            job("playlist-result") { copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO) },
         )
         assertEquals(playlist.id, downloadJobService.claimNextQueuedPlaylistJob()?.id)
 
@@ -629,8 +646,8 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun skipsQueuedJobsForAUserAlreadyProcessingAcrossWorkerPools() {
         val active = persistJob(job("active"))
-        val blockedPlaylist = persistJob(job("blocked-playlist").apply { workloadType = DownloadWorkloadType.PLAYLIST_AUDIO })
-        val otherPlaylist = persistJob(job("other-playlist", 2).apply { workloadType = DownloadWorkloadType.PLAYLIST_AUDIO })
+        val blockedPlaylist = persistJob(job("blocked-playlist") { copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO) })
+        val otherPlaylist = persistJob(job("other-playlist", 2) { copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO) })
 
         assertEquals(active.id, downloadJobService.claimNextQueuedJob()?.id)
         assertEquals(1L, downloadJobService.queuePosition(blockedPlaylist.requiredId()))
@@ -645,7 +662,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun concurrentPoolsCannotClaimTwoJobsForOneUser() {
         persistJob(job("single"))
-        persistJob(job("playlist").apply { workloadType = DownloadWorkloadType.PLAYLIST_AUDIO })
+        persistJob(job("playlist") { copy(workloadType = DownloadWorkloadType.PLAYLIST_AUDIO) })
         val barrier = java.util.concurrent.CyclicBarrier(2)
         val pool = Executors.newFixedThreadPool(2)
         try {
@@ -671,11 +688,14 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun createsOneRetryJobForRetryableZipFailuresOnly() {
         val source = persistJob(
-            job("zip-retry").apply {
+            job("zip-retry") {
+                copy(
+                    workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
+                    playlistDeliveryMode = PlaylistDeliveryMode.ZIP,
+                    playlistEntries = (1..3).map { PlaylistAudioEntry(it, "video-$it", "https://youtu.be/video-$it", "Track $it", 60) },
+                )
+            }.apply {
                 status = DownloadJobStatus.COMPLETED
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO
-                playlistDeliveryMode = PlaylistDeliveryMode.ZIP
-                playlistEntries = (1..3).map { PlaylistAudioEntry(it, "video-$it", "https://youtu.be/video-$it", "Track $it", 60) }
                 playlistResults = listOf(
                     PlaylistAudioResult(2, error = "Connection reset by peer", failure = PlaylistItemFailure.NETWORK),
                     PlaylistAudioResult(3, error = "The uploader has not made this video available in your country", failure = PlaylistItemFailure.GEO_BLOCKED),
@@ -688,10 +708,10 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
 
         assertNotNull(retry)
         assertEquals(source.id, retry.retryOfJobId)
-        assertEquals(listOf(2), retry.playlistEntries.map { it.position })
-        assertEquals(PlaylistDeliveryMode.AUDIO_MESSAGES, retry.playlistDeliveryMode)
-        assertEquals(source.downloadPreset, retry.downloadPreset)
-        assertEquals(source.selectedFormat, retry.selectedFormat)
+        assertEquals(listOf(2), retry.spec.playlistEntries.map { it.position })
+        assertEquals(PlaylistDeliveryMode.AUDIO_MESSAGES, retry.spec.playlistDeliveryMode)
+        assertEquals(source.spec.presetName, retry.spec.presetName)
+        assertEquals(source.spec.formatSelector, retry.spec.formatSelector)
         assertNull(downloadJobService.createRetryJob(source.requiredId(), 1, 2, 902, 51, PlaylistDeliveryMode.ZIP))
         assertNull(downloadJobService.retrySource(source.requiredId(), 99, 2))
         assertNull(downloadJobService.retrySource(source.requiredId(), 1, 99))
@@ -700,10 +720,13 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun concurrentRetryCallbacksCreateOnlyOneChild() {
         val source = persistJob(
-            job("concurrent-retry").apply {
+            job("concurrent-retry") {
+                copy(
+                    workloadType = DownloadWorkloadType.PLAYLIST_AUDIO,
+                    playlistEntries = listOf(PlaylistAudioEntry(1, "video", "https://youtu.be/video", "Track", 60)),
+                )
+            }.apply {
                 status = DownloadJobStatus.FAILED
-                workloadType = DownloadWorkloadType.PLAYLIST_AUDIO
-                playlistEntries = listOf(PlaylistAudioEntry(1, "video", "https://youtu.be/video", "Track", 60))
                 playlistResults = listOf(PlaylistAudioResult(1, failure = PlaylistItemFailure.TIMEOUT))
             },
         )
@@ -730,15 +753,17 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
 
     private fun persistSession(session: DownloadChoiceSession): DownloadChoiceSession = choiceSessionRepository.saveAndFlush(DownloadChoiceSessionEntity.from(session)).toSession()
 
-    private fun job(cacheKey: String, userId: Long = 1): DownloadJob {
+    private fun job(cacheKey: String, userId: Long = 1, select: DownloadSpec.() -> DownloadSpec = { this }): DownloadJob {
         return DownloadJob(
             telegramUserId = userId,
             telegramChatId = 2,
-            originalUrl = "https://example.com/$cacheKey",
-            normalizedUrl = "https://example.com/$cacheKey",
-            cacheKey = cacheKey,
-            downloadPreset = "preset",
-            selectedFormat = "format",
+            spec = testSpec().copy(
+                originalUrl = "https://example.com/$cacheKey",
+                normalizedUrl = "https://example.com/$cacheKey",
+                cacheKey = cacheKey,
+                presetName = "preset",
+                formatSelector = "format",
+            ).select(),
         )
     }
 

@@ -4,7 +4,7 @@ import com.nkudrin713.kradnik.download.source.SourceRequest
 
 /** Reads persisted selections verbatim; never rebuilds presets or versions an existing job key. */
 object DownloadRequestMapper {
-    fun single(job: DownloadJob): SingleMediaRequest = single(DownloadSpec.fromJob(job))
+    fun single(job: DownloadJob): SingleMediaRequest = single(job.spec)
 
     fun single(spec: DownloadSpec): SingleMediaRequest {
         require(spec.workloadType == DownloadWorkloadType.SINGLE)
@@ -14,7 +14,8 @@ object DownloadRequestMapper {
     fun source(spec: DownloadSpec): SourceRequest = SourceRequest.fromSpec(spec)
 
     fun playlist(job: DownloadJob): PlaylistAudioRequest {
-        require(job.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO)
-        return PlaylistAudioRequest(job.playlistEntries.toList(), job.playlistTitle, job.playlistDeliveryMode, job.playlistResults.toList(), source(DownloadSpec.fromJob(job)).takeIf { it.formatSelector.isNotBlank() })
+        val spec = job.spec
+        require(spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO)
+        return PlaylistAudioRequest(spec.playlistEntries.toList(), spec.playlistTitle, spec.playlistDeliveryMode, job.playlistResults.toList(), source(spec).takeIf { it.formatSelector.isNotBlank() })
     }
 }

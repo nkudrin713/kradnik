@@ -71,7 +71,7 @@ class TelegramDownloadStarter(
     }
 
     fun retryPlaylist(source: DownloadJob, telegramUserId: Long, telegramUpdateId: Int, deliveryMode: PlaylistDeliveryMode): DownloadJob? {
-        availability.requireEnabled(source.platform)
+        availability.requireEnabled(source.spec.platform)
         val chatId = source.telegramChatId
         val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.language)
         val created = try {
@@ -94,7 +94,7 @@ class TelegramDownloadStarter(
             ?: MessageAddress.Chat(created.telegramChatId, requireNotNull(created.telegramStatusMessageId))
         runCatching {
             downloadJobService.queuePosition(created.requiredId())?.let { position ->
-                telegramSender.editQueuedJob(jobAddress, created.requiredId(), created.language, created.workloadType, position) {
+                telegramSender.editQueuedJob(jobAddress, created.requiredId(), created.language, created.spec.workloadType, position) {
                     downloadJobService.isQueued(created.requiredId())
                 }
             }

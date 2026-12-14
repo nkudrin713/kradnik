@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.service
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.domain.testSpec
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -54,5 +55,6 @@ class DownloadCancellationServiceTest {
         telegramUserId = 10,
         telegramChatId = 20,
         telegramStatusMessageId = 30,
+        spec = testSpec(),
     )
 }

@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMedia
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramPostSender
 import com.nkudrin713.kradnik.telegram.TelegramSendException
@@ -261,7 +262,7 @@ class TelegramFileSenderTest {
             )
         } returns "cached-id"
 
-        val actual = sender.sendCached(DeliveryContext.fromJob(job), job.outputType, "cached-id")
+        val actual = sender.sendCached(DeliveryContext.fromJob(job), job.spec.outputType, "cached-id")
 
         assertEquals("cached-id", actual)
     }
@@ -340,7 +341,9 @@ class TelegramFileSenderTest {
             id = 1,
             telegramChatId = 100,
             telegramRequestMessageId = 200,
-            outputType = outputType,
+            spec = testSpec().copy(
+                outputType = outputType,
+            ),
         )
     }
 }

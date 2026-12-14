@@ -17,16 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 /** Short database transactions; external calls always happen after these methods return. */
 @Service
 class DownloadJobService(private val downloadJobRepository: JobStore) {
-    /** Locks a Telegram update identity and persists at most one [DownloadJob] for a non-null update ID. */
-    @Transactional
     fun createJob(command: CreateDownloadJobCommand): DownloadJob? {
-        command.telegramUpdateId?.let { telegramUpdateId ->
-            downloadJobRepository.lockTelegramUpdate(telegramUpdateId)
-            if (downloadJobRepository.findByTelegramUpdateId(telegramUpdateId) != null) {
-                return null
-            }
-        }
-
         val spec = when (val plan = command.spec) {
             is SinglePlan -> plan.copy(cacheKey = ResultKeyFactory.forNewJob(plan.cacheKey, plan.outputType))
             is PlaylistPlan -> plan
@@ -50,11 +41,10 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         telegramStatusMessageId: Int,
         deliveryMode: PlaylistDeliveryMode,
     ): DownloadJob? {
-        val source = downloadJobRepository.findForUpdate(sourceJobId) ?: return null
+        val source = downloadJobRepository.lockRetrySource(sourceJobId) ?: return null
         if (!source.canRetry(telegramUserId, telegramChatId)) return null
         val playlist = source.playlistPlan()
         if (deliveryMode == PlaylistDeliveryMode.ZIP && playlist.deliveryMode != PlaylistDeliveryMode.ZIP) return null
-        if (downloadJobRepository.findByRetryOfJobId(sourceJobId) != null) return null
         val entries = PlaylistRetrySelection.entries(playlist.entries, source.playlistResults)
         val spec = playlist.copy(
             cacheKey = "${source.spec.cacheKey}:retry:$sourceJobId",

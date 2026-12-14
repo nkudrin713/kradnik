@@ -13,9 +13,9 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     @Query("SELECT job.status FROM DownloadJob job WHERE job.id = :jobId")
     fun statusOf(jobId: Long): DownloadJobStatus?
 
-    fun findByTelegramUpdateId(telegramUpdateId: Int): DownloadJobEntity?
+    fun existsByTelegramUpdateId(telegramUpdateId: Int): Boolean
 
-    fun findByRetryOfJobId(retryOfJobId: Long): DownloadJobEntity?
+    fun existsByRetryOfJobId(retryOfJobId: Long): Boolean
 
     /** Serializes short claims from both worker pools before checking a user's processing jobs. */
     @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(7262824436563968)) AS locked", nativeQuery = true)

@@ -540,6 +540,14 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun missingUpdateIdDoesNotDeduplicateIndependentJobs() {
+        val command = CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = testSpec())
+        val first = requireNotNull(downloadJobService.createJob(command))
+        val second = requireNotNull(downloadJobService.createJob(command))
+        assertNotEquals(first.id, second.id)
+    }
+
+    @Test
     fun claimsDifferentJobsConcurrently() {
         persistJobs(listOf(job("first"), job("second", 2)))
         val executor = Executors.newFixedThreadPool(2)

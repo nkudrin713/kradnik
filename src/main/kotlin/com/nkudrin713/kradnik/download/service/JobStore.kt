@@ -6,13 +6,11 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 
 /** Persistence operations used by job scenarios; locks participate in the caller's short transaction. */
 interface JobStore {
-    fun insert(command: CreateDownloadJobCommand): DownloadJob
+    /** Returns null for an update already accepted by another request. */
+    fun insert(command: CreateDownloadJobCommand): DownloadJob?
     fun findById(jobId: Long): DownloadJob?
     fun statusOf(jobId: Long): DownloadJobStatus?
-    fun findByTelegramUpdateId(telegramUpdateId: Int): DownloadJob?
-    fun findByRetryOfJobId(jobId: Long): DownloadJob?
-    fun findForUpdate(jobId: Long): DownloadJob?
-    fun lockTelegramUpdate(telegramUpdateId: Int): Int
+    fun lockRetrySource(jobId: Long): DownloadJob?
     fun lockQueueClaims(): Int
     fun claimNextQueuedJob(): DownloadJob?
     fun claimNextQueuedPlaylistJob(): DownloadJob?

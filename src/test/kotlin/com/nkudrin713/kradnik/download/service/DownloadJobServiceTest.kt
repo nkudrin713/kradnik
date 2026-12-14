@@ -28,10 +28,8 @@ class DownloadJobServiceTest {
     private val service = DownloadJobService(repository)
 
     @Test
-    fun createsJobAtomicallyForTelegramUpdate() {
+    fun passesTheSelectedPlanAndRecipientToTheStore() {
         val savedJob = slot<CreateDownloadJobCommand>()
-        every { repository.lockTelegramUpdate(3) } returns 1
-        every { repository.findByTelegramUpdateId(3) } returns null
         every { repository.insert(capture(savedJob)) } answers { firstArg<CreateDownloadJobCommand>().stored() }
 
         val created = service.createJob(command())
@@ -53,25 +51,16 @@ class DownloadJobServiceTest {
         assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.settings.extraArgs)
         assertEquals("Post text", created.singlePlan().postText)
         assertEquals(MessageAddress.Chat(2, 10), actual.statusAddress)
-        verify { repository.lockTelegramUpdate(3) }
     }
 
     @Test
-    fun returnsExistingJobForRepeatedTelegramUpdate() {
-        val existing = DownloadJob(recipient = JobRecipient(0, 2), id = 1, spec = testSpec(), telegramUpdateId = 3)
-        every { repository.lockTelegramUpdate(3) } returns 1
-        every { repository.findByTelegramUpdateId(3) } returns existing
-
-        val created = service.createJob(command())
-
-        assertNull(created)
-        verify(exactly = 0) { repository.insert(any()) }
+    fun returnsNullWhenStoreRejectsADuplicateUpdate() {
+        every { repository.insert(any()) } returns null
+        assertNull(service.createJob(command()))
     }
 
     @Test
     fun finalizesCacheIdentityOnlyWhenCreatingANewJob() {
-        every { repository.lockTelegramUpdate(any()) } returns 1
-        every { repository.findByTelegramUpdateId(any()) } returns null
         every { repository.insert(any()) } answers { firstArg<CreateDownloadJobCommand>().stored() }
         for ((type, key) in listOf(
             OutputType.VIDEO to "cache-key:telegram-video-h264-v1",

@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 
 @Repository
@@ -24,13 +25,24 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
         return repository.findCachedPlaylistFile(sourceId, settings.presetName, settings.formatSelector, args)
     }
 
-    override fun insert(command: CreateDownloadJobCommand): DownloadJob = repository.save(DownloadJobEntity.from(command)).toJob()
+    @Transactional
+    override fun insert(command: CreateDownloadJobCommand): DownloadJob? {
+        command.telegramUpdateId?.let { updateId ->
+            repository.lockTelegramUpdate(updateId)
+            if (repository.existsByTelegramUpdateId(updateId)) return null
+        }
+        return repository.save(DownloadJobEntity.from(command)).toJob()
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    override fun lockRetrySource(jobId: Long): DownloadJob? {
+        val source = repository.findForUpdate(jobId) ?: return null
+        if (repository.existsByRetryOfJobId(jobId)) return null
+        return source.toJob()
+    }
+
     override fun findById(jobId: Long) = repository.findById(jobId).orElse(null)?.toJob()
     override fun statusOf(jobId: Long) = repository.statusOf(jobId)
-    override fun findByTelegramUpdateId(telegramUpdateId: Int) = repository.findByTelegramUpdateId(telegramUpdateId)?.toJob()
-    override fun findByRetryOfJobId(jobId: Long) = repository.findByRetryOfJobId(jobId)?.toJob()
-    override fun findForUpdate(jobId: Long) = repository.findForUpdate(jobId)?.toJob()
-    override fun lockTelegramUpdate(telegramUpdateId: Int) = repository.lockTelegramUpdate(telegramUpdateId)
     override fun lockQueueClaims() = repository.lockQueueClaims()
     override fun claimNextQueuedJob() = repository.claimNextQueuedJob()?.toJob()
     override fun claimNextQueuedPlaylistJob() = repository.claimNextQueuedPlaylistJob()?.toJob()

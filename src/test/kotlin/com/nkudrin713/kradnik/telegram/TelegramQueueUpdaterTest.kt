@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -20,15 +21,15 @@ class TelegramQueueUpdaterTest {
     fun updatesOnlyChangedPositionsWithIndependentWorkloadQueues() {
         val first = job(1)
         val playlist = job(2, PlaylistPlan(testSpec().source, "playlist", emptyList()))
-        val second = job(3).apply { telegramInlineMessageId = "inline" }
+        val second = job(3, address = MessageAddress.Inline("inline"))
         every { jobs.queuedJobs() } returnsMany listOf(listOf(first, playlist, second), listOf(first, playlist, second), listOf(playlist, second))
 
         repeat(3) { updater.refresh() }
 
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 1), 1, first.language, first.spec.workloadType, 1, any()) }
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 2), 2, playlist.language, playlist.spec.workloadType, 1, any()) }
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.language, second.spec.workloadType, 2, any()) }
-        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.language, second.spec.workloadType, 1, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 1), 1, first.recipient.language, first.spec.workloadType, 1, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Chat(10, 2), 2, playlist.recipient.language, playlist.spec.workloadType, 1, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.recipient.language, second.spec.workloadType, 2, any()) }
+        verify(exactly = 1) { sender.editQueuedJob(MessageAddress.Inline("inline"), 3, second.recipient.language, second.spec.workloadType, 1, any()) }
     }
 
     @Test
@@ -62,5 +63,5 @@ class TelegramQueueUpdaterTest {
         verify(atLeast = 1) { sender.editQueuedJob(any(), 25, any(), any(), any(), any()) }
     }
 
-    private fun job(id: Long, plan: DownloadPlan = testSpec()) = DownloadJob(id = id, telegramChatId = 10, telegramStatusMessageId = id.toInt(), spec = plan)
+    private fun job(id: Long, plan: DownloadPlan = testSpec(), address: MessageAddress = MessageAddress.Chat(10, id.toInt())) = DownloadJob(id = id, recipient = JobRecipient(0, 10), statusAddress = address, spec = plan)
 }

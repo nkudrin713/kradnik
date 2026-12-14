@@ -11,10 +11,12 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSession
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
 import com.nkudrin713.kradnik.download.choice.SelectDownloadChoiceCommand
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
@@ -135,6 +137,18 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun restoresRecipientAndStatusAddressAfterReload() {
+        val recipient = JobRecipient(1, 2, 3, BotLanguage.RU)
+        listOf(MessageAddress.Chat(2, 4), MessageAddress.Inline("inline"), null).forEachIndexed { index, address ->
+            val saved = persistJob(DownloadJob(spec = job("address-$index").spec, recipient = recipient, statusAddress = address, telegramUpdateId = 100 + index))
+            val loaded = requireNotNull(downloadJobService.findJob(saved.requiredId()))
+            assertEquals(recipient, loaded.recipient)
+            assertEquals(address, loaded.statusAddress)
+            assertEquals(100 + index, loaded.telegramUpdateId)
+        }
+    }
+
+    @Test
     fun mutatingAnApplicationSnapshotDoesNotChangeTheStoredJob() {
         val saved = persistJob(job("snapshot"))
         transactionTemplate.executeWithoutResult {
@@ -170,7 +184,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(listOf(PlaylistItemFailure.PRIVATE, PlaylistItemFailure.NETWORK, PlaylistItemFailure.GEO_BLOCKED), restored.playlistResults.map { it.failure })
         assertEquals(original, jdbcTemplate.queryForObject("SELECT playlist_results_json FROM download_jobs WHERE id = ?", String::class.java, source.requiredId()))
 
-        val retry = requireNotNull(downloadJobService.createRetryJob(source.requiredId(), source.telegramUserId, source.telegramChatId, 903, 50, PlaylistDeliveryMode.AUDIO_MESSAGES))
+        val retry = requireNotNull(downloadJobService.createRetryJob(source.requiredId(), source.recipient.userId, source.recipient.chatId, 903, 50, PlaylistDeliveryMode.AUDIO_MESSAGES))
         assertEquals(listOf(2), retry.playlistPlan().entries.map { it.position })
     }
 
@@ -213,7 +227,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             val session = persistSession(
                 DownloadChoiceSession(telegramUserId = userId, telegramMenuMessageId = index + 1, language = language),
             )
-            val savedJob = persistJob(job("language-${language.code}").apply { this.language = language })
+            val savedJob = persistJob(job("language-${language.code}", language = language))
 
             assertEquals(language, preferenceRepository.findById(userId).orElseThrow().language)
             assertEquals(language, choiceSessionRepository.findById(session.token).orElseThrow().language)
@@ -384,21 +398,17 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             ),
         )
         val coverJob = persistJob(
-            job("cover") {
+            job("cover", language = BotLanguage.RU) {
                 copy(source = source.copy(ref = source.ref.copy(platform = DownloadPlatform.YOUTUBE)), outputType = OutputType.COVER)
-            }.apply {
-                language = BotLanguage.RU
             },
         )
         val imageJob = persistJob(
-            job("images") {
+            job("images", language = BotLanguage.RU) {
                 copy(
                     source = source.copy(ref = source.ref.copy(platform = DownloadPlatform.INSTAGRAM)),
                     outputType = OutputType.IMAGES,
                     postText = "Post text",
                 )
-            }.apply {
-                language = BotLanguage.RU
             },
         )
         val postJob = persistJob(job("post") { copy(outputType = OutputType.POST) })
@@ -481,8 +491,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     @Test
     fun createsOnlyOneJobForConcurrentTelegramUpdate() {
         val command = CreateDownloadJobCommand(
-            telegramUserId = 1,
-            telegramChatId = 2,
+            recipient = JobRecipient(1, 2),
             telegramUpdateId = 123,
             spec = SinglePlan(
                 source = SourceRequest(
@@ -563,7 +572,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     fun cancellationIsTerminalAndKeepsJob() {
         val queued = persistJob(job("cancel"))
 
-        assertEquals(true, downloadJobService.cancelByUser(queued.requiredId(), queued.telegramUserId))
+        assertEquals(true, downloadJobService.cancelByUser(queued.requiredId(), queued.recipient.userId))
 
         val persisted = repository.findById(queued.requiredId()).orElseThrow()
         assertEquals(DownloadJobStatus.CANCELLED_BY_USER, persisted.status)
@@ -765,10 +774,9 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
 
     private fun persistSession(session: DownloadChoiceSession): DownloadChoiceSession = choiceSessionRepository.saveAndFlush(DownloadChoiceSessionEntity.from(session)).toSession()
 
-    private fun job(cacheKey: String, userId: Long = 1, select: SinglePlan.() -> DownloadPlan = { this }): DownloadJob {
+    private fun job(cacheKey: String, userId: Long = 1, language: BotLanguage = BotLanguage.EN, select: SinglePlan.() -> DownloadPlan = { this }): DownloadJob {
         return DownloadJob(
-            telegramUserId = userId,
-            telegramChatId = 2,
+            recipient = JobRecipient(userId, 2, language = language),
             spec = testSpec().copy(
                 source = testSpec().source.copy(
                     ref = testSpec().source.ref.copy(originalUrl = "https://example.com/$cacheKey", normalizedUrl = "https://example.com/$cacheKey"),

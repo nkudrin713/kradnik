@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.service
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.testSpec
 import io.mockk.every
 import io.mockk.mockk
@@ -50,11 +51,5 @@ class DownloadCancellationServiceTest {
         assertIs<DownloadJob>(result)
     }
 
-    private fun job() = DownloadJob(
-        id = 1,
-        telegramUserId = 10,
-        telegramChatId = 20,
-        telegramStatusMessageId = 30,
-        spec = testSpec(),
-    )
+    private fun job() = DownloadJob(recipient = JobRecipient(10, 20), statusAddress = MessageAddress.Chat(20, 30), id = 1, spec = testSpec())
 }

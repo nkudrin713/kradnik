@@ -1,6 +1,8 @@
 package com.nkudrin713.kradnik.download.service
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -36,10 +38,10 @@ class DownloadJobServiceTest {
         val actual = savedJob.captured
 
         assertNotNull(created)
-        assertEquals(1, actual.telegramUserId)
-        assertEquals(2, actual.telegramChatId)
+        assertEquals(1, actual.recipient.userId)
+        assertEquals(2, actual.recipient.chatId)
         assertEquals(3, actual.telegramUpdateId)
-        assertEquals(4, actual.telegramRequestMessageId)
+        assertEquals(4, actual.recipient.requestMessageId)
         assertEquals("https://example.com/raw", actual.spec.source.ref.originalUrl)
         assertEquals("https://example.com/normalized", actual.spec.source.ref.normalizedUrl)
         assertEquals("cache-key", actual.spec.cacheKey)
@@ -49,13 +51,13 @@ class DownloadJobServiceTest {
         assertEquals("format", actual.spec.source.settings.formatSelector)
         assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.settings.extraArgs)
         assertEquals("Post text", actual.singlePlan().postText)
-        assertEquals(10, actual.telegramStatusMessageId)
+        assertEquals(MessageAddress.Chat(2, 10), actual.statusAddress)
         verify { repository.lockTelegramUpdate(3) }
     }
 
     @Test
     fun returnsExistingJobForRepeatedTelegramUpdate() {
-        val existing = job().apply { telegramUpdateId = 3 }
+        val existing = DownloadJob(recipient = JobRecipient(0, 2), id = 1, spec = testSpec(), telegramUpdateId = 3)
         every { repository.lockTelegramUpdate(3) } returns 1
         every { repository.findByTelegramUpdateId(3) } returns existing
 
@@ -108,10 +110,9 @@ class DownloadJobServiceTest {
 
     private fun command(): CreateDownloadJobCommand {
         return CreateDownloadJobCommand(
-            telegramUserId = 1,
-            telegramChatId = 2,
+            recipient = JobRecipient(1, 2, 4),
+            statusAddress = MessageAddress.Chat(2, 10),
             telegramUpdateId = 3,
-            telegramRequestMessageId = 4,
             spec = SinglePlan(
                 source = SourceRequest(
                     SourceRef(DownloadPlatform.YOUTUBE, "https://example.com/raw", "https://example.com/normalized"),
@@ -121,15 +122,10 @@ class DownloadJobServiceTest {
                 outputType = OutputType.AUDIO,
                 postText = "Post text",
             ),
-            telegramStatusMessageId = 10,
         )
     }
 
     private fun job(): DownloadJob {
-        return DownloadJob(
-            id = 1,
-            telegramChatId = 2,
-            spec = testSpec(),
-        )
+        return DownloadJob(recipient = JobRecipient(0, 2), id = 1, spec = testSpec())
     }
 }

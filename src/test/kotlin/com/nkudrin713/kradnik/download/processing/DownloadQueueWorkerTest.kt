@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.processing
 import com.nkudrin713.kradnik.admin.AdminRuntime
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -32,7 +33,7 @@ class DownloadQueueWorkerTest {
 
     @Test
     fun threeJobsRunTogetherAndRemainingJobsStayInDatabaseUntilCapacityIsFree() {
-        val queue = ConcurrentLinkedQueue((1L..100L).map { DownloadJob(id = it, spec = testSpec()) })
+        val queue = ConcurrentLinkedQueue((1L..100L).map { DownloadJob(recipient = JobRecipient(0, 0), id = it, spec = testSpec()) })
         val started = CountDownLatch(3)
         val fourth = CountDownLatch(1)
         val finish = Semaphore(0)
@@ -88,8 +89,8 @@ class DownloadQueueWorkerTest {
         every { jobs.claimNextQueuedJob() } answers {
             when (calls.incrementAndGet()) {
                 1 -> throw IllegalStateException("database temporarily unavailable")
-                2 -> DownloadJob(id = 1, spec = testSpec())
-                3 -> DownloadJob(id = 2, spec = testSpec())
+                2 -> DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
+                3 -> DownloadJob(recipient = JobRecipient(0, 0), id = 2, spec = testSpec())
                 else -> null
             }
         }
@@ -110,7 +111,7 @@ class DownloadQueueWorkerTest {
 
     @Test
     fun cancellationAfterClaimPreventsProcessing() {
-        every { jobs.claimNextQueuedJob() } returns DownloadJob(id = 1, spec = testSpec()) andThen null
+        every { jobs.claimNextQueuedJob() } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
         val checked = CountDownLatch(1)
         every { jobs.isProcessing(1) } answers {
             checked.countDown()
@@ -129,7 +130,7 @@ class DownloadQueueWorkerTest {
 
     @Test
     fun shutdownCancelsActiveCoroutineAndRemovesItsRegistration() {
-        every { jobs.claimNextQueuedJob() } returns DownloadJob(id = 1, spec = testSpec()) andThen null
+        every { jobs.claimNextQueuedJob() } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
         every { jobs.isProcessing(1) } returns true
         val started = CountDownLatch(1)
         val stopped = CountDownLatch(1)

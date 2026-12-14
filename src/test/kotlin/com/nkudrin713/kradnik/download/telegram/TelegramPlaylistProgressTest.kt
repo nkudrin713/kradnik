@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.download.DownloadEngine
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
@@ -30,16 +31,21 @@ class TelegramPlaylistProgressTest {
         val sender = mockk<TelegramSender>(relaxed = true)
         val jobs = mockk<DownloadJobService>()
         every { jobs.isProcessing(1) } returns true
-        val job = DownloadJob(id = 1, telegramChatId = 10, telegramStatusMessageId = 20, spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey))
+        val job = DownloadJob(
+            recipient = JobRecipient(0, 10),
+            statusAddress = MessageAddress.Chat(10, 20),
+            id = 1,
+            spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
+        )
         val progress = TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())).forJob(job)
         val state = PlaylistProgress(44, 0, 0, listOf(PlaylistAudioEntry(1, "id", "url", "Long recording", 7200)), true)
         repeat(3) { progress.playlist(state) }
-        val warning = telegramMessages().text(job.language, MessageKey.PLAYLIST_LONG_WARNING)
+        val warning = telegramMessages().text(job.recipient.language, MessageKey.PLAYLIST_LONG_WARNING)
         verify(exactly = 0) { sender.sendMessage(any(), any()) }
-        verify(exactly = 1) { sender.editPlaylistProgress(MessageAddress.Chat(10, 20), match { it.endsWith("\n\n$warning") && it.contains("Long recording") }, 1, job.language, any()) }
+        verify(exactly = 1) { sender.editPlaylistProgress(MessageAddress.Chat(10, 20), match { it.endsWith("\n\n$warning") && it.contains("Long recording") }, 1, job.recipient.language, any()) }
         every { jobs.isProcessing(1) } returns false
         progress.playlist(state)
-        verify(exactly = 1) { sender.editPlaylistProgress(any(), any(), 1, job.language, any()) }
+        verify(exactly = 1) { sender.editPlaylistProgress(any(), any(), 1, job.recipient.language, any()) }
     }
 
     @Test
@@ -49,7 +55,12 @@ class TelegramPlaylistProgressTest {
             val sender = mockk<TelegramSender>(relaxed = true)
             val jobs = mockk<DownloadJobService>()
             every { jobs.isProcessing(1) } returns true
-            val job = DownloadJob(id = 1, telegramChatId = 10, telegramStatusMessageId = 20, language = language, spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey))
+            val job = DownloadJob(
+                recipient = JobRecipient(0, 10, language = language),
+                statusAddress = MessageAddress.Chat(10, 20),
+                id = 1,
+                spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
+            )
             val progress = TelegramJobProgress(sender, messages, jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())).forJob(job)
             val state = PlaylistProgress(1, 0, 0, emptyList())
             progress.playlist(state)
@@ -70,7 +81,11 @@ class TelegramPlaylistProgressTest {
         for (mode in PlaylistDeliveryMode.entries) {
             for (count in listOf(1, 2)) {
                 val sender = mockk<TelegramSender>(relaxed = true)
-                val job = DownloadJob(id = 1, telegramChatId = 10, spec = PlaylistPlan(source = testSpec().source, deliveryMode = mode, entries = emptyList(), cacheKey = testSpec().cacheKey))
+                val job = DownloadJob(
+                    recipient = JobRecipient(0, 10),
+                    id = 1,
+                    spec = PlaylistPlan(source = testSpec().source, deliveryMode = mode, entries = emptyList(), cacheKey = testSpec().cacheKey),
+                )
                 val completion = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES) {
                     "playlist:$count"
                 } else {
@@ -78,7 +93,7 @@ class TelegramPlaylistProgressTest {
                 }
                 TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true), DownloadEngine(testPlatformResolver())).playlistSummary(job, PlaylistDeliveryResult(count, 0, completion))
                 val expected = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES && count > 1) 1 else 0
-                verify(exactly = expected) { sender.sendMessage(10, messages.text(job.language, MessageKey.PLAYLIST_PLAYBACK_HINT)) }
+                verify(exactly = expected) { sender.sendMessage(10, messages.text(job.recipient.language, MessageKey.PLAYLIST_PLAYBACK_HINT)) }
             }
         }
     }
@@ -89,10 +104,9 @@ class TelegramPlaylistProgressTest {
         for (language in BotLanguage.entries) {
             val sender = mockk<TelegramSender>(relaxed = true)
             val job = DownloadJob(
+                recipient = JobRecipient(0, 10, language = language),
+                statusAddress = MessageAddress.Chat(10, 20),
                 id = 1,
-                telegramChatId = 10,
-                telegramStatusMessageId = 20,
-                language = language,
                 spec = PlaylistPlan(
                     source = testSpec().source,
                     entries = listOf(PlaylistAudioEntry(1, "a", "url", "First", null)),
@@ -123,9 +137,9 @@ class TelegramPlaylistProgressTest {
             PlaylistAudioEntry(2, "b", "url", "Second", null),
         )
         val job = DownloadJob(
+            recipient = JobRecipient(0, 10),
+            statusAddress = MessageAddress.Chat(10, 20),
             id = 1,
-            telegramChatId = 10,
-            telegramStatusMessageId = 20,
             spec = PlaylistPlan(source = testSpec().source, entries = entries, cacheKey = testSpec().cacheKey),
         )
         val failure = PlaylistAudioResult(2, failure = PlaylistItemFailure.TIMEOUT)
@@ -137,7 +151,7 @@ class TelegramPlaylistProgressTest {
                 MessageAddress.Chat(10, 20),
                 match { it.contains("1 of 2") && it.contains("2. <a") && it.contains("Processing timed out") },
                 1,
-                job.language,
+                job.recipient.language,
                 1,
                 false,
                 any(),
@@ -152,9 +166,9 @@ class TelegramPlaylistProgressTest {
         val messages = telegramMessages()
         val entry = PlaylistAudioEntry(1, "a", "url", "First", null)
         val job = DownloadJob(
+            recipient = JobRecipient(0, 10),
+            statusAddress = MessageAddress.Chat(10, 20),
             id = 1,
-            telegramChatId = 10,
-            telegramStatusMessageId = 20,
             spec = PlaylistPlan(source = testSpec().source, entries = listOf(entry), cacheKey = testSpec().cacheKey),
         )
 
@@ -166,9 +180,9 @@ class TelegramPlaylistProgressTest {
         verify(exactly = 1) {
             sender.editPlaylistReport(
                 MessageAddress.Chat(10, 20),
-                match { it.contains(messages.text(job.language, MessageKey.PLAYLIST_ALL_FAILED)) && it.contains("1. <a") },
+                match { it.contains(messages.text(job.recipient.language, MessageKey.PLAYLIST_ALL_FAILED)) && it.contains("1. <a") },
                 1,
-                job.language,
+                job.recipient.language,
                 1,
                 false,
                 any(),
@@ -182,9 +196,9 @@ class TelegramPlaylistProgressTest {
         val sender = mockk<TelegramSender>(relaxed = true)
         val messages = telegramMessages()
         val job = DownloadJob(
+            recipient = JobRecipient(0, 10),
+            statusAddress = MessageAddress.Chat(10, 20),
             id = 1,
-            telegramChatId = 10,
-            telegramStatusMessageId = 20,
             spec = PlaylistPlan(
                 source = testSpec().source,
                 entries = listOf(PlaylistAudioEntry(1, "a", "url", "First", null)),
@@ -198,7 +212,7 @@ class TelegramPlaylistProgressTest {
         )
 
         verify(exactly = 1) {
-            sender.editPlaylistReport(MessageAddress.Chat(10, 20), match { it.contains("1. <a") }, 1, job.language, 0, false, any())
+            sender.editPlaylistReport(MessageAddress.Chat(10, 20), match { it.contains("1. <a") }, 1, job.recipient.language, 0, false, any())
         }
         verify(exactly = 0) { sender.editFinalMessage(any(), any(), any()) }
     }

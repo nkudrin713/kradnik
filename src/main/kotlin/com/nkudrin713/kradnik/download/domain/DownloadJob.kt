@@ -1,23 +1,27 @@
 package com.nkudrin713.kradnik.download.domain
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.localization.BotLanguage
 import java.time.Instant
+
+data class JobRecipient(
+    val userId: Long,
+    val chatId: Long,
+    val requestMessageId: Int? = null,
+    val language: BotLanguage = BotLanguage.EN,
+)
 
 /** Persistent request and queue state. Audio metadata is local to one processing call; full-post text survives retries. */
 class DownloadJob(
     val spec: DownloadPlan,
     var id: Long? = null,
-    var telegramUserId: Long = 0,
-    var telegramChatId: Long = 0,
-    var telegramUpdateId: Int? = null,
+    val recipient: JobRecipient,
+    val statusAddress: MessageAddress? = null,
+    val telegramUpdateId: Int? = null,
     var retryOfJobId: Long? = null,
-    var telegramRequestMessageId: Int? = null,
-    var language: BotLanguage = BotLanguage.EN,
     var status: DownloadJobStatus = DownloadJobStatus.QUEUED,
     var playlistResults: List<PlaylistAudioResult> = emptyList(),
     var telegramFileId: String? = null,
-    var telegramStatusMessageId: Int? = null,
-    var telegramInlineMessageId: String? = null,
     var errorMessage: String? = null,
     var createdAt: Instant? = null,
     var updatedAt: Instant? = null,

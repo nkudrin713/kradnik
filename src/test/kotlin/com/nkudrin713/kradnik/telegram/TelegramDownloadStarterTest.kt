@@ -2,6 +2,7 @@ package com.nkudrin713.kradnik.telegram
 
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -54,7 +55,7 @@ class TelegramDownloadStarterTest {
     fun disabledPlatformRejectsPlaylistRetryWithoutStatusOrJob() {
         every { availability.requireEnabled(DownloadPlatform.YOUTUBE) } throws PlatformDisabledException(DownloadPlatform.YOUTUBE)
 
-        assertFailsWith<PlatformDisabledException> { starter.retryPlaylist(DownloadJob(spec = testSpec()), 300, 400, PlaylistDeliveryMode.ZIP) }
+        assertFailsWith<PlatformDisabledException> { starter.retryPlaylist(DownloadJob(recipient = JobRecipient(0, 0), spec = testSpec()), 300, 400, PlaylistDeliveryMode.ZIP) }
 
         verify(exactly = 0) { telegramSender.sendStatus(any(), any(), any()) }
         verify(exactly = 0) { downloadJobService.createRetryJob(any(), any(), any(), any(), any(), any()) }
@@ -72,8 +73,8 @@ class TelegramDownloadStarterTest {
 
         start(OutputType.VIDEO)
 
-        assertEquals(200, command.captured.telegramRequestMessageId)
-        assertEquals(BotLanguage.EN, command.captured.language)
+        assertEquals(200, command.captured.recipient.requestMessageId)
+        assertEquals(BotLanguage.EN, command.captured.recipient.language)
         assertEquals("video", command.captured.spec.cacheKey)
     }
 
@@ -118,15 +119,19 @@ class TelegramDownloadStarterTest {
 
         start(OutputType.VIDEO, address)
 
-        assertEquals("inline-message", command.captured.telegramInlineMessageId)
-        assertEquals(null, command.captured.telegramStatusMessageId)
+        assertEquals(MessageAddress.Inline("inline-message"), command.captured.statusAddress)
         verify(exactly = 0) { telegramSender.sendStatus(any(), any(), any()) }
     }
 
     @Test
     fun queuesRetryWithNewStatusMessage() {
-        val source = DownloadJob(id = 1, telegramUserId = 300, telegramChatId = 100, language = BotLanguage.RU, spec = testSpec())
-        val retry = DownloadJob(id = 2, telegramUserId = 300, telegramChatId = 100, telegramStatusMessageId = 500, language = BotLanguage.RU, spec = testSpec())
+        val source = DownloadJob(recipient = JobRecipient(300, 100, language = BotLanguage.RU), id = 1, spec = testSpec())
+        val retry = DownloadJob(
+            recipient = JobRecipient(300, 100, language = BotLanguage.RU),
+            statusAddress = MessageAddress.Chat(100, 500),
+            id = 2,
+            spec = testSpec(),
+        )
         every { telegramSender.sendStatus(100, TelegramDownloadStatus.QUEUED, BotLanguage.RU) } returns 500
         every { downloadJobService.createRetryJob(1, 300, 100, 400, 500, PlaylistDeliveryMode.ZIP) } returns retry
 
@@ -159,12 +164,9 @@ class TelegramDownloadStarterTest {
 
     private fun createdJob(command: CreateDownloadJobCommand): DownloadJob = DownloadJob(
         id = 1,
-        telegramUserId = command.telegramUserId,
-        telegramChatId = command.telegramChatId,
-        telegramStatusMessageId = command.telegramStatusMessageId,
-        telegramInlineMessageId = command.telegramInlineMessageId,
-        language = command.language,
-        spec = testSpec(),
+        recipient = command.recipient,
+        statusAddress = command.statusAddress,
+        spec = command.spec,
     )
 
     private companion object {

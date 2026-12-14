@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
@@ -53,6 +54,7 @@ class DownloadRequestMapperTest {
     @Test
     fun queuedJobIsNotReversionedAndExecutionQualityDoesNotMutateItsSnapshot() {
         val job = DownloadJob(
+            recipient = JobRecipient(0, 0),
             spec = testSpec().copy(
                 source = testSpec().source.copy(
                     settings = testSpec().source.settings.copy(formatSelector = "old-format", extraArgs = listOf("--audio-quality", "40K", "--embed-metadata")),
@@ -76,6 +78,7 @@ class DownloadRequestMapperTest {
     fun playlistUsesSavedPresetAndQualityAcrossRestarts() {
         for (quality in listOf("96K", "320K")) {
             val job = DownloadJob(
+                recipient = JobRecipient(0, 0),
                 spec = PlaylistPlan(
                     source = testSpec().source.copy(
                         settings = testSpec().source.settings.copy(
@@ -100,6 +103,7 @@ class DownloadRequestMapperTest {
         val entries = listOf(PlaylistAudioEntry(3, "id", "url", "Title", 60))
         val results = listOf(PlaylistAudioResult(3, error = "Unavailable"))
         val job = DownloadJob(
+            recipient = JobRecipient(0, 0),
             playlistResults = results,
             spec = PlaylistPlan(
                 source = testSpec().source,
@@ -115,6 +119,6 @@ class DownloadRequestMapperTest {
         assertEquals("Playlist", request.title)
         assertEquals(PlaylistDeliveryMode.ZIP, request.deliveryMode)
         assertFailsWith<IllegalArgumentException> { job.singlePlan() }
-        assertFailsWith<IllegalArgumentException> { DownloadJob(spec = testSpec()).playlistPlan() }
+        assertFailsWith<IllegalArgumentException> { DownloadJob(recipient = JobRecipient(0, 0), spec = testSpec()).playlistPlan() }
     }
 }

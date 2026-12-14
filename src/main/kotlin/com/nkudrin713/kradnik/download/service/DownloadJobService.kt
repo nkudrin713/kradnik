@@ -1,15 +1,16 @@
 package com.nkudrin713.kradnik.download.service
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.playlist.PlaylistRetrySelection
-import com.nkudrin713.kradnik.localization.BotLanguage
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -33,14 +34,10 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         return downloadJobRepository.save(
             DownloadJob(
                 spec = spec,
-                telegramUserId = command.telegramUserId,
-                telegramChatId = command.telegramChatId,
+                recipient = command.recipient,
+                statusAddress = command.statusAddress,
                 telegramUpdateId = command.telegramUpdateId,
                 retryOfJobId = command.retryOfJobId,
-                telegramRequestMessageId = command.telegramRequestMessageId,
-                language = command.language,
-                telegramStatusMessageId = command.telegramStatusMessageId,
-                telegramInlineMessageId = command.telegramInlineMessageId,
             ),
         )
     }
@@ -74,14 +71,11 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
         )
         return createJob(
             CreateDownloadJobCommand(
-                telegramUserId = telegramUserId,
-                telegramChatId = telegramChatId,
+                recipient = source.recipient,
+                statusAddress = MessageAddress.Chat(telegramChatId, telegramStatusMessageId),
                 telegramUpdateId = telegramUpdateId,
                 retryOfJobId = sourceJobId,
-                telegramRequestMessageId = source.telegramRequestMessageId,
-                language = source.language,
                 spec = spec,
-                telegramStatusMessageId = telegramStatusMessageId,
             ),
         )
     }
@@ -136,9 +130,9 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
     fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean = downloadJobRepository.savePlaylistFailures(jobId, failures)
 
     private fun DownloadJob.canRetry(telegramUserId: Long, telegramChatId: Long): Boolean {
-        return this.telegramUserId == telegramUserId &&
-            this.telegramChatId == telegramChatId &&
-            telegramInlineMessageId == null &&
+        return recipient.userId == telegramUserId &&
+            recipient.chatId == telegramChatId &&
+            statusAddress !is MessageAddress.Inline &&
             spec is PlaylistPlan &&
             status in setOf(DownloadJobStatus.COMPLETED, DownloadJobStatus.FAILED) &&
             PlaylistRetrySelection.entries(spec.entries, playlistResults).isNotEmpty()
@@ -146,13 +140,9 @@ class DownloadJobService(private val downloadJobRepository: JobStore) {
 }
 
 data class CreateDownloadJobCommand(
-    val telegramUserId: Long,
-    val telegramChatId: Long,
+    val recipient: JobRecipient,
+    val statusAddress: MessageAddress? = null,
     val telegramUpdateId: Int? = null,
     val retryOfJobId: Long? = null,
-    val telegramRequestMessageId: Int? = null,
-    val language: BotLanguage = BotLanguage.EN,
     val spec: DownloadPlan,
-    val telegramStatusMessageId: Int? = null,
-    val telegramInlineMessageId: String? = null,
 )

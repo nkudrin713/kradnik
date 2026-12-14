@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -27,7 +28,7 @@ class JobLifecycleTest {
 
     @Test
     fun failureCannotOverwriteCancellationOrItsStatus() {
-        val job = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = testSpec())
+        val job = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
         every { jobs.markFailed(job, any()) } returns false
         every { jobs.markCompleted(job, any()) } returns false
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "limit"))
@@ -39,14 +40,19 @@ class JobLifecycleTest {
 
     @Test
     fun sourceFailureHasDifferentSingleAndPlaylistPresentation() {
-        val single = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = testSpec())
-        val playlist = DownloadJob(id = 2, telegramChatId = 2, telegramStatusMessageId = 4, spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey))
+        val single = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
+        val playlist = DownloadJob(
+            recipient = JobRecipient(0, 2),
+            statusAddress = MessageAddress.Chat(2, 4),
+            id = 2,
+            spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
+        )
         every { jobs.markFailed(any(), any()) } returns true
         val failure = DownloadFailure(DownloadFailureReason.AUTHENTICATION_REQUIRED, "login")
         lifecycle.fail(single, failure)
         lifecycle.fail(playlist, failure)
-        verify { sender.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(single.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), single.language, 1) }
-        verify { sender.editStatus(MessageAddress.Chat(2, 4), TelegramDownloadStatus.ERROR, playlist.language) }
+        verify { sender.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(single.recipient.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), single.recipient.language, 1) }
+        verify { sender.editStatus(MessageAddress.Chat(2, 4), TelegramDownloadStatus.ERROR, playlist.recipient.language) }
     }
 
     @Test
@@ -63,8 +69,18 @@ class JobLifecycleTest {
         )
         for (language in BotLanguage.entries) {
             for ((reason, status) in statuses) {
-                val chat = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, language = language, spec = testSpec())
-                val inline = DownloadJob(id = 2, telegramInlineMessageId = "inline", language = language, spec = testSpec())
+                val chat = DownloadJob(
+                    recipient = JobRecipient(0, 2, language = language),
+                    statusAddress = MessageAddress.Chat(2, 3),
+                    id = 1,
+                    spec = testSpec(),
+                )
+                val inline = DownloadJob(
+                    recipient = JobRecipient(0, 0, language = language),
+                    statusAddress = MessageAddress.Inline("inline"),
+                    id = 2,
+                    spec = testSpec(),
+                )
                 lifecycle.fail(chat, DownloadFailure(reason, "Private diagnostic"))
                 lifecycle.fail(inline, DownloadFailure(reason, "Private diagnostic"))
                 verify { sender.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(language, status.message), any(), language, 1) }

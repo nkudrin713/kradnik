@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram.handler
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.DownloadCancellation
 import com.nkudrin713.kradnik.download.service.DownloadCancellationService
@@ -115,12 +116,9 @@ class DownloadCancellationHandlerTest {
     }
 
     private fun job() = DownloadJob(
+        recipient = JobRecipient(10, 20, 40, language = BotLanguage.RU),
+        statusAddress = MessageAddress.Chat(20, 30),
         id = 1,
-        telegramUserId = 10,
-        telegramChatId = 20,
-        telegramStatusMessageId = 30,
-        telegramRequestMessageId = 40,
-        language = BotLanguage.RU,
         spec = testSpec().copy(source = testSpec().source.copy(ref = testSpec().source.ref.copy(originalUrl = "https://youtu.be/video"))),
     )
 }

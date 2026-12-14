@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
@@ -54,10 +55,9 @@ class ZipPlaylistDeliveryTest {
     private val sender = mockk<TelegramMediaSender>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
     private val job = DownloadJob(
+        recipient = JobRecipient(0, 20, 21),
+        statusAddress = MessageAddress.Chat(20, 22),
         id = 1,
-        telegramChatId = 20,
-        telegramRequestMessageId = 21,
-        telegramStatusMessageId = 22,
         status = DownloadJobStatus.PROCESSING,
         spec = PlaylistPlan(
             source = testSpec().source,
@@ -88,13 +88,13 @@ class ZipPlaylistDeliveryTest {
         verify { jobs.markCompleted(job, "zip-file-id") }
         verify(exactly = 0) { jobs.savePlaylistResult(any(), any()) }
         verify { jobs.savePlaylistFailures(1, match { it.map(PlaylistAudioResult::position) == listOf(2) }) }
-        verify { telegram.editPlaylistProgress(any(), "📦 Creating ZIP archive", 1, job.language, any()) }
+        verify { telegram.editPlaylistProgress(any(), "📦 Creating ZIP archive", 1, job.recipient.language, any()) }
         verify {
             telegram.editPlaylistReport(
                 com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(20, 22),
                 match { "2. <a href=" in it && "Track 2" in it && "Recording unavailable" in it },
                 1,
-                job.language,
+                job.recipient.language,
                 1,
                 true,
             )
@@ -107,7 +107,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads(100)
         processor(limit = 250).process(job)
         verify { jobs.markFailed(job, any()) }
-        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.language) }
+        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -117,7 +117,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(match { it.position == 2 }, any()) } throws YtDlpFileSizeLimitException()
         processor().process(job)
-        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.language) }
+        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -188,7 +188,7 @@ class ZipPlaylistDeliveryTest {
             awaitCancellation()
         }
         processor(limit = 10_000).process(job)
-        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.language) }
+        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }

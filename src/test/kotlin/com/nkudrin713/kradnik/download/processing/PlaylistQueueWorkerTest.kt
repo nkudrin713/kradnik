@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.service.ActiveDownloadRegistry
 import com.nkudrin713.kradnik.download.service.DownloadJobService
@@ -18,7 +19,7 @@ class PlaylistQueueWorkerTest {
     fun claimsAndProcessesOnlyPlaylistQueue() {
         val jobs = mockk<DownloadJobService>()
         val processor = mockk<PlaylistJobProcessor>()
-        val job = DownloadJob(id = 1, spec = testSpec())
+        val job = DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
         val processed = CountDownLatch(1)
         every { jobs.claimNextQueuedPlaylistJob() } returns job andThen null
         every { jobs.isProcessing(1) } returns true

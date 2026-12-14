@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -19,7 +20,7 @@ class SavedSelectionTest {
         val repository = mockk<DownloadJobRepository>()
         every { repository.save(any<DownloadJobEntity>()) } answers { firstArg() }
         val jobs = DownloadJobService(JpaJobStore(repository))
-        val job = assertNotNull(jobs.createJob(CreateDownloadJobCommand(11, 22, spec = option.spec)))
+        val job = assertNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(11, 22), spec = option.spec)))
         when (val plan = option.spec) {
             is SinglePlan -> assertEquals(plan.copy(cacheKey = job.spec.cacheKey), job.spec)
             is PlaylistPlan -> assertEquals(plan, job.spec)

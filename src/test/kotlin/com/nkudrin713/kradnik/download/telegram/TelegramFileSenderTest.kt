@@ -1,9 +1,11 @@
 package com.nkudrin713.kradnik.download.telegram
 
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.AudioMetadata
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMedia
@@ -228,7 +230,7 @@ class TelegramFileSenderTest {
 
     @Test
     fun rejectsImageGroupInInlineMode(@TempDir tempDir: Path) = runTest {
-        val job = job(OutputType.IMAGES).apply { telegramInlineMessageId = "inline-message" }
+        val job = job(OutputType.IMAGES, MessageAddress.Inline("inline-message"))
 
         assertFailsWith<TelegramSendException> {
             sender.send(DeliveryContext.fromJob(job), MediaArtifact.Photos(listOf(tempDir.resolve("01.jpg"))))
@@ -238,7 +240,7 @@ class TelegramFileSenderTest {
     @Test
     fun uploadsFreshInlineVideoToStorageAndEditsGuestMessage(@TempDir tempDir: Path) = runTest {
         val file = DownloadedFile(tempDir.resolve("video.mp4"), sizeBytes = 123)
-        val job = job(OutputType.VIDEO).apply { telegramInlineMessageId = "inline-message" }
+        val job = job(OutputType.VIDEO, MessageAddress.Inline("inline-message"))
         coEvery { telegramMediaSender.sendVideo(chatId = 900, file = file.file) } returns "stored-id"
         coEvery { telegramMediaSender.editInlineVideo("inline-message", "stored-id") } returns "stored-id"
 
@@ -251,7 +253,7 @@ class TelegramFileSenderTest {
 
     @Test
     fun editsGuestMessageWithCachedAudio() = runTest {
-        val job = job(OutputType.AUDIO).apply { telegramInlineMessageId = "inline-message" }
+        val job = job(OutputType.AUDIO, MessageAddress.Inline("inline-message"))
         coEvery {
             telegramMediaSender.editInlineAudio(
                 inlineMessageId = "inline-message",
@@ -274,7 +276,7 @@ class TelegramFileSenderTest {
             postSender = postSender,
             properties = TelegramBotProperties(token = "token"),
         )
-        val job = job(OutputType.COVER).apply { telegramInlineMessageId = "inline-message" }
+        val job = job(OutputType.COVER, MessageAddress.Inline("inline-message"))
 
         val error = assertFailsWith<TelegramSendException> {
             unconfiguredSender.send(DeliveryContext.fromJob(job), MediaArtifact.Document(tempDir.resolve("cover.jpg")))
@@ -336,11 +338,11 @@ class TelegramFileSenderTest {
         coVerify(exactly = 0) { telegramMediaSender.sendVideo(any(), any(), any()) }
     }
 
-    private fun job(outputType: OutputType): DownloadJob {
+    private fun job(outputType: OutputType, address: MessageAddress? = null): DownloadJob {
         return DownloadJob(
+            recipient = JobRecipient(0, 100, 200),
             id = 1,
-            telegramChatId = 100,
-            telegramRequestMessageId = 200,
+            statusAddress = address,
             spec = testSpec().copy(outputType = outputType),
         )
     }

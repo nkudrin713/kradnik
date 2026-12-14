@@ -12,8 +12,8 @@ class DownloadCancellationService(
 ) {
     fun cancel(jobId: Long, telegramUserId: Long, address: MessageAddress): DownloadCancellation {
         val job = downloadJobService.findJob(jobId) ?: return DownloadCancellation.Invalid
-        if (job.telegramUserId != telegramUserId) return DownloadCancellation.NotOwner
-        if (!job.hasAddress(address)) return DownloadCancellation.Invalid
+        if (job.recipient.userId != telegramUserId) return DownloadCancellation.NotOwner
+        if (job.statusAddress != address) return DownloadCancellation.Invalid
         if (!downloadJobService.cancelByUser(jobId, telegramUserId)) {
             val status = downloadJobService.findJob(jobId)?.status
             return if (status == DownloadJobStatus.CANCELLED_BY_USER) {
@@ -29,19 +29,10 @@ class DownloadCancellationService(
     fun cancelledJob(jobId: Long, telegramUserId: Long, address: MessageAddress): DownloadJob? {
         val job = downloadJobService.findJob(jobId) ?: return null
         return job.takeIf {
-            it.telegramUserId == telegramUserId &&
+            it.recipient.userId == telegramUserId &&
                 it.status == DownloadJobStatus.CANCELLED_BY_USER &&
-                it.hasAddress(address)
+                it.statusAddress == address
         }
-    }
-
-    private fun DownloadJob.hasAddress(address: MessageAddress): Boolean = when (address) {
-        is MessageAddress.Chat ->
-            telegramInlineMessageId == null &&
-                telegramChatId == address.chatId &&
-                telegramStatusMessageId == address.messageId
-
-        is MessageAddress.Inline -> telegramInlineMessageId == address.inlineMessageId
     }
 }
 

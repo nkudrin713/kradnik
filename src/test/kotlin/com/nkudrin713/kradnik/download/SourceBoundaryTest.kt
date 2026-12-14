@@ -14,6 +14,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
@@ -92,7 +93,7 @@ class SourceBoundaryTest {
         every { store.complete(41, "custom-post-receipt") } returns 1
         val jobs = DownloadJobService(store)
         val selected = source.select(source.spec, MediaSelection.Post("Text"))
-        val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(1, 2, spec = selected)))
+        val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
         val notifications = mockk<JobNotifications>(relaxed = true)
         every { notifications.forJob(job) } returns JobProgress {}
         val cache = mockk<ResultCache> { every { find(any()) } returns null }
@@ -130,7 +131,7 @@ class SourceBoundaryTest {
             }
         }
         val jobs = DownloadJobService(store)
-        val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(1, 2, spec = selected)))
+        val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
         every { store.findById(42) } returns Optional.of(job)
         every { store.savePlaylistResult(42, any()) } answers {
             synchronized(job) { job.playlistResults += secondArg<PlaylistAudioResult>() }
@@ -188,7 +189,7 @@ class SourceBoundaryTest {
             }
         }
         val jobs = DownloadJobService(store)
-        val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(1, 2, spec = source.playlist("https://fixture.test/list", "320K"))))
+        val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = source.playlist("https://fixture.test/list", "320K"))))
         every { store.findById(43) } returns Optional.of(job)
         every { store.savePlaylistResult(43, any()) } answers {
             job.playlistResults += secondArg<PlaylistAudioResult>()

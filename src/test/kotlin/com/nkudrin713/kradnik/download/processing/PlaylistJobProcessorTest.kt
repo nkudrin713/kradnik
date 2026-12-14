@@ -9,6 +9,7 @@ import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -54,11 +55,9 @@ class PlaylistJobProcessorTest {
     @Test
     fun reusesCachedTracksDeliversThemInOrderAndCleans() = runTest {
         val job = DownloadJob(
+            recipient = JobRecipient(10, 20, 21),
+            statusAddress = MessageAddress.Chat(20, 22),
             id = 1,
-            telegramUserId = 10,
-            telegramChatId = 20,
-            telegramRequestMessageId = 21,
-            telegramStatusMessageId = 22,
             status = DownloadJobStatus.PROCESSING,
             spec = PlaylistPlan(
                 source = testSpec().source,
@@ -99,9 +98,9 @@ class PlaylistJobProcessorTest {
     @Test
     fun inaccessibleStorageStopsBeforeDownloadingAndDoesNotRecordItemFailures() = runTest {
         val job = DownloadJob(
+            recipient = JobRecipient(0, 20),
+            statusAddress = MessageAddress.Chat(20, 22),
             id = 1,
-            telegramChatId = 20,
-            telegramStatusMessageId = 22,
             spec = PlaylistPlan(
                 source = testSpec().source,
                 entries = listOf(PlaylistAudioEntry(1, "one", "https://youtu.be/one", "One", 60)),
@@ -124,9 +123,9 @@ class PlaylistJobProcessorTest {
     @org.junit.jupiter.params.provider.ValueSource(booleans = [true, false])
     fun reportsSourceFailuresForPartialAndEmptyResults(hasSuccess: Boolean) = runTest {
         val job = DownloadJob(
+            recipient = JobRecipient(0, 20),
+            statusAddress = MessageAddress.Chat(20, 22),
             id = 1,
-            telegramChatId = 20,
-            telegramStatusMessageId = 22,
             spec = PlaylistPlan(
                 source = testSpec().source,
                 entries = listOf(
@@ -171,7 +170,7 @@ class PlaylistJobProcessorTest {
                     com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(20, 22),
                     match { it.contains("2. <a href=\"https://www.youtube.com/watch?v=two\">Two</a>") && it.contains("private", ignoreCase = true) },
                     1,
-                    job.language,
+                    job.recipient.language,
                     0,
                     false,
                     any(),
@@ -194,7 +193,12 @@ class PlaylistJobProcessorTest {
     @Test
     fun cancellationBeforeCompletionSuppressesPartialSuccessSummary() = runTest {
         val delivery = mockk<AudioMessagesPlaylistWorkflow>()
-        val job = DownloadJob(id = 1, telegramChatId = 20, telegramStatusMessageId = 22, spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey))
+        val job = DownloadJob(
+            recipient = JobRecipient(0, 20),
+            statusAddress = MessageAddress.Chat(20, 22),
+            id = 1,
+            spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
+        )
         coEvery { delivery.run(1, any(), any(), any(), any(), any()) } returns PlaylistDeliveryResult(1, 1, "playlist:1")
         every { jobs.markCompleted(job, "playlist:1") } returns false
         val processor = PlaylistJobProcessor(delivery, mockk(), JobLifecycle(jobs, TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))), TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())), WorkDirCleaner(root.toString()))
@@ -211,9 +215,9 @@ class PlaylistJobProcessorTest {
     @Test
     fun resumesAudioResultsAndDeletesNewFilesOnlyAfterStaging() = runTest {
         val job = DownloadJob(
+            recipient = JobRecipient(0, 20),
+            statusAddress = MessageAddress.Chat(20, 22),
             id = 1,
-            telegramChatId = 20,
-            telegramStatusMessageId = 22,
             status = DownloadJobStatus.PROCESSING,
             playlistResults = listOf(PlaylistAudioResult(1, "saved-file")),
             spec = PlaylistPlan(

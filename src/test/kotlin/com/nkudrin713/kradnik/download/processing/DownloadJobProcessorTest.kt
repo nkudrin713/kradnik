@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
@@ -60,7 +61,7 @@ class DownloadJobProcessorTest {
     private val sender = mockk<TelegramFileSender>()
     private val engine = mockk<DownloadEngine>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
-    private fun job(selection: SinglePlan) = DownloadJob(id = 1, telegramChatId = 2, telegramStatusMessageId = 3, spec = selection)
+    private fun job(selection: SinglePlan) = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = selection)
 
     private val audioSelection = testSpec().copy(outputType = OutputType.AUDIO)
     private val job = job(audioSelection)
@@ -126,7 +127,7 @@ class DownloadJobProcessorTest {
         coEvery { engine.download(any(), any(), any(), any()) } returns DownloadedFile(root.resolve("large"), 101)
         processor().process(job)
         verify { jobs.markFailed(job, any()) }
-        verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.language, TelegramDownloadStatus.REJECTED_TOO_LARGE.message), any(), job.language, 1) }
+        verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, TelegramDownloadStatus.REJECTED_TOO_LARGE.message), any(), job.recipient.language, 1) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -207,7 +208,7 @@ class DownloadJobProcessorTest {
         coEvery { engine.prepare(any(), any()) } throws
             com.nkudrin713.kradnik.ytdlp.YtDlpAuthenticationRequiredException("login needed")
         processor().process(job)
-        verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), job.language, 1) }
+        verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), job.recipient.language, 1) }
         verify { jobs.markFailed(job, "login needed") }
     }
 

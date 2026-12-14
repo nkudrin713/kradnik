@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.telegram.handler
 
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
@@ -79,9 +80,8 @@ class PlaylistRetryHandlerTest {
     }
 
     private fun source() = DownloadJob(
+        recipient = JobRecipient(10, 20),
         id = 1,
-        telegramUserId = 10,
-        telegramChatId = 20,
         spec = PlaylistPlan(
             source = testSpec().source,
             deliveryMode = PlaylistDeliveryMode.ZIP,

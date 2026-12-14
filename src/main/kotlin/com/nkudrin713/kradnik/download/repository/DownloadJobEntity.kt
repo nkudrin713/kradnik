@@ -1,8 +1,10 @@
 package com.nkudrin713.kradnik.download.repository
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
@@ -147,17 +149,13 @@ class DownloadJobEntity(
             postText = sourcePostText,
         ).toPlan(),
         id = id,
-        telegramUserId = telegramUserId,
-        telegramChatId = telegramChatId,
+        recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language),
+        statusAddress = MessageAddress.from(telegramChatId, telegramStatusMessageId, telegramInlineMessageId),
         telegramUpdateId = telegramUpdateId,
         retryOfJobId = retryOfJobId,
-        telegramRequestMessageId = telegramRequestMessageId,
-        language = language,
         status = status,
         playlistResults = playlistResults,
         telegramFileId = telegramFileId,
-        telegramStatusMessageId = telegramStatusMessageId,
-        telegramInlineMessageId = telegramInlineMessageId,
         errorMessage = errorMessage,
         createdAt = createdAt,
         updatedAt = updatedAt,
@@ -170,12 +168,12 @@ class DownloadJobEntity(
             val saved = SavedPlan.from(value.spec)
             return DownloadJobEntity(
                 id = value.id,
-                telegramUserId = value.telegramUserId,
-                telegramChatId = value.telegramChatId,
+                telegramUserId = value.recipient.userId,
+                telegramChatId = value.recipient.chatId,
                 telegramUpdateId = value.telegramUpdateId,
                 retryOfJobId = value.retryOfJobId,
-                telegramRequestMessageId = value.telegramRequestMessageId,
-                language = value.language,
+                telegramRequestMessageId = value.recipient.requestMessageId,
+                language = value.recipient.language,
                 originalUrl = saved.originalUrl,
                 normalizedUrl = saved.normalizedUrl,
                 cacheKey = saved.cacheKey,
@@ -192,8 +190,8 @@ class DownloadJobEntity(
                 selectedFormat = saved.formatSelector,
                 downloadExtraArgs = saved.extraArgs,
                 telegramFileId = value.telegramFileId,
-                telegramStatusMessageId = value.telegramStatusMessageId,
-                telegramInlineMessageId = value.telegramInlineMessageId,
+                telegramStatusMessageId = (value.statusAddress as? MessageAddress.Chat)?.messageId,
+                telegramInlineMessageId = (value.statusAddress as? MessageAddress.Inline)?.inlineMessageId,
                 errorMessage = value.errorMessage,
                 createdAt = value.createdAt,
                 updatedAt = value.updatedAt,

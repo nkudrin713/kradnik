@@ -12,9 +12,9 @@ data class DeliveryContext(
 ) {
     companion object {
         fun fromJob(job: DownloadJob): DeliveryContext = DeliveryContext(
-            chatId = job.telegramChatId,
-            replyToMessageId = job.telegramRequestMessageId,
-            inlineMessageId = job.telegramInlineMessageId,
+            chatId = job.recipient.chatId,
+            replyToMessageId = job.recipient.requestMessageId,
+            inlineMessageId = (job.statusAddress as? MessageAddress.Inline)?.inlineMessageId,
             postText = (job.spec as? SinglePlan)?.postText,
         )
     }

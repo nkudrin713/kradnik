@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
@@ -47,14 +48,10 @@ class TelegramDownloadStarter(
             }
         }
         val command = CreateDownloadJobCommand(
-            telegramUserId = telegramUserId,
-            telegramChatId = telegramChatId,
+            recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language),
+            statusAddress = statusMessageId?.let { MessageAddress.Chat(telegramChatId, it) } ?: messageAddress,
             telegramUpdateId = telegramUpdateId,
-            telegramRequestMessageId = telegramRequestMessageId,
             spec = spec,
-            telegramStatusMessageId = statusMessageId,
-            telegramInlineMessageId = (messageAddress as? MessageAddress.Inline)?.inlineMessageId,
-            language = language,
         )
         val created = try {
             downloadJobService.createJob(command)
@@ -72,8 +69,8 @@ class TelegramDownloadStarter(
 
     fun retryPlaylist(source: DownloadJob, telegramUserId: Long, telegramUpdateId: Int, deliveryMode: PlaylistDeliveryMode): DownloadJob? {
         availability.requireEnabled(source.spec.platform)
-        val chatId = source.telegramChatId
-        val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.language)
+        val chatId = source.recipient.chatId
+        val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.recipient.language)
         val created = try {
             downloadJobService.createRetryJob(source.requiredId(), telegramUserId, chatId, telegramUpdateId, statusMessageId, deliveryMode)
         } catch (error: Exception) {
@@ -89,12 +86,10 @@ class TelegramDownloadStarter(
     }
 
     private fun showQueuedStatus(created: DownloadJob) {
-        val jobAddress = created.telegramInlineMessageId
-            ?.let(MessageAddress::Inline)
-            ?: MessageAddress.Chat(created.telegramChatId, requireNotNull(created.telegramStatusMessageId))
+        val jobAddress = requireNotNull(created.statusAddress)
         runCatching {
             downloadJobService.queuePosition(created.requiredId())?.let { position ->
-                telegramSender.editQueuedJob(jobAddress, created.requiredId(), created.language, created.spec.workloadType, position) {
+                telegramSender.editQueuedJob(jobAddress, created.requiredId(), created.recipient.language, created.spec.workloadType, position) {
                     downloadJobService.isQueued(created.requiredId())
                 }
             }

@@ -46,12 +46,12 @@ class DownloadCancellationHandler(
             ) {
                 is DownloadCancellation.Cancelled -> {
                     telegramSender.answerCallback(callbackQuery.id())
-                    telegramSender.editCancelledJob(address, callback.jobId, result.job.language)
+                    telegramSender.editCancelledJob(address, callback.jobId, result.job.recipient.language)
                 }
 
                 is DownloadCancellation.AlreadyCancelled -> {
                     telegramSender.answerCallback(callbackQuery.id())
-                    telegramSender.editCancelledJob(address, callback.jobId, result.job.language)
+                    telegramSender.editCancelledJob(address, callback.jobId, result.job.recipient.language)
                 }
 
                 DownloadCancellation.AlreadyFinished -> telegramSender.answerCallback(
@@ -84,14 +84,14 @@ class DownloadCancellationHandler(
                     telegramSender.answerCallback(callbackQuery.id())
                     choiceCoordinator.prepareAgain(
                         PrepareDownloadChoiceCommand(
-                            telegramUserId = job.telegramUserId,
-                            telegramChatId = job.telegramChatId,
+                            telegramUserId = job.recipient.userId,
+                            telegramChatId = job.recipient.chatId,
                             telegramUpdateId = updateId,
-                            telegramRequestMessageId = job.telegramRequestMessageId
+                            telegramRequestMessageId = job.recipient.requestMessageId
                                 ?: (address as? MessageAddress.Chat)?.messageId
                                 ?: 0,
                             url = job.spec.source.ref.originalUrl,
-                            language = job.language,
+                            language = job.recipient.language,
                         ),
                         address,
                     )

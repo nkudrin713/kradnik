@@ -319,6 +319,16 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun completionPublishesOnlyTheActualAudioQuality() {
+        val saved = persistJob(job("track:audio:128K") { copy(outputType = OutputType.AUDIO) }.apply { status = DownloadJobStatus.PROCESSING })
+        assertTrue(jobStore.complete(saved.id, "audio", "track:audio:64K"))
+        assertNull(repository.findCachedCompletedJob("track:audio:128K"))
+        assertEquals("audio", repository.findCachedCompletedJob("track:audio:64K")?.telegramFileId)
+        assertTrue(!jobStore.complete(saved.id, "late", "track:audio:128K"))
+        assertNull(repository.findCachedCompletedJob("track:audio:128K"))
+    }
+
+    @Test
     fun audioCacheUsesTwoStatementsForOneHundredTracksAndPrefersSingles() {
         val entries = (1..100).map { PlaylistAudioEntry(it, "id-$it", "url", "Title", 60) }
         val saved = persistJob(

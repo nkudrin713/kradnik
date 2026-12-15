@@ -44,8 +44,8 @@ class JobExecutor(
         try {
             return when (val plan = job.spec) {
                 is SinglePlan -> {
-                    val receipt = single.cached(job, plan) ?: single.download(job, plan, directory.value, progress.forJob(job))
-                    suspend { lifecycle.complete(job, receipt) }
+                    val result = single.cached(job, plan) ?: single.download(job, plan, directory.value, progress.forJob(job))
+                    suspend { lifecycle.complete(job, result.receipt, adjustedKey = result.adjustedKey) }
                 }
 
                 is PlaylistPlan -> {

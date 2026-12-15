@@ -23,8 +23,8 @@ class JobLifecycle(private val jobs: JobStore, private val progress: JobNotifica
 
     suspend fun isProcessing(job: DownloadJob): Boolean = jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING
 
-    fun complete(job: DownloadJob, receipt: String, summary: PlaylistDeliveryResult? = null): Boolean {
-        if (!jobs.complete(job.id, receipt)) return false
+    fun complete(job: DownloadJob, receipt: String, summary: PlaylistDeliveryResult? = null, adjustedKey: String? = null): Boolean {
+        if (!jobs.complete(job.id, receipt, adjustedKey)) return false
         logger.info("JOB[{}] completed", job.id)
         notify(job) {
             if (summary == null) progress.completed(job) else progress.playlistSummary(job, summary)

@@ -82,13 +82,13 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     @Query(
         value = """
         UPDATE download_jobs
-        SET status = 'completed', telegram_file_id = :telegramFileId,
+        SET status = 'completed', telegram_file_id = :telegramFileId, cache_key = coalesce(:adjustedKey, cache_key),
             error_message = NULL, completed_at = now(), updated_at = now()
         WHERE id = :jobId AND status = 'processing'
     """,
         nativeQuery = true,
     )
-    fun complete(jobId: Long, telegramFileId: String): Int
+    fun complete(jobId: Long, telegramFileId: String, adjustedKey: String?): Int
 
     @Modifying
     @Query(

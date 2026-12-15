@@ -366,6 +366,21 @@ class DownloadJobProcessorTest {
     }
 
     @Test
+    fun savesAudioUnderTheBitrateApprovedAfterMetadataChanged() = runTest {
+        val request = audioSelection.copy(cacheKey = "youtube:video:id:audio:youtube_audio:audio:128K")
+        val adjusted = request.withAudioQuality("64K")
+        coEvery { engine.prepare(request) } returns prepared
+        every { preflight.check(request, prepared.metadata) } returns DownloadPreflightDecision.Allowed(adjusted)
+        coEvery { engine.download(adjusted, prepared, any()) } returns DownloadedFile(root.resolve("track.mp3"), 10)
+        every { jobs.complete(1, "file", "youtube:video:id:audio:youtube_audio:audio:64K") } returns true
+
+        processor().process(job(request))
+
+        verify { jobs.complete(1, "file", "youtube:video:id:audio:youtube_audio:audio:64K") }
+        assertEquals("youtube:video:id:audio:youtube_audio:audio:128K", request.cacheKey)
+    }
+
+    @Test
     fun queuedJobKeepsItsPersistedFormatArgumentsAndVersionedCacheKey() = runTest {
         val job = job(
             audioSelection.copy(

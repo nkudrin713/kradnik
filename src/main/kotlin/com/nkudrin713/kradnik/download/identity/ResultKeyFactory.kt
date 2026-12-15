@@ -15,6 +15,16 @@ object ResultKeyFactory {
     fun choice(base: String, suffix: String): String = "$base:$suffix"
     fun optionSuffix(key: String, preset: String): String = "choice:$key:$preset"
     fun audioSuffix(quality: String): String = "audio:$quality"
+    fun audio(base: String, quality: String): String = choice(base, audioSuffix(quality))
+
+    /** The menu bitrate is an estimate. Preserve the resource and preset when preflight selects another rate. */
+    fun adjustedAudioKey(key: String, quality: String): String? {
+        val base = key.replace(bitrateSuffix, "")
+        return audio(base, quality).takeUnless { it == key }
+    }
+
+    private val bitrateSuffix = Regex(":audio:[0-9]+K$")
+
     fun coverSuffix(): String = "cover:v1"
     fun playlistZip(base: String): String = "$base:zip"
     fun forNewJob(menuKey: String, output: OutputType): String = when (output) {

@@ -19,7 +19,7 @@ interface JobStore {
     /** Run once before either pool starts, after the previous instance has stopped. */
     fun requeueProcessingJobs(): Int
 
-    fun complete(jobId: Long, receipt: String): Boolean
+    fun complete(jobId: Long, receipt: String, adjustedKey: String? = null): Boolean
     fun fail(jobId: Long, error: String): Boolean
     fun cancelByUser(jobId: Long, userId: Long): Boolean
     fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean

@@ -26,6 +26,7 @@ class AudioHandler(private val engine: SourceRegistry, private val preflight: Do
                 metadata.artist ?: metadata.uploader ?: metadata.channel ?: "Unknown",
                 metadata.duration?.toInt(),
             ),
+            quality = allowed.source.audioQuality,
         )
     }
 }

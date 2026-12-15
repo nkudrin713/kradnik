@@ -6,7 +6,7 @@ import java.nio.file.Path
 sealed interface MediaArtifact {
     data class Video(val file: Path) : MediaArtifact
 
-    data class Audio(val file: Path, val metadata: AudioMetadata) : MediaArtifact
+    data class Audio(val file: Path, val metadata: AudioMetadata, val quality: String? = null) : MediaArtifact
 
     data class Document(val file: Path) : MediaArtifact
 

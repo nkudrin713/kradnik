@@ -4,12 +4,16 @@ import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MediaDelivery
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.SinglePlan
+import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
 import org.springframework.stereotype.Component
 import java.nio.file.Path
+
+data class SingleResult(val receipt: String, val adjustedKey: String? = null)
 
 @Component
 class DownloadJobProcessor(
@@ -17,14 +21,15 @@ class DownloadJobProcessor(
     private val cache: ResultCache,
     private val sender: MediaDelivery,
 ) {
-    suspend fun cached(job: DownloadJob, request: SinglePlan): String? {
+    suspend fun cached(job: DownloadJob, request: SinglePlan): SingleResult? {
         val receipt = cache.find(request.cacheKey) ?: return null
-        return sender.sendCached(DeliveryContext.fromJob(job), request.outputType, receipt)
+        return sender.sendCached(DeliveryContext.fromJob(job), request.outputType, receipt)?.let(::SingleResult)
     }
 
-    suspend fun download(job: DownloadJob, request: SinglePlan, directory: Path, progress: JobProgress): String {
+    suspend fun download(job: DownloadJob, request: SinglePlan, directory: Path, progress: JobProgress): SingleResult {
         val artifact = handlers.forOutput(request.outputType).produce(request, directory, job.id, progress)
         progress.update(DownloadPhase.UPLOADING)
-        return sender.send(DeliveryContext.fromJob(job), artifact)
+        val adjustedKey = (artifact as? MediaArtifact.Audio)?.quality?.let { ResultKeyFactory.adjustedAudioKey(request.cacheKey, it) }
+        return SingleResult(sender.send(DeliveryContext.fromJob(job), artifact), adjustedKey)
     }
 }

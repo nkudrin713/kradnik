@@ -67,7 +67,7 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     override fun requeueProcessingJobs() = repository.requeueProcessingJobs()
 
     @Transactional
-    override fun complete(jobId: Long, receipt: String) = repository.complete(jobId, receipt) == 1
+    override fun complete(jobId: Long, receipt: String, adjustedKey: String?) = repository.complete(jobId, receipt, adjustedKey) == 1
 
     @Transactional
     override fun fail(jobId: Long, error: String) = repository.fail(jobId, error.take(1000)) == 1

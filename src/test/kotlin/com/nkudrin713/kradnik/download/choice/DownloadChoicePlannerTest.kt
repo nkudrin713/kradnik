@@ -17,8 +17,8 @@ import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.MediaSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
-import com.nkudrin713.kradnik.download.source.SourceAdapter
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -161,7 +161,7 @@ class DownloadChoicePlannerTest {
     }
 
     private val sources = mockk<SourceRegistry>()
-    private val adapter = mockk<SourceAdapter>()
+    private val adapter = mockk<MediaSourceAdapter>()
     private val uploadLimits = TelegramUploadLimits(2_000_000_000, localMode = true)
     private val playlistPlanner = mockk<PlaylistChoicePlanner>()
     private val availability = mockk<PlatformAvailability>(relaxed = true)

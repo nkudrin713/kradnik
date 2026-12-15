@@ -14,6 +14,7 @@ import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedSource
+import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
@@ -34,7 +35,8 @@ import java.nio.file.Path
 class YouTubeSourceAdapter(
     private val ytDlp: YtDlpService,
     @Value($$"${download.youtube.po-token-provider-url:}") private val poTokenProviderUrl: String = "",
-) : PlaylistSourceAdapter {
+) : SingleSourceAdapter,
+    PlaylistSourceAdapter {
     override val platform = DownloadPlatform.YOUTUBE
     override fun supports(url: String): Boolean = isYouTubeHost(url)
     override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan {

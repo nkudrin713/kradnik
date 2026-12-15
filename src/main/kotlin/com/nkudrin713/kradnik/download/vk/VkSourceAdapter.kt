@@ -18,6 +18,7 @@ import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
+import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
@@ -39,7 +40,9 @@ internal const val VK_VIDEO_PRESET = "vk_mobile_video"
 internal const val VK_AUDIO_PRESET = "vk_audio"
 
 @Component
-class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMediaDownloader, private val ytDlp: YtDlpService) : PostSourceAdapter {
+class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMediaDownloader, private val ytDlp: YtDlpService) :
+    SingleSourceAdapter,
+    PostSourceAdapter {
     override val platform = DownloadPlatform.VK
     override fun supports(url: String): Boolean = isVkHost(url)
     override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)

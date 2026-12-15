@@ -31,6 +31,7 @@ import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
+import com.nkudrin713.kradnik.download.platform.UnsupportedPlatformException
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
@@ -56,6 +57,7 @@ import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
+import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
@@ -271,6 +273,40 @@ class SourceBoundaryTest {
     }
 
     @Test
+    fun standaloneVideoDoesNotRequirePostOrPlaylistSupport(@TempDir directory: Path) = runTest {
+        val platform = DownloadPlatform.VK
+        val source = mockk<SingleSourceAdapter>()
+        every { source.platform } returns platform
+        val request = SourceRequest(SourceRef(platform, "https://fixture.test/video", "https://fixture.test/video"), DownloadSettings("native", "opaque"))
+        val prepared = mockk<PreparedSource>()
+        val file = DownloadedFile(directory.resolve("video.mp4"), 10)
+        coEvery { source.prepare(request) } returns prepared
+        coEvery { source.download(request, SourceMediaType.VIDEO, prepared, directory) } returns file
+
+        val sources = SourceRegistry(listOf(source))
+        assertEquals(file, sources.download(request, SourceMediaType.VIDEO, sources.prepare(request), directory))
+        coVerify(exactly = 1) { source.prepare(request) }
+    }
+
+    @Test
+    fun postOnlySourceRejectsStandaloneDownloads(@TempDir directory: Path) = runTest {
+        val source = FixturePostSource()
+        val sources = SourceRegistry(listOf(source))
+        val failure = assertFailsWith<DownloadFailure> {
+            sources.download(source.spec.source, SourceMediaType.VIDEO, source.prepared, directory)
+        }
+        assertEquals(DownloadFailureReason.METADATA_UNAVAILABLE, failure.reason)
+        assertTrue(source.downloadedReferences.isEmpty())
+    }
+
+    @Test
+    fun playlistOnlySourceRejectsMediaResolutionBeforePreparation() {
+        val sources = SourceRegistry(listOf(FixtureSource()))
+        assertFailsWith<UnsupportedPlatformException> { sources.resolve("https://fixture.test/list") }
+        assertFailsWith<DownloadFailure> { sources.media(DownloadPlatform.VK) }
+    }
+
+    @Test
     fun duplicateRegistrationFailsInsteadOfReplacingAnAdapter() {
         val source = FixtureSource()
         assertFailsWith<IllegalArgumentException> { SourceRegistry(listOf(source, source)) }
@@ -340,7 +376,6 @@ class SourceBoundaryTest {
             }
         }
         override suspend fun prepare(request: SourceRequest): PreparedSource = prepared
-        override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile = error("No standalone downloads")
         override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
             val reference = prepared.post.items[index].reference
             downloadedReferences += reference
@@ -355,10 +390,6 @@ class SourceBoundaryTest {
         var downloaded = false
         var failure: DownloadFailure? = null
         override fun supports(url: String): Boolean = url.startsWith("https://fixture.test/")
-        override fun resolve(url: String): PlatformDownloadSpecs = error("This fixture only supplies playlists")
-        override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = error("No single media choices")
-        override suspend fun prepare(request: SourceRequest): PreparedSource = error("No single media")
-        override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile = error("No single media")
         override suspend fun playlist(url: String, audioQuality: String): PlaylistPlan {
             quality = audioQuality
             return PlaylistPlan(

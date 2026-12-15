@@ -18,7 +18,7 @@ import java.math.RoundingMode
 
 @Component
 class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: SourceRegistry) {
-    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.adapter(spec.platform).select(spec, selection)
+    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.media(spec.platform).select(spec, selection)
 
     fun videoOptions(
         spec: SinglePlan,

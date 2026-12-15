@@ -15,6 +15,7 @@ import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
+import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
@@ -29,7 +30,9 @@ import org.springframework.stereotype.Component
 import java.nio.file.Path
 
 @Component
-class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, private val ytDlp: YtDlpService) : PostSourceAdapter {
+class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, private val ytDlp: YtDlpService) :
+    SingleSourceAdapter,
+    PostSourceAdapter {
     override val platform = DownloadPlatform.INSTAGRAM
     override fun supports(url: String): Boolean = isInstagramHost(url)
     override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)

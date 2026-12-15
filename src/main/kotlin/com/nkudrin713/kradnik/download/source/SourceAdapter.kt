@@ -13,10 +13,16 @@ import java.nio.file.Path
 interface SourceAdapter {
     val platform: DownloadPlatform
     fun supports(url: String): Boolean
+}
+
+interface MediaSourceAdapter : SourceAdapter {
     fun resolve(url: String): PlatformDownloadSpecs
     fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan
     suspend fun inspect(request: SourceRequest): PreparedSource = prepare(request)
     suspend fun prepare(request: SourceRequest): PreparedSource
+}
+
+interface SingleSourceAdapter : MediaSourceAdapter {
     suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile
 }
 
@@ -35,7 +41,7 @@ sealed interface MediaSelection {
     data object VideoCollection : MediaSelection
 }
 
-interface PostSourceAdapter : SourceAdapter {
+interface PostSourceAdapter : MediaSourceAdapter {
     suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile
 }
 

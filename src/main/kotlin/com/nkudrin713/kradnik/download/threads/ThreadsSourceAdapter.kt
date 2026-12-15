@@ -17,6 +17,7 @@ import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
+import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
@@ -35,7 +36,8 @@ import java.nio.file.Path
 class ThreadsSourceAdapter(
     private val ytDlp: YtDlpService,
     @Value($$"${download.yt-dlp.plugin-directory:yt-dlp-plugins}") private val pluginDirectory: String = "yt-dlp-plugins",
-) : PostSourceAdapter {
+) : SingleSourceAdapter,
+    PostSourceAdapter {
     override val platform = DownloadPlatform.THREADS
     override fun supports(url: String): Boolean = isThreadsHost(url)
     override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)

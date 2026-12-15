@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.SourceAdmission
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
+import com.nkudrin713.kradnik.download.requireMedia
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -30,10 +31,10 @@ class DownloadChoicePlanner(
         val source = sources.forUrl(url)
         availability.requireEnabled(source.platform)
         playlistPlanner.planOrNull(source, url, language)?.let { return it }
-        var specs = source.resolve(url)
+        var specs = source.requireMedia().resolve(url)
         val prepared = extractCatalog(specs.video, language)
         val metadata = prepared.metadata
-        prepared.canonicalUrl?.let { specs = sources.forUrl(it).resolve(it) }
+        prepared.canonicalUrl?.let { specs = sources.forUrl(it).requireMedia().resolve(it) }
         val options = if (prepared is PreparedPostSource) posts.options(specs, prepared, language) else standard.options(specs, metadata, language)
         if (options.isEmpty()) throw DownloadChoicePlanningException(messages.text(language, MessageKey.ERROR_NO_OPTIONS))
         return DownloadChoicePlan(

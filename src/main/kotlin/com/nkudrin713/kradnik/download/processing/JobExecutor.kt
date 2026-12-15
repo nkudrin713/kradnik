@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -17,15 +18,14 @@ class JobExecutor(
     private val playlist: PlaylistJobProcessor,
     private val lifecycle: JobLifecycle,
     private val cleaner: WorkDirCleaner,
-    private val progress: JobProgressFactory,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     suspend fun process(job: DownloadJob) {
         try {
             if (!lifecycle.isProcessing(job)) return
-            val finish = deliver(job) ?: return
-            lifecycle.record(job, finish)
+            val result = deliver(job) ?: return
+            lifecycle.record(job) { lifecycle.complete(job, result) }
         } catch (error: CancellationException) {
             currentCoroutineContext().ensureActive()
             if (lifecycle.isUserCancelled(job)) return
@@ -39,19 +39,12 @@ class JobExecutor(
         }
     }
 
-    private suspend fun deliver(job: DownloadJob): (suspend () -> Boolean)? {
+    private suspend fun deliver(job: DownloadJob): DeliveryResult? {
         val directory = lazy { cleaner.create(job.id) }
         try {
             return when (val plan = job.spec) {
-                is SinglePlan -> {
-                    val result = single.cached(job, plan) ?: single.download(job, plan, directory.value, progress.forJob(job))
-                    suspend { lifecycle.complete(job, result.receipt, adjustedKey = result.adjustedKey) }
-                }
-
-                is PlaylistPlan -> {
-                    val result = playlist.download(job, plan, directory.value, progress.forJob(job)) ?: return null
-                    suspend { lifecycle.complete(job, result.receipt, result) }
-                }
+                is SinglePlan -> single.cached(job, plan) ?: single.download(job, plan, directory.value, lifecycle.progress(job))
+                is PlaylistPlan -> playlist.download(job, plan, directory.value, lifecycle.progress(job))
             }
         } finally {
             if (directory.isInitialized()) cleaner.deleteRecursively(directory.value)

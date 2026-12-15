@@ -1,7 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
-import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -17,7 +17,7 @@ class PlaylistJobProcessor(
     private val telegramDelivery: AudioMessagesPlaylistWorkflow,
     private val zipDelivery: ZipPlaylistWorkflow,
 ) {
-    suspend fun download(job: DownloadJob, request: PlaylistPlan, directory: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    suspend fun download(job: DownloadJob, request: PlaylistPlan, directory: Path, progress: JobProgress): DeliveryResult.Playlist? {
         val context = DeliveryContext.fromJob(job)
         require(context is DeliveryContext.Chat) { "Playlists require a chat destination" }
         progress.update(DownloadPhase.DOWNLOADING)

@@ -227,6 +227,6 @@ class ZipPlaylistDeliveryTest {
         val cleaner = WorkDirCleaner(root.toString())
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true))
         val zip = ZipPlaylistWorkflow(jobs, downloader, builder, TelegramPlaylistSender(sender, TelegramBotProperties(token = "test")), TelegramUploadLimits(limit), cleaner, PlaylistWorkspaceBudget(TelegramUploadLimits(limit)), timeout = timeout)
-        return JobExecutor(mockk(), PlaylistJobProcessor(mockk(), zip), JobLifecycle(jobs, progress, testSourceRegistry()), cleaner, JobProgressFactory(progress))
+        return JobExecutor(mockk(), PlaylistJobProcessor(mockk(), zip), JobLifecycle(jobs, progress, testSourceRegistry()), cleaner)
     }
 }

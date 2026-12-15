@@ -21,7 +21,7 @@ class PlaylistProgressTrackerTest {
         tracker.finished(entries[1])
         val summary = tracker.summary("receipt")
         assertEquals(2, summary.successfulCount)
-        assertEquals(1, summary.failedCount)
+        assertEquals(1, summary.failures.size)
         assertEquals(listOf(saved.last()), summary.failures)
     }
 

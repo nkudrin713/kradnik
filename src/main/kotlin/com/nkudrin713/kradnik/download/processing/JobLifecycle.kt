@@ -1,7 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.SourceRegistry
-import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
@@ -9,7 +9,10 @@ import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
 import com.nkudrin713.kradnik.download.playlist.PlaylistOperationException
 import com.nkudrin713.kradnik.download.playlist.playlistSummary
+import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobNotifications
+import com.nkudrin713.kradnik.download.progress.JobProgress
+import com.nkudrin713.kradnik.download.progress.PlaylistProgress
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.observability.BotTelemetry
 import com.nkudrin713.kradnik.observability.RuntimeError
@@ -29,13 +32,29 @@ import kotlin.time.Duration.Companion.seconds
 class JobLifecycle(private val jobs: JobStore, private val notifications: JobNotifications, private val sources: SourceRegistry, private val telemetry: BotTelemetry = BotTelemetry.NONE) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    fun progress(job: DownloadJob): JobProgress {
+        val delivery = notifications.forJob(job)
+        return object : JobProgress {
+            override fun update(phase: DownloadPhase) {
+                telemetry.phase(job.id, phase)
+                delivery.update(phase)
+            }
+
+            override fun playlist(progress: PlaylistProgress) = delivery.playlist(progress)
+        }
+    }
+
     suspend fun isProcessing(job: DownloadJob): Boolean = jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING
 
-    fun complete(job: DownloadJob, receipt: String, summary: PlaylistDeliveryResult? = null, adjustedKey: String? = null): Boolean {
-        if (!jobs.complete(job.id, receipt, adjustedKey)) return false
+    fun complete(job: DownloadJob, result: DeliveryResult): Boolean {
+        val adjustedKey = (result as? DeliveryResult.Single)?.adjustedKey
+        if (!jobs.complete(job.id, result.receipt, adjustedKey)) return false
         logger.info("JOB[{}] completed", job.id)
         notify(job) {
-            if (summary == null) notifications.completed(job) else notifications.playlistSummary(job, sources.playlistSummary(job.playlistPlan(), summary.successfulCount, summary.failures))
+            when (result) {
+                is DeliveryResult.Single -> notifications.completed(job)
+                is DeliveryResult.Playlist -> notifications.playlistSummary(job, sources.playlistSummary(job.playlistPlan(), result.successfulCount, result.failures))
+            }
         }
         return true
     }

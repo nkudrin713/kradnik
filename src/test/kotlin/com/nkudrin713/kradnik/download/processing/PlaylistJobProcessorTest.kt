@@ -4,8 +4,8 @@ import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
@@ -115,7 +115,7 @@ class PlaylistJobProcessorTest {
         val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, cache, WorkDirCleaner(root.toString()))
         coEvery { fileSender.sendAudioBatch(any(), any()) } returns listOf("last")
         val result = workflow.run(1, plan, saved, DeliveryContext.Chat(20), root, JobProgress {})
-        assertEquals(PlaylistDeliveryResult(2, 1, "playlist:2", listOf(saved.last())), result)
+        assertEquals(DeliveryResult.Playlist("playlist:2", 2, listOf(saved.last())), result)
         coVerify(exactly = 1) { fileSender.sendAudioBatch(any(), listOf(PlaylistTrack(12, "last", "Title"))) }
         verify(exactly = 1) { jobs.confirmPlaylistBatch(1, setOf(12)) }
         coVerify(exactly = 0) { fileSender.checkStorage() }
@@ -250,7 +250,7 @@ class PlaylistJobProcessorTest {
         val cleaner = WorkDirCleaner(root.toString())
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true))
         val audio = delivery ?: AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry(ytDlp)), fileSender, cache, cleaner)
-        return JobExecutor(mockk(), PlaylistJobProcessor(audio, mockk()), JobLifecycle(jobs, progress, testSourceRegistry()), cleaner, JobProgressFactory(progress))
+        return JobExecutor(mockk(), PlaylistJobProcessor(audio, mockk()), JobLifecycle(jobs, progress, testSourceRegistry()), cleaner)
     }
 
     @Test
@@ -262,7 +262,7 @@ class PlaylistJobProcessorTest {
             id = 1,
             spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
         )
-        coEvery { delivery.run(1, any(), any(), any(), any(), any()) } returns PlaylistDeliveryResult(1, 1, "playlist:1")
+        coEvery { delivery.run(1, any(), any(), any(), any(), any()) } returns DeliveryResult.Playlist("playlist:1", 1, listOf(PlaylistAudioResult(2, error = "unavailable")))
         every { jobs.complete(job.id, "playlist:1") } returns false
         processor(delivery).process(job)
 

@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.SourceRegistry
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
@@ -8,7 +9,9 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
+import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobNotifications
+import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testSourceRegistry
@@ -23,6 +26,8 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -30,6 +35,27 @@ class JobLifecycleTest {
     private val jobs = mockk<JobStore>(relaxed = true)
     private val sender = mockk<TelegramSender>(relaxed = true)
     private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true)), testSourceRegistry())
+
+    @Test
+    fun everyWorkflowPhaseReachesTelemetryIndependentlyOfTelegramDelivery() {
+        val phases = mutableListOf<Pair<Long, DownloadPhase>>()
+        val telemetry = object : BotTelemetry {
+            override fun phase(jobId: Long, phase: DownloadPhase) {
+                phases += jobId to phase
+            }
+        }
+        val notifications = mockk<JobNotifications>()
+        val lifecycle = JobLifecycle(jobs, notifications, testSourceRegistry(), telemetry)
+        val delivered = mutableListOf<DownloadPhase>()
+        every { notifications.forJob(any()) } returns JobProgress { delivered += it }
+        val progress = lifecycle.progress(DownloadJob(recipient = JobRecipient(0, 0), id = 42, spec = testSpec()))
+        DownloadPhase.entries.forEach(progress::update)
+        assertEquals(DownloadPhase.entries.toList(), delivered)
+        assertEquals(DownloadPhase.entries.map { 42L to it }, phases)
+        every { notifications.forJob(any()) } returns JobProgress { throw IllegalStateException("delivery failed") }
+        assertFailsWith<IllegalStateException> { lifecycle.progress(DownloadJob(recipient = JobRecipient(0, 0), id = 43, spec = testSpec())).update(DownloadPhase.UPLOADING) }
+        assertEquals(43L to DownloadPhase.UPLOADING, phases.last())
+    }
 
     @Test
     fun onlyRecordedFailuresContributeToJobStatistics() = runTest {
@@ -54,7 +80,7 @@ class JobLifecycleTest {
         every { notifications.completed(job) } throws IllegalStateException("notification unavailable")
         every { jobs.complete(job.id, "receipt") } returns true
 
-        assertTrue(JobLifecycle(jobs, notifications, testSourceRegistry()).complete(job, "receipt"))
+        assertTrue(JobLifecycle(jobs, notifications, testSourceRegistry()).complete(job, DeliveryResult.Single("receipt")))
 
         verify(exactly = 1) { notifications.completed(job) }
         verify(exactly = 0) { jobs.fail(any(), any()) }
@@ -66,7 +92,7 @@ class JobLifecycleTest {
         every { jobs.fail(job.id, any()) } returns false
         every { jobs.complete(job.id, any()) } returns false
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "limit"))
-        assertFalse(lifecycle.complete(job, "file"))
+        assertFalse(lifecycle.complete(job, DeliveryResult.Single("file")))
         verify(exactly = 0) { sender.editStatus(any<Long>(), any(), any(), any()) }
         verify(exactly = 0) { sender.editFailure(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { sender.deleteMessage(any(), any()) }

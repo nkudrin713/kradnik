@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistItemState
@@ -45,7 +45,7 @@ class PlaylistProgressTracker(
     }
 
     /** Read only after all item workers have joined. */
-    fun summary(receipt: String) = PlaylistDeliveryResult(successful, failed.size, receipt, failures)
+    fun summary(receipt: String) = DeliveryResult.Playlist(receipt, successful, failures)
 
     private fun emit(longWait: Boolean = false) {
         progress.playlist(PlaylistProgress(entries.size, successful, failed.size, active.values.sortedBy { it.position }, longWait))

@@ -3,8 +3,8 @@ package com.nkudrin713.kradnik.download.playlist
 import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
+import com.nkudrin713.kradnik.download.delivery.DeliveryResult
 import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
-import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
@@ -47,7 +47,7 @@ class AudioMessagesPlaylistWorkflow(
      * Returns null if the job is no longer processing before delivery.
      * Fails if no successful files remain. Item directories are cleaned after staging; the caller owns [root].
      */
-    suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext.Chat, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext.Chat, root: Path, progress: JobProgress): DeliveryResult.Playlist? {
         val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries)
         val pending = tracker.pending
         val keys = pending.associate { it.sourceId to entryDownloader.cacheKey(it, request.source) }

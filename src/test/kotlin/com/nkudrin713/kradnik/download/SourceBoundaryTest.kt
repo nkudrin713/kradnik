@@ -42,7 +42,6 @@ import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
 import com.nkudrin713.kradnik.download.processing.DownloadJobProcessor
 import com.nkudrin713.kradnik.download.processing.JobExecutor
 import com.nkudrin713.kradnik.download.processing.JobLifecycle
-import com.nkudrin713.kradnik.download.processing.JobProgressFactory
 import com.nkudrin713.kradnik.download.processing.PlaylistJobProcessor
 import com.nkudrin713.kradnik.download.progress.JobNotifications
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -111,7 +110,7 @@ class SourceBoundaryTest {
 
         every { store.statusOf(41) } returns DownloadJobStatus.PROCESSING
         val single = DownloadJobProcessor(media, cache, delivery, engine)
-        JobExecutor(single, mockk(), JobLifecycle(store, notifications, engine), WorkDirCleaner(directory.toString()), JobProgressFactory(notifications)).process(job)
+        JobExecutor(single, mockk(), JobLifecycle(store, notifications, engine), WorkDirCleaner(directory.toString())).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)
         verify(exactly = 1) { store.complete(41, "custom-post-receipt") }
@@ -169,7 +168,7 @@ class SourceBoundaryTest {
             ZipPlaylistWorkflow(store, downloader, PlaylistZipBuilder(), delivery, limits, cleaner, PlaylistWorkspaceBudget(limits)),
         )
 
-        JobExecutor(mockk(), processor, JobLifecycle(store, notifications, engine), cleaner, JobProgressFactory(notifications)).process(job)
+        JobExecutor(mockk(), processor, JobLifecycle(store, notifications, engine), cleaner).process(job)
 
         assertTrue(source.downloaded)
         verify(exactly = 1) { store.complete(42, "custom-playlist-receipt") }

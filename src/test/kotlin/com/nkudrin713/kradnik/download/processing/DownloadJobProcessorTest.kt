@@ -79,7 +79,6 @@ class DownloadJobProcessorTest {
             mockk(),
             JobLifecycle(jobs, progress, testSourceRegistry()),
             WorkDirCleaner(root.toString()),
-            JobProgressFactory(progress),
         )
     }
 

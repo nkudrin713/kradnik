@@ -23,6 +23,7 @@ enum class DownloadFailureReason {
     DISK_FULL,
     ARCHIVE_FAILED,
     DELIVERY_FAILED,
+    DATABASE_FAILED,
 }
 
 class DownloadRejectedException(message: String) : DownloadFailure(DownloadFailureReason.TOO_LARGE, message)

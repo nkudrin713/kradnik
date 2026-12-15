@@ -14,6 +14,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
@@ -121,6 +122,30 @@ class PlaylistJobProcessorTest {
     }
 
     @Test
+    fun uploadFailureOffersOnlyUnconfirmedAndRetryableTracksWithoutReloading() = runTest {
+        val entries = (1..14).map { PlaylistAudioEntry(it, "id-$it", "url", "Track $it", null) }
+        val job = DownloadJob(
+            recipient = JobRecipient(0, 20),
+            statusAddress = MessageAddress.Chat(20, 22),
+            id = 1,
+            spec = PlaylistPlan(testSpec().source, "key", entries),
+            playlistResults = (1..11).map { PlaylistAudioResult(it, "file-$it") } + listOf(
+                PlaylistAudioResult(12, failure = PlaylistItemFailure.PRIVATE),
+                PlaylistAudioResult(13, failure = PlaylistItemFailure.NETWORK),
+                PlaylistAudioResult(14, "already-sent", state = PlaylistItemState.DELIVERED),
+            ),
+        )
+        every { jobs.fail(1, "second batch") } returns true
+        coEvery { fileSender.sendAudioBatch(any(), any()) } returns List(10) { "sent-$it" } andThenThrows IllegalStateException("second batch")
+
+        processor().process(job)
+
+        verify(exactly = 1) { jobs.confirmPlaylistBatch(1, (1..10).toSet()) }
+        verify(exactly = 0) { jobs.findById(any()) }
+        verify(exactly = 1) { telegram.editPlaylistReport(MessageAddress.Chat(20, 22), any(), 1, job.recipient.language, 2, false, any()) }
+    }
+
+    @Test
     fun rejectedCheckpointStopsBeforeDelivery() = runTest {
         val entry = PlaylistAudioEntry(4, "cached", "url", "Title", null)
         val plan = PlaylistPlan(testSpec().source, "key", listOf(entry))
@@ -223,9 +248,9 @@ class PlaylistJobProcessorTest {
 
     private fun processor(delivery: AudioMessagesPlaylistWorkflow? = null): JobExecutor {
         val cleaner = WorkDirCleaner(root.toString())
-        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
+        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true))
         val audio = delivery ?: AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry(ytDlp)), fileSender, cache, cleaner)
-        return JobExecutor(mockk(), PlaylistJobProcessor(audio, mockk()), JobLifecycle(jobs, progress), cleaner, JobProgressFactory(progress))
+        return JobExecutor(mockk(), PlaylistJobProcessor(audio, mockk()), JobLifecycle(jobs, progress, testSourceRegistry()), cleaner, JobProgressFactory(progress))
     }
 
     @Test

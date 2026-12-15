@@ -1,26 +1,20 @@
 package com.nkudrin713.kradnik.download.telegram
 
-import com.nkudrin713.kradnik.download.SourceRegistry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.progress.FailedTrack
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 
 /** Bounds encoded HTML as well as visible text; every chunk has complete links and original positions. */
-class PlaylistFailureReport(private val messages: Messages, private val engine: SourceRegistry) {
-    fun render(header: String, entries: List<PlaylistAudioEntry>, failures: List<PlaylistAudioResult>, language: BotLanguage): List<String> {
-        val byPosition = entries.associateBy { it.position }
+class PlaylistFailureReport(private val messages: Messages) {
+    fun render(header: String, failures: List<FailedTrack>, language: BotLanguage): List<String> {
         val chunks = mutableListOf<String>()
         var chunk = escape(header)
-        failures.sortedBy { it.position }.forEach { failure ->
-            val entry = byPosition[failure.position] ?: return@forEach
+        failures.forEach { entry ->
             val title = entry.title.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")
                 .let { it.substring(0, it.offsetByCodePoints(0, minOf(160, it.codePointCount(0, it.length)))) }
-            val url = engine.playlistSource(entry.platform).playlistItemUrl(entry)
-            val reason = failure.failure ?: PlaylistItemFailure.UNKNOWN
-            val line = "${entry.position}. <a href=\"${escape(url)}\">${escape(title)}</a>\n${escape(messages.text(language, reason.message))}"
+            val line = "${entry.position}. <a href=\"${escape(entry.url)}\">${escape(title)}</a>\n${escape(messages.text(language, entry.reason.message))}"
             if (chunk.length + line.length + 2 > 3500) {
                 chunks += chunk
                 chunk = ""

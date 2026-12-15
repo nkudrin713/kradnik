@@ -111,7 +111,7 @@ class SourceBoundaryTest {
 
         every { store.statusOf(41) } returns DownloadJobStatus.PROCESSING
         val single = DownloadJobProcessor(media, cache, delivery, engine)
-        JobExecutor(single, mockk(), JobLifecycle(store, notifications), WorkDirCleaner(directory.toString()), JobProgressFactory(notifications)).process(job)
+        JobExecutor(single, mockk(), JobLifecycle(store, notifications, engine), WorkDirCleaner(directory.toString()), JobProgressFactory(notifications)).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)
         verify(exactly = 1) { store.complete(41, "custom-post-receipt") }
@@ -169,7 +169,7 @@ class SourceBoundaryTest {
             ZipPlaylistWorkflow(store, downloader, PlaylistZipBuilder(), delivery, limits, cleaner, PlaylistWorkspaceBudget(limits)),
         )
 
-        JobExecutor(mockk(), processor, JobLifecycle(store, notifications), cleaner, JobProgressFactory(notifications)).process(job)
+        JobExecutor(mockk(), processor, JobLifecycle(store, notifications, engine), cleaner, JobProgressFactory(notifications)).process(job)
 
         assertTrue(source.downloaded)
         verify(exactly = 1) { store.complete(42, "custom-playlist-receipt") }

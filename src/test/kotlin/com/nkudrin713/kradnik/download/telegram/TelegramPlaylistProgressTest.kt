@@ -1,8 +1,6 @@
 package com.nkudrin713.kradnik.download.telegram
 
-import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.JobRecipient
@@ -12,7 +10,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
-import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
+import com.nkudrin713.kradnik.download.playlist.playlistSummary
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.PlaylistProgress
 import com.nkudrin713.kradnik.download.service.JobStore
@@ -38,9 +36,10 @@ class TelegramPlaylistProgressTest {
             id = 1,
             spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
         )
-        val progress = TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry()).forJob(job)
+        val progress = TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true)).forJob(job)
         val state = PlaylistProgress(44, 0, 0, listOf(PlaylistAudioEntry(1, "id", "url", "Long recording", 7200)), true)
         repeat(3) { progress.playlist(state) }
+        verify(exactly = 0) { jobs.statusOf(1) }
         val warning = telegramMessages().text(job.recipient.language, MessageKey.PLAYLIST_LONG_WARNING)
         verify(exactly = 0) { sender.sendMessage(any(), any()) }
         verify(exactly = 1) { sender.editPlaylistProgress(MessageAddress.Chat(10, 20), match { it.endsWith("\n\n$warning") && it.contains("Long recording") }, 1, job.recipient.language, any()) }
@@ -62,7 +61,7 @@ class TelegramPlaylistProgressTest {
                 id = 1,
                 spec = PlaylistPlan(source = testSpec().source, entries = emptyList(), cacheKey = testSpec().cacheKey),
             )
-            val progress = TelegramJobProgress(sender, messages, jobs, mockk(relaxed = true), testSourceRegistry()).forJob(job)
+            val progress = TelegramJobProgress(sender, messages, jobs, mockk(relaxed = true)).forJob(job)
             val state = PlaylistProgress(1, 0, 0, emptyList())
             progress.playlist(state)
             progress.playlist(state.copy(longWait = true))
@@ -87,12 +86,7 @@ class TelegramPlaylistProgressTest {
                     id = 1,
                     spec = PlaylistPlan(source = testSpec().source, deliveryMode = mode, entries = emptyList(), cacheKey = testSpec().cacheKey),
                 )
-                val completion = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES) {
-                    "playlist:$count"
-                } else {
-                    "zip"
-                }
-                TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true), testSourceRegistry()).playlistSummary(job, PlaylistDeliveryResult(count, 0, completion))
+                TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true)).playlistSummary(job, testSourceRegistry().playlistSummary(job.playlistPlan(), count, emptyList()))
                 val expected = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES && count > 1) 1 else 0
                 verify(exactly = expected) { sender.sendMessage(10, messages.text(job.recipient.language, MessageKey.PLAYLIST_PLAYBACK_HINT)) }
             }
@@ -114,10 +108,10 @@ class TelegramPlaylistProgressTest {
                     cacheKey = testSpec().cacheKey,
                 ),
             )
-            val progress = TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true), testSourceRegistry())
+            val progress = TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true))
 
             progress.completed(job)
-            progress.playlistSummary(job, PlaylistDeliveryResult(1, 0, "playlist:1"))
+            progress.playlistSummary(job, testSourceRegistry().playlistSummary(job.playlistPlan(), 1, emptyList()))
 
             verify(exactly = 0) { sender.deleteMessage(any(), any()) }
             verify(exactly = 1) {
@@ -145,7 +139,7 @@ class TelegramPlaylistProgressTest {
         )
         val failure = PlaylistAudioResult(2, failure = PlaylistItemFailure.TIMEOUT)
 
-        TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true), testSourceRegistry()).playlistSummary(job, PlaylistDeliveryResult(1, 1, "playlist:1", listOf(failure)))
+        TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true)).playlistSummary(job, testSourceRegistry().playlistSummary(job.playlistPlan(), 1, listOf(failure)))
 
         verify(exactly = 1) {
             sender.editPlaylistReport(
@@ -173,9 +167,9 @@ class TelegramPlaylistProgressTest {
             spec = PlaylistPlan(source = testSpec().source, entries = listOf(entry), cacheKey = testSpec().cacheKey),
         )
 
-        TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true), testSourceRegistry()).playlistFailure(
+        TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true)).playlistSummary(
             job,
-            PlaylistEmptyException(listOf(PlaylistAudioResult(1, failure = PlaylistItemFailure.TIMEOUT))),
+            testSourceRegistry().playlistSummary(job.playlistPlan(), 0, listOf(PlaylistAudioResult(1, failure = PlaylistItemFailure.TIMEOUT))),
         )
 
         verify(exactly = 1) {
@@ -207,9 +201,9 @@ class TelegramPlaylistProgressTest {
             ),
         )
 
-        TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true), testSourceRegistry()).playlistFailure(
+        TelegramJobProgress(sender, messages, mockk(), mockk(relaxed = true)).playlistSummary(
             job,
-            PlaylistEmptyException(listOf(PlaylistAudioResult(1, failure = PlaylistItemFailure.GEO_BLOCKED))),
+            testSourceRegistry().playlistSummary(job.playlistPlan(), 0, listOf(PlaylistAudioResult(1, failure = PlaylistItemFailure.GEO_BLOCKED))),
         )
 
         verify(exactly = 1) {

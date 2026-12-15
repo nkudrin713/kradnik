@@ -13,12 +13,15 @@ import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.localization.BotLanguage
+import com.nkudrin713.kradnik.observability.BotTelemetry
+import com.nkudrin713.kradnik.observability.RuntimeError
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
 import com.nkudrin713.kradnik.telegram.TelegramSender
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -26,7 +29,23 @@ import kotlin.test.assertTrue
 class JobLifecycleTest {
     private val jobs = mockk<JobStore>(relaxed = true)
     private val sender = mockk<TelegramSender>(relaxed = true)
-    private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry()))
+    private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true)), testSourceRegistry())
+
+    @Test
+    fun onlyRecordedFailuresContributeToJobStatistics() = runTest {
+        val telemetry = mockk<BotTelemetry>(relaxed = true)
+        val notifications = mockk<JobNotifications>(relaxed = true)
+        val lifecycle = JobLifecycle(jobs, notifications, testSourceRegistry(), telemetry)
+        val job = DownloadJob(recipient = JobRecipient(0, 2), id = 1, spec = testSpec())
+        every { jobs.fail(1, any()) } returnsMany listOf(false, true, true)
+        lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "cancelled first"))
+        lifecycle.fail(job, DownloadFailure(DownloadFailureReason.DELIVERY_FAILED, "private video"))
+        lifecycle.fail(job, java.sql.SQLException("connection lost"))
+        verify(exactly = 0) { telemetry.error(RuntimeError.JOB_SIZE) }
+        verify(exactly = 1) { telemetry.error(RuntimeError.JOB_DELIVERY) }
+        verify(exactly = 1) { telemetry.error(RuntimeError.JOB_DATABASE) }
+        verify { notifications.failed(job, DownloadFailureReason.DATABASE_FAILED, 0) }
+    }
 
     @Test
     fun notificationExceptionDoesNotUndoConfirmedDelivery() {
@@ -35,7 +54,7 @@ class JobLifecycleTest {
         every { notifications.completed(job) } throws IllegalStateException("notification unavailable")
         every { jobs.complete(job.id, "receipt") } returns true
 
-        assertTrue(JobLifecycle(jobs, notifications).complete(job, "receipt"))
+        assertTrue(JobLifecycle(jobs, notifications, testSourceRegistry()).complete(job, "receipt"))
 
         verify(exactly = 1) { notifications.completed(job) }
         verify(exactly = 0) { jobs.fail(any(), any()) }
@@ -54,7 +73,7 @@ class JobLifecycleTest {
     }
 
     @Test
-    fun sourceFailureHasDifferentSingleAndPlaylistPresentation() {
+    fun sourceFailurePublishesOneActionableStatusForSinglesAndPlaylists() {
         val single = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
         val playlist = DownloadJob(
             recipient = JobRecipient(0, 2),
@@ -67,7 +86,7 @@ class JobLifecycleTest {
         lifecycle.fail(single, failure)
         lifecycle.fail(playlist, failure)
         verify { sender.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(single.recipient.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), single.recipient.language, 1) }
-        verify { sender.editStatus(MessageAddress.Chat(2, 4), TelegramDownloadStatus.ERROR, playlist.recipient.language) }
+        verify { sender.editFailure(MessageAddress.Chat(2, 4), telegramMessages().text(playlist.recipient.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), playlist.recipient.language, playlist.id) }
     }
 
     @Test

@@ -3,6 +3,10 @@ const $ = id => document.getElementById(id);
 const categories = {single: 'Обычные скачивания', playlist_audio: 'Плейлисты'};
 const states = {IDLE: 'Свободен', BUSY: 'Занят', BACKOFF: 'Пауза после ошибки', STOPPED: 'Остановлен'};
 const phases = {DOWNLOADING: 'Скачивание', PACKING: 'Упаковка', UPLOADING: 'Отправка'};
+const jobErrors = {
+  JOB_SOURCE: 'Источник', JOB_FORMAT: 'Формат', JOB_SIZE: 'Размер', JOB_PROCESSING: 'Обработка',
+  JOB_STORAGE: 'Хранилище', JOB_DELIVERY: 'Доставка', JOB_DATABASE: 'База данных', JOB_OTHER: 'Прочие сбои заданий'
+};
 const errors = {METADATA: 'Подготовка меню', PLAYLIST_ITEM: 'Треки плейлистов', WORKER: 'Циклы воркеров', METADATA_REJECTED: 'Переполнение очереди меню'};
 let latest, timer, inFlight = false, retry = 2000, csrfReady = false, csrfToken, backupEstimated = false, backupPendingRequest = false, backupRunning = false, backupError = '';
 let databaseSizeNextAt = 0, databaseSizeLoaded = false;
@@ -256,7 +260,7 @@ function renderOutcomes() {
   });
   $('outcome-bars').replaceChildren(...bars);
   const counts = latest.runtime.errors.find(e => e.minutes === minutes)?.counts || {};
-  const activeErrors = Object.entries(errors).filter(([key]) => counts[key] > 0).map(([key, label]) => `${label}: ${counts[key]}`);
+  const activeErrors = Object.entries({...errors, ...jobErrors}).filter(([key]) => counts[key] > 0).map(([key, label]) => `${label}: ${counts[key]}`);
   text('runtime-errors-status', activeErrors.length ? `Ошибки · ${$('window').selectedOptions[0].textContent}: ${activeErrors.join(' · ')}` : '');
   Object.entries(errors).forEach(([key, label]) => {
     let box = document.getElementById(`error-${key}`);

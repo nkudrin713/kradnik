@@ -72,12 +72,12 @@ class DownloadJobProcessorTest {
     private val prepared = YtDlpPreparedSource(mockk<MediaMetadata>(relaxed = true))
 
     private fun processor(preflightService: DownloadPreflightService = preflight): JobExecutor {
-        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
+        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true))
         val media = SingleMediaDownloader(engine, preflightService, AudioDownloader(engine, TelegramUploadLimits(100)), video, mockk(), mockk())
         return JobExecutor(
             DownloadJobProcessor(media, cache, sender, testSourceRegistry()),
             mockk(),
-            JobLifecycle(jobs, progress),
+            JobLifecycle(jobs, progress, testSourceRegistry()),
             WorkDirCleaner(root.toString()),
             JobProgressFactory(progress),
         )

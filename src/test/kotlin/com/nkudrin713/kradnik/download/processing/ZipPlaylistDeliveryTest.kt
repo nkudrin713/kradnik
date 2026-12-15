@@ -21,7 +21,7 @@ import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
 import com.nkudrin713.kradnik.download.testSourceRegistry
-import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
+import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.telegram.TelegramInput
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramSender
@@ -108,7 +108,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads(100)
         processor(limit = 250).process(job)
         verify { jobs.fail(job.id, any()) }
-        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
+        verify { telegram.editFailure(any(), telegramMessages().text(job.recipient.language, MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE), any(), job.recipient.language, job.id) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -118,7 +118,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws YtDlpFileSizeLimitException()
         processor().process(job)
-        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
+        verify { telegram.editFailure(any(), telegramMessages().text(job.recipient.language, MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE), any(), job.recipient.language, job.id) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -189,7 +189,7 @@ class ZipPlaylistDeliveryTest {
             awaitCancellation()
         }
         processor(limit = 10_000).process(job)
-        verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
+        verify { telegram.editFailure(any(), telegramMessages().text(job.recipient.language, MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE), any(), job.recipient.language, job.id) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -225,8 +225,8 @@ class ZipPlaylistDeliveryTest {
 
     private fun processor(limit: Long = 10_000, builder: PlaylistZipBuilder = PlaylistZipBuilder(), timeout: Duration = Duration.ofHours(2)): JobExecutor {
         val cleaner = WorkDirCleaner(root.toString())
-        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
+        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true))
         val zip = ZipPlaylistWorkflow(jobs, downloader, builder, TelegramPlaylistSender(sender, TelegramBotProperties(token = "test")), TelegramUploadLimits(limit), cleaner, PlaylistWorkspaceBudget(TelegramUploadLimits(limit)), timeout = timeout)
-        return JobExecutor(mockk(), PlaylistJobProcessor(mockk(), zip), JobLifecycle(jobs, progress), cleaner, JobProgressFactory(progress))
+        return JobExecutor(mockk(), PlaylistJobProcessor(mockk(), zip), JobLifecycle(jobs, progress, testSourceRegistry()), cleaner, JobProgressFactory(progress))
     }
 }

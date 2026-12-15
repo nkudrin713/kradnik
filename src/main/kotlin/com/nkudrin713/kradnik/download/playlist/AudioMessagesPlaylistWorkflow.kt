@@ -80,13 +80,15 @@ class AudioMessagesPlaylistWorkflow(
             val entry = byPosition.getValue(result.position)
             PlaylistTrack(entry.position, requireNotNull(result.fileId), entry.title, durationSeconds = entry.durationSeconds)
         }
+        var remaining = tracks.size
         val receipt = try {
-            PlaylistBatches(jobs, telegramFileSender).send(jobId, context, tracks)
+            PlaylistBatches(jobs, telegramFileSender).send(jobId, context, tracks) { remaining -= it }
             telegramFileSender.playlistReceipt(successful.size)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            throw PlaylistOperationException(DownloadFailureReason.DELIVERY_FAILED, error)
+            val retryable = PlaylistRetrySelection.entries(request.entries, tracker.failures).size
+            throw PlaylistOperationException(DownloadFailureReason.DELIVERY_FAILED, error, remaining + retryable)
         }
         return tracker.summary(receipt)
     }
@@ -123,7 +125,7 @@ class AudioMessagesPlaylistWorkflow(
 
 /** A confirmed batch is checkpointed before another request can start. */
 internal class PlaylistBatches(private val jobs: JobStore, private val delivery: PlaylistDelivery) {
-    suspend fun send(jobId: Long, context: DeliveryContext.Chat, tracks: List<PlaylistTrack>): List<String> {
+    suspend fun send(jobId: Long, context: DeliveryContext.Chat, tracks: List<PlaylistTrack>, confirmed: (Int) -> Unit = {}): List<String> {
         return tracks.chunked(PlaylistTrack.MAX_BATCH_SIZE).flatMapIndexed { index, batch ->
             if (index > 0) delay(1000)
             currentCoroutineContext().ensureActive()
@@ -133,6 +135,7 @@ internal class PlaylistBatches(private val jobs: JobStore, private val delivery:
             val positions = batch.mapTo(mutableSetOf()) { it.position }
             val saved = jobs.confirmPlaylistBatch(jobId, positions)
             if (!saved) throw CancellationException("Playlist is no longer processing")
+            confirmed(batch.size)
             sent
         }
     }

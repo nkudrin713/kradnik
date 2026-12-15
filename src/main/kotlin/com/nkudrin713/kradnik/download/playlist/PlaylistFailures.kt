@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.playlist
 
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJob
@@ -9,6 +10,18 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistItemState
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
+import com.nkudrin713.kradnik.download.progress.FailedTrack
+import com.nkudrin713.kradnik.download.progress.PlaylistSummary
+
+fun SourceRegistry.playlistSummary(plan: PlaylistPlan, successful: Int, failures: List<PlaylistAudioResult>): PlaylistSummary {
+    val entries = plan.entries.associateBy { it.position }
+    val tracks = failures.sortedBy { it.position }.mapNotNull { failure ->
+        val entry = entries[failure.position] ?: return@mapNotNull null
+        FailedTrack(entry.position, entry.title, playlistSource(entry.platform).playlistItemUrl(entry), failure.failure ?: PlaylistItemFailure.UNKNOWN)
+    }
+    return PlaylistSummary(successful, entries.size, tracks, tracks.count { it.reason.retryable }, plan.deliveryMode == PlaylistDeliveryMode.ZIP)
+}
 
 object PlaylistRetrySelection {
     fun entries(job: DownloadJob): List<PlaylistAudioEntry> {
@@ -32,7 +45,7 @@ object PlaylistRetrySelection {
 
 class PlaylistEmptyException(val failures: List<PlaylistAudioResult>) : IllegalStateException("No playlist items could be downloaded")
 
-class PlaylistOperationException(reason: DownloadFailureReason, cause: Throwable) : DownloadFailure(reason, cause.message ?: cause.javaClass.simpleName, cause)
+class PlaylistOperationException(reason: DownloadFailureReason, cause: Throwable, val retryCount: Int = 0) : DownloadFailure(reason, cause.message ?: cause.javaClass.simpleName, cause)
 
 internal fun DownloadFailure.itemFailure(position: Int) = PlaylistAudioResult(
     position,

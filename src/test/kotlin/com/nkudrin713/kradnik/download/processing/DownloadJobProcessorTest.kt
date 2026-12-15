@@ -20,11 +20,7 @@ import com.nkudrin713.kradnik.download.limit.DownloadPreflightDecision
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.service.JobStore
-import com.nkudrin713.kradnik.download.single.AudioHandler
-import com.nkudrin713.kradnik.download.single.CoverHandler
-import com.nkudrin713.kradnik.download.single.ImagesHandler
-import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
-import com.nkudrin713.kradnik.download.single.VideoHandler
+import com.nkudrin713.kradnik.download.single.SingleMediaDownloader
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.telegram.TelegramFileSender
@@ -77,9 +73,9 @@ class DownloadJobProcessorTest {
 
     private fun processor(preflightService: DownloadPreflightService = preflight): JobExecutor {
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
-        val handlers = SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService, AudioDownloader(engine, TelegramUploadLimits(100))), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk())
+        val media = SingleMediaDownloader(engine, preflightService, AudioDownloader(engine, TelegramUploadLimits(100)), video, mockk(), mockk())
         return JobExecutor(
-            DownloadJobProcessor(handlers, cache, sender, testSourceRegistry()),
+            DownloadJobProcessor(media, cache, sender, testSourceRegistry()),
             mockk(),
             JobLifecycle(jobs, progress),
             WorkDirCleaner(root.toString()),
@@ -367,7 +363,7 @@ class DownloadJobProcessorTest {
 
         processor().process(job)
 
-        coVerify(exactly = 1) { sender.send(any(), any()) }
+        coVerify(exactly = 1) { sender.send(any(), MediaArtifact.Photos(listOf(root.resolve("first.jpg"), root.resolve("second.jpg")))) }
         coVerify(exactly = 0) { video.prepare(any(), any(), any()) }
         verify { jobs.complete(job.id, "file") }
     }

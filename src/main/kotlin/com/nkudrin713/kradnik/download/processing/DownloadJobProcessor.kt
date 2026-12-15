@@ -11,7 +11,7 @@ import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
+import com.nkudrin713.kradnik.download.single.SingleMediaDownloader
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 
@@ -19,7 +19,7 @@ data class SingleResult(val receipt: String, val adjustedKey: String? = null)
 
 @Component
 class DownloadJobProcessor(
-    private val handlers: SingleMediaHandlers,
+    private val media: SingleMediaDownloader,
     private val cache: ResultCache,
     private val sender: MediaDelivery,
     private val sources: SourceRegistry,
@@ -35,7 +35,7 @@ class DownloadJobProcessor(
     }
 
     suspend fun download(job: DownloadJob, request: SinglePlan, directory: Path, progress: JobProgress): SingleResult {
-        val artifact = handlers.forOutput(request.outputType).produce(request, directory, job.id, progress)
+        val artifact = media.produce(request, directory, job.id, progress)
         progress.update(DownloadPhase.UPLOADING)
         val adjustedKey = (artifact as? MediaArtifact.Audio)?.quality?.let { ResultKeyFactory.adjustedAudioKey(request.cacheKey, it) }
         return SingleResult(sender.send(DeliveryContext.fromJob(job), artifact), adjustedKey)

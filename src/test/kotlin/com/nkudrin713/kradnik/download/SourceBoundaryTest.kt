@@ -49,7 +49,7 @@ import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.single.PostHandler
-import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
+import com.nkudrin713.kradnik.download.single.SingleMediaDownloader
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PostOptions
@@ -87,7 +87,7 @@ class SourceBoundaryTest {
         val source = FixturePostSource()
         val engine = SourceRegistry(listOf(source))
         val limits = TelegramUploadLimits(100)
-        val handlers = SingleMediaHandlers(mockk(), mockk(), mockk(), mockk(), PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk()))
+        val media = SingleMediaDownloader(engine, mockk(), mockk(), mockk(), mockk(), PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk()))
         val store = mockk<JobStore>()
         every { store.insert(any()) } answers { firstArg<CreateDownloadJobCommand>().let { DownloadJob(id = 41, spec = it.spec, recipient = it.recipient) } }
         every { store.complete(41, "custom-post-receipt") } returns true
@@ -109,7 +109,7 @@ class SourceBoundaryTest {
         }
 
         every { store.statusOf(41) } returns DownloadJobStatus.PROCESSING
-        val single = DownloadJobProcessor(handlers, cache, delivery, engine)
+        val single = DownloadJobProcessor(media, cache, delivery, engine)
         JobExecutor(single, mockk(), JobLifecycle(store, notifications), WorkDirCleaner(directory.toString()), JobProgressFactory(notifications)).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)

@@ -18,8 +18,8 @@ class PostHandler(
     private val source: SourceRegistry,
     private val preflight: DownloadPreflightService,
     private val videoPreparer: TelegramVideoPreparer,
-) : SingleMediaHandler {
-    override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
+) {
+    suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
         val prepared = source.preparePost(request)
         progress.update(DownloadPhase.DOWNLOADING)
         var totalBytes = 0L

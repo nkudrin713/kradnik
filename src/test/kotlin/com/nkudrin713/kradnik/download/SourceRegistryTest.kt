@@ -18,7 +18,7 @@ import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.single.CoverHandler
+import com.nkudrin713.kradnik.download.single.SingleMediaDownloader
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
@@ -84,7 +84,7 @@ class SourceRegistryTest {
         coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns metadata
         coEvery { coverDownloader.download(thumbnailUrl, outputDir) } returns file
 
-        assertEquals(MediaArtifact.Document(file.file), coverHandler().produce(spec, outputDir, 1, JobProgress {}))
+        assertEquals(MediaArtifact.Document(file.file), downloader().produce(spec, outputDir, 1, JobProgress {}))
     }
 
     @Test
@@ -95,7 +95,7 @@ class SourceRegistryTest {
         }
 
         assertFailsWith<IllegalArgumentException> {
-            coverHandler().produce(spec, Path.of("/tmp/cover"), 1, JobProgress {})
+            downloader().produce(spec, Path.of("/tmp/cover"), 1, JobProgress {})
         }
     }
 
@@ -183,9 +183,9 @@ class SourceRegistryTest {
         assertSame(fallbackError, error.suppressed.single())
     }
 
-    private fun coverHandler(): CoverHandler {
+    private fun downloader(): SingleMediaDownloader {
         val limits = TelegramUploadLimits(1000)
-        return CoverHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), coverDownloader)
+        return SingleMediaDownloader(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk(), mockk(), coverDownloader, mockk())
     }
 
     private fun spec(

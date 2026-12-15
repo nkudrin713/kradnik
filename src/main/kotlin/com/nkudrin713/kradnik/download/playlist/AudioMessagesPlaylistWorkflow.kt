@@ -47,7 +47,7 @@ class AudioMessagesPlaylistWorkflow(
      * Returns null if the job is no longer processing before delivery.
      * Fails if no successful files remain. Item directories are cleaned after staging; the caller owns [root].
      */
-    suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext.Chat, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries)
         val pending = tracker.pending
         val keys = pending.associate { it.sourceId to entryDownloader.cacheKey(it, request.source) }
@@ -123,7 +123,7 @@ class AudioMessagesPlaylistWorkflow(
 
 /** A confirmed batch is checkpointed before another request can start. */
 internal class PlaylistBatches(private val jobs: JobStore, private val delivery: PlaylistDelivery) {
-    suspend fun send(jobId: Long, context: DeliveryContext, tracks: List<PlaylistTrack>): List<String> {
+    suspend fun send(jobId: Long, context: DeliveryContext.Chat, tracks: List<PlaylistTrack>): List<String> {
         return tracks.chunked(PlaylistTrack.MAX_BATCH_SIZE).flatMapIndexed { index, batch ->
             if (index > 0) delay(1000)
             currentCoroutineContext().ensureActive()

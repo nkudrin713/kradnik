@@ -36,7 +36,7 @@ class TelegramPostSenderTest {
     fun sendsFreshAndCachedTextOnlyPostsWithTheNormalTextLimits() = runTest {
         val requests = mutableListOf<SendMessage>()
         coEvery { api.executeIo(capture(requests), any()) } returns BotUtils.fromJson("""{"ok":true,"result":{"message_id":99}}""", SendResponse::class.java)
-        val context = DeliveryContext(100, 200, postText = "Unrelated menu text")
+        val context = DeliveryContext.Chat(100, 200, postText = "Unrelated menu text")
         val text = "я".repeat(4095) + "😀tail"
         assertEquals(emptyList(), sender().send(context, emptyList(), text))
         assertEquals(text, requests.joinToString("") { it.parameters["text"] as String })
@@ -60,7 +60,7 @@ class TelegramPostSenderTest {
         coEvery { probe.probe(items[1].file) } returns VideoMetadata(720, 1280, null, null, durationSeconds = 8)
         coEvery { api.executeIo(capture(request), any()) } returns groupResponse(items.map { it.kind })
 
-        val ids = sender().send(DeliveryContext(100, 200, postText = caption), items)
+        val ids = sender().send(DeliveryContext.Chat(100, 200, postText = caption), items)
 
         assertEquals(items.map { it.kind }, ids.map { it.kind })
         assertEquals(listOf("file-0", "file-1", "file-2"), ids.map { it.fileId })
@@ -89,7 +89,7 @@ class TelegramPostSenderTest {
             val size = media(firstArg()).size()
             groupResponse(items.drop(offset).take(size).map { it.kind }, offset).also { offset += size }
         }
-        val result = sender().sendCached(DeliveryContext(100, 200, postText = "caption"), items)
+        val result = sender().sendCached(DeliveryContext.Chat(100, 200, postText = "caption"), items)
         assertEquals(if (count == 11) listOf(9, 2) else listOf(10, 10), requests.map { media(it).size() })
         assertEquals(items.map { it.fileId }, requests.flatMap { media(it).map { value -> value.path("media").asText() } })
         assertEquals(items.map { it.kind }, result.map { it.kind })
@@ -108,7 +108,7 @@ class TelegramPostSenderTest {
         val stale = TelegramSendException(400, "wrong file identifier")
         coEvery { api.executeIo(any<SendMediaGroup>(), any()) } returns groupResponse(items.take(10).map { it.kind }) andThenThrows stale
 
-        val error = assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext(100), items) }
+        val error = assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext.Chat(100), items) }
 
         assertEquals(TelegramSendFailureKind.PARTIAL_DELIVERY, error.kind)
         assertEquals(stale, error.cause)
@@ -129,7 +129,7 @@ class TelegramPostSenderTest {
         }
         coEvery { api.executeIo(capture(texts), any()) } returns BotUtils.fromJson("""{"ok":true,"result":{"message_id":99}}""", SendResponse::class.java)
 
-        sender().sendCached(DeliveryContext(100, postText = text), items)
+        sender().sendCached(DeliveryContext.Chat(100, postText = text), items)
 
         assertEquals("1/2", media(requests.first())[0].path("caption").asText())
         assertEquals("2/2", media(requests.last())[0].path("caption").asText())
@@ -141,7 +141,7 @@ class TelegramPostSenderTest {
         val file = dir.resolve("photo with spaces.jpg")
         val request = slot<SendPhoto>()
         coEvery { api.executeIo(capture(request), any()) } returns singleResponse(PostMediaKind.PHOTO)
-        sender(local = true).send(DeliveryContext(100, postText = "caption"), listOf(PostMedia(PostMediaKind.PHOTO, file)))
+        sender(local = true).send(DeliveryContext.Chat(100, postText = "caption"), listOf(PostMedia(PostMediaKind.PHOTO, file)))
         assertFalse(request.captured.isMultipart)
         assertEquals(file.toUri().toString(), request.captured.parameters["photo"])
         assertEquals("caption", request.captured.caption)
@@ -151,7 +151,7 @@ class TelegramPostSenderTest {
     fun sendsSingleCachedVideoWithCaptionAndReply() = runTest {
         val request = slot<SendVideo>()
         coEvery { api.executeIo(capture(request), any()) } returns singleResponse(PostMediaKind.VIDEO)
-        val result = sender().sendCached(DeliveryContext(100, 200, postText = "caption"), listOf(CachedPostItem(PostMediaKind.VIDEO, "cached")))
+        val result = sender().sendCached(DeliveryContext.Chat(100, 200, postText = "caption"), listOf(CachedPostItem(PostMediaKind.VIDEO, "cached")))
         assertEquals(listOf(CachedPostItem(PostMediaKind.VIDEO, "file-0")), result)
         assertFalse(request.captured.isMultipart)
         assertEquals("cached", request.captured.parameters["video"])
@@ -168,7 +168,7 @@ class TelegramPostSenderTest {
         val text = "я".repeat(4095) + "😀<b>literal</b>" + "z".repeat(1100)
         coEvery { api.executeIo(capture(album), any()) } returns groupResponse(kinds)
         coEvery { api.executeIo(capture(texts), any()) } returns BotUtils.fromJson("""{"ok":true,"result":{"message_id":99}}""", SendResponse::class.java)
-        sender().sendCached(DeliveryContext(100, postText = text), kinds.map { CachedPostItem(it, "cached-$it") })
+        sender().sendCached(DeliveryContext.Chat(100, postText = text), kinds.map { CachedPostItem(it, "cached-$it") })
         assertTrue(media(album.captured).all { !it.has("caption") })
         assertEquals(text, texts.joinToString("") { it.parameters["text"] as String })
         assertEquals(2, texts.size)
@@ -185,17 +185,16 @@ class TelegramPostSenderTest {
         val text = "x".repeat(length)
         coEvery { api.executeIo(capture(photo), any()) } returns singleResponse(PostMediaKind.PHOTO)
         coEvery { api.executeIo(ofType<SendMessage>(), any()) } returns singleResponse(PostMediaKind.PHOTO)
-        sender().sendCached(DeliveryContext(100, postText = text), listOf(CachedPostItem(PostMediaKind.PHOTO, "cached")))
+        sender().sendCached(DeliveryContext.Chat(100, postText = text), listOf(CachedPostItem(PostMediaKind.PHOTO, "cached")))
         assertEquals(text.takeIf { length <= 1024 }, photo.captured.caption)
         coVerify(exactly = if (length > 1024) 1 else 0) { api.executeIo(match<SendMessage> { it.parameters["text"] == text }, any()) }
     }
 
     @Test
-    fun rejectsInlinePostAndInvalidItemCountsBeforeSending() = runTest {
+    fun rejectsInvalidItemCountsBeforeSending() = runTest {
         val item = CachedPostItem(PostMediaKind.VIDEO, "id")
-        assertFailsWith<IllegalArgumentException> { sender().sendCached(DeliveryContext(100, inlineMessageId = "inline"), listOf(item)) }
         for (count in listOf(0, 21)) {
-            assertFailsWith<IllegalArgumentException> { sender().sendCached(DeliveryContext(100), List(count) { item }) }
+            assertFailsWith<IllegalArgumentException> { sender().sendCached(DeliveryContext.Chat(100), List(count) { item }) }
         }
         coVerify(exactly = 0) { api.executeIo(ofType<SendMediaGroup>(), any()) }
         coVerify(exactly = 0) { api.executeIo(ofType<SendVideo>(), any()) }
@@ -206,9 +205,9 @@ class TelegramPostSenderTest {
         val kinds = listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO)
         val items = kinds.map { CachedPostItem(it, "id") }
         coEvery { api.executeIo(ofType<SendMediaGroup>(), any()) } returns groupResponse(listOf(PostMediaKind.PHOTO))
-        assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext(100), items) }
+        assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext.Chat(100), items) }
         coEvery { api.executeIo(ofType<SendMediaGroup>(), any()) } returns groupResponse(kinds.reversed())
-        assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext(100), items) }
+        assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext.Chat(100), items) }
     }
 
     private fun media(request: SendMediaGroup) = mapper.readTree(BotUtils.toJson(request.parameters.getValue("media")))

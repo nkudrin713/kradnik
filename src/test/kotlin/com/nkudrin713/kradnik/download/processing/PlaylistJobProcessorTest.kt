@@ -91,7 +91,7 @@ class PlaylistJobProcessorTest {
 
         coVerify {
             fileSender.sendAudioBatch(
-                DeliveryContext.fromJob(job),
+                DeliveryContext.Chat(20, 21),
                 match { it.map(PlaylistTrack::fileId) == listOf("file-one", "file-two") },
             )
         }
@@ -113,7 +113,7 @@ class PlaylistJobProcessorTest {
         )
         val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, cache, WorkDirCleaner(root.toString()))
         coEvery { fileSender.sendAudioBatch(any(), any()) } returns listOf("last")
-        val result = workflow.run(1, plan, saved, DeliveryContext(20), root, JobProgress {})
+        val result = workflow.run(1, plan, saved, DeliveryContext.Chat(20), root, JobProgress {})
         assertEquals(PlaylistDeliveryResult(2, 1, "playlist:2", listOf(saved.last())), result)
         coVerify(exactly = 1) { fileSender.sendAudioBatch(any(), listOf(PlaylistTrack(12, "last", "Title"))) }
         verify(exactly = 1) { jobs.confirmPlaylistBatch(1, setOf(12)) }
@@ -129,7 +129,7 @@ class PlaylistJobProcessorTest {
         val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, cache, WorkDirCleaner(root.toString()))
 
         kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
-            workflow.run(1, plan, emptyList(), DeliveryContext(20), root, com.nkudrin713.kradnik.download.progress.JobProgress {})
+            workflow.run(1, plan, emptyList(), DeliveryContext.Chat(20), root, com.nkudrin713.kradnik.download.progress.JobProgress {})
         }
         coVerify(exactly = 0) { fileSender.sendAudioBatch(any(), any()) }
     }
@@ -292,7 +292,7 @@ class PlaylistJobProcessorTest {
         processor().process(job)
 
         coVerify(exactly = 1) { ytDlp.download(match { it.ref.originalUrl == "https://youtu.be/two" }, any(), audioOptions) }
-        coVerify { fileSender.sendAudioBatch(DeliveryContext.fromJob(job), match { it.map(PlaylistTrack::fileId) == listOf("saved-file", "new-file") }) }
+        coVerify { fileSender.sendAudioBatch(DeliveryContext.Chat(20), match { it.map(PlaylistTrack::fileId) == listOf("saved-file", "new-file") }) }
         verify { jobs.complete(job.id, "playlist:2") }
         assertFalse(root.resolve("1").exists())
     }

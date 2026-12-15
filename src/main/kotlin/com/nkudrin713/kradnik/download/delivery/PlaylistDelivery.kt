@@ -7,9 +7,9 @@ import java.nio.file.Path
 interface PlaylistDelivery {
     suspend fun checkStorage()
     suspend fun stagePlaylistAudio(file: DownloadedFile, entry: PlaylistAudioEntry): String
-    suspend fun sendAudioBatch(context: DeliveryContext, tracks: List<PlaylistTrack>): List<String>
+    suspend fun sendAudioBatch(context: DeliveryContext.Chat, tracks: List<PlaylistTrack>): List<String>
     fun playlistReceipt(count: Int): String
-    suspend fun sendArchive(context: DeliveryContext, path: Path): String
+    suspend fun sendArchive(context: DeliveryContext.Chat, path: Path): String
 }
 
 data class PlaylistTrack(val position: Int, val fileId: String, val title: String, val performer: String? = null, val durationSeconds: Int? = null) {

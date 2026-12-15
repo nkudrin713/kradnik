@@ -208,7 +208,7 @@ class SourceBoundaryTest {
         val workflow = AudioMessagesPlaylistWorkflow(store, AudioDownloader(SourceRegistry(listOf(source)), limits), delivery, cache, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
-            workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.fromJob(job), root, JobProgress {})
+            workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.Chat(job.recipient.chatId, job.recipient.requestMessageId), root, JobProgress {})
         }
 
         assertEquals(PlaylistItemFailure.PRIVATE, failure.failures.single().failure)

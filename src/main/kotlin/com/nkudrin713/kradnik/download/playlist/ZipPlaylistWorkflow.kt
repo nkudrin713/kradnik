@@ -57,7 +57,7 @@ class ZipPlaylistWorkflow(
      * An empty result fails the attempt. The workflow timeout becomes an [IllegalStateException], while
      * parent cancellation propagates. The caller owns cleanup of [root], including partial files and the ZIP.
      */
-    suspend fun run(jobId: Long, request: PlaylistPlan, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    suspend fun run(jobId: Long, request: PlaylistPlan, context: DeliveryContext.Chat, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         try {
             return withTimeout(timeout.toMillis().milliseconds) {
                 monitorWorkspace({ budget.check(root) }) {
@@ -70,7 +70,7 @@ class ZipPlaylistWorkflow(
         }
     }
 
-    private suspend fun downloadAndSend(jobId: Long, request: PlaylistPlan, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
+    private suspend fun downloadAndSend(jobId: Long, request: PlaylistPlan, context: DeliveryContext.Chat, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         val totalBytes = AtomicLong()
         val tracker = PlaylistProgressTracker(request.entries, progress)
         // Local results belong to this attempt. Startup cleanup removes all files, so retries rebuild the archive.

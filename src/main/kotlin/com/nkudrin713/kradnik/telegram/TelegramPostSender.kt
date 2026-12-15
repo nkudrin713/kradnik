@@ -29,8 +29,8 @@ class TelegramPostSender(
 ) {
     private data class Item(val kind: PostMediaKind, val file: TelegramInput, val metadata: VideoMetadata? = null)
 
-    suspend fun send(context: DeliveryContext, items: List<PostMedia>, text: String? = context.postText): List<CachedPostItem> {
-        validate(context, items.size, text)
+    suspend fun send(context: DeliveryContext.Chat, items: List<PostMedia>, text: String? = context.postText): List<CachedPostItem> {
+        validate(items.size, text)
         return sendItems(
             context,
             items.map { item ->
@@ -44,17 +44,16 @@ class TelegramPostSender(
         )
     }
 
-    suspend fun sendCached(context: DeliveryContext, items: List<CachedPostItem>, text: String? = context.postText): List<CachedPostItem> {
-        validate(context, items.size, text)
+    suspend fun sendCached(context: DeliveryContext.Chat, items: List<CachedPostItem>, text: String? = context.postText): List<CachedPostItem> {
+        validate(items.size, text)
         return sendItems(context, items.map { Item(it.kind, TelegramInput.Stored(it.fileId)) }, text)
     }
 
-    private fun validate(context: DeliveryContext, count: Int, text: String?) {
-        require(context.inlineMessageId == null) { "Full posts are available only in direct chats" }
+    private fun validate(count: Int, text: String?) {
         require(count <= 20 && (count > 0 || !text.isNullOrBlank())) { "A post requires text or up to 20 items" }
     }
 
-    private suspend fun sendItems(context: DeliveryContext, items: List<Item>, postText: String?): List<CachedPostItem> {
+    private suspend fun sendItems(context: DeliveryContext.Chat, items: List<Item>, postText: String?): List<CachedPostItem> {
         val text = postText?.takeIf(String::isNotBlank)
         val returned = mutableListOf<CachedPostItem>()
         var firstMessageId: Int? = null

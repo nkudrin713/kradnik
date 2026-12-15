@@ -15,17 +15,12 @@ import java.nio.file.Path
 @Component
 class TelegramPlaylistSender(private val telegramMediaSender: TelegramMediaSender, private val properties: TelegramBotProperties) : PlaylistDelivery {
     override suspend fun checkStorage() {
-        val chatId = properties.fileStorageChatId ?: throw TelegramSendException("Storage chat is not configured")
-        telegramMediaSender.checkChatAccess(chatId)
+        telegramMediaSender.checkChatAccess(properties.storageChat().chatId)
     }
 
     override suspend fun stagePlaylistAudio(file: DownloadedFile, entry: PlaylistAudioEntry): String {
-        val storageChatId = properties.fileStorageChatId ?: throw TelegramSendException(
-            errorCode = null,
-            description = "telegram.bot.file-storage-chat-id is not configured",
-        )
         return telegramMediaSender.sendAudio(
-            chatId = storageChatId,
+            chatId = properties.storageChat().chatId,
             file = TelegramInput.Local(file.file),
             title = entry.title,
             performer = null,
@@ -33,9 +28,9 @@ class TelegramPlaylistSender(private val telegramMediaSender: TelegramMediaSende
         )
     }
 
-    override suspend fun sendAudioBatch(context: DeliveryContext, tracks: List<PlaylistTrack>): List<String> = telegramMediaSender.sendCachedAudioBatch(context.chatId, tracks, context.replyToMessageId)
+    override suspend fun sendAudioBatch(context: DeliveryContext.Chat, tracks: List<PlaylistTrack>): List<String> = telegramMediaSender.sendCachedAudioBatch(context.chatId, tracks, context.replyToMessageId)
 
     override fun playlistReceipt(count: Int): String = TelegramReceiptCodec.playlist(count)
 
-    override suspend fun sendArchive(context: DeliveryContext, path: Path): String = telegramMediaSender.sendDocument(context.chatId, TelegramInput.Local(path), context.replyToMessageId)
+    override suspend fun sendArchive(context: DeliveryContext.Chat, path: Path): String = telegramMediaSender.sendDocument(context.chatId, TelegramInput.Local(path), context.replyToMessageId)
 }

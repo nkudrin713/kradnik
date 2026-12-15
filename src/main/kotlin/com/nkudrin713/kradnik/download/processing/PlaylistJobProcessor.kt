@@ -19,6 +19,7 @@ class PlaylistJobProcessor(
 ) {
     suspend fun download(job: DownloadJob, request: PlaylistPlan, directory: Path, progress: JobProgress): PlaylistDeliveryResult? {
         val context = DeliveryContext.fromJob(job)
+        require(context is DeliveryContext.Chat) { "Playlists require a chat destination" }
         progress.update(DownloadPhase.DOWNLOADING)
         return when (request.deliveryMode) {
             PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.id, request, job.playlistResults, context, directory, progress)

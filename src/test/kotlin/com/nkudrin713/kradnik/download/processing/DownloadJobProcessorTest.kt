@@ -449,7 +449,7 @@ class DownloadJobProcessorTest {
 
         coVerify {
             sender.send(
-                DeliveryContext(2, postText = "Saved text"),
+                DeliveryContext.Chat(2, postText = "Saved text"),
                 match {
                     it is MediaArtifact.Audio && it.metadata.title == "Track" &&
                         it.metadata.performer == "Artist" && it.metadata.durationSeconds == 120

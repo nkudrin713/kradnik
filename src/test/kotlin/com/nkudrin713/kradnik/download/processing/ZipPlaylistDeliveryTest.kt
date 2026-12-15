@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.SourceRegistry
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
@@ -13,7 +14,6 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.playlist.PlaylistWorkspaceBudget
 import com.nkudrin713.kradnik.download.playlist.PlaylistZipBuilder
 import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
@@ -51,7 +51,7 @@ import kotlin.test.assertFalse
 class ZipPlaylistDeliveryTest {
     @TempDir lateinit var root: Path
     private val jobs = mockk<JobStore>(relaxed = true)
-    private val downloader = mockk<PlaylistEntryDownloader>()
+    private val downloader = mockk<AudioDownloader>()
     private val sender = mockk<TelegramMediaSender>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
     private val job = DownloadJob(

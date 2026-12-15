@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.playlist
 
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
@@ -25,7 +26,7 @@ import java.nio.file.Path
 @Component
 class AudioMessagesPlaylistWorkflow(
     private val jobs: JobStore,
-    private val entryDownloader: PlaylistEntryDownloader,
+    private val entryDownloader: AudioDownloader,
     private val telegramFileSender: PlaylistDelivery,
     private val cache: ResultCache,
     private val workDirCleaner: WorkDirCleaner,

@@ -1,8 +1,8 @@
 package com.nkudrin713.kradnik.download
 
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.threads.ThreadsSourceAdapter
 import com.nkudrin713.kradnik.download.youtube.YouTubeSourceAdapter
@@ -82,7 +82,7 @@ class SourceOptionsTest {
     @Test
     fun playlistUsesOneFlatListingAndOneDownloadPerTrack(@TempDir directory: Path) = runTest {
         val adapter = YouTubeSourceAdapter(service)
-        val downloader = PlaylistEntryDownloader(SourceRegistry(listOf(adapter)))
+        val downloader = AudioDownloader(SourceRegistry(listOf(adapter)))
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"entries":[{"id":"one"},{"id":"two"}]}""", timedOut = false, exitCode = 0)

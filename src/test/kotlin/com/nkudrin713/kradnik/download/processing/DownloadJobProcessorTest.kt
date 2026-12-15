@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.SourceRegistry
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
@@ -76,7 +77,7 @@ class DownloadJobProcessorTest {
 
     private fun processor(preflightService: DownloadPreflightService = preflight): JobExecutor {
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
-        val handlers = SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk())
+        val handlers = SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService, AudioDownloader(engine, TelegramUploadLimits(100))), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk())
         return JobExecutor(
             DownloadJobProcessor(handlers, cache, sender, testSourceRegistry()),
             mockk(),
@@ -328,6 +329,19 @@ class DownloadJobProcessorTest {
     }
 
     @Test
+    fun rejectsOversizedAudioEvenWhenTheSourceUnderreportsItsSize() = runTest {
+        coEvery { engine.download(spec, prepared, any()) } answers {
+            DownloadedFile(arg<Path>(2).resolve("large.mp3").apply { writeText("a".repeat(101)) }, 1)
+        }
+
+        processor().process(job)
+
+        verify { jobs.fail(job.id, any()) }
+        coVerify(exactly = 0) { sender.send(any(), any()) }
+        assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
     fun unknownAudioDurationStillRejectsKnownOversizeBeforeDownloading() = runTest {
         val metadata = mockk<MediaMetadata>(relaxed = true)
         every { metadata.duration } returns null
@@ -388,7 +402,7 @@ class DownloadJobProcessorTest {
         val adjusted = request.withAudioQuality("64K")
         coEvery { engine.prepare(request) } returns prepared
         every { preflight.check(request, prepared.metadata) } returns DownloadPreflightDecision.Allowed(adjusted)
-        coEvery { engine.download(adjusted, prepared, any()) } returns DownloadedFile(root.resolve("track.mp3"), 10)
+        coEvery { engine.download(adjusted, prepared, any()) } returns DownloadedFile(root.resolve("track.mp3").apply { writeText("audio") }, 10)
         every { jobs.complete(1, "file", "youtube:video:id:audio:youtube_audio:audio:64K") } returns true
 
         processor().process(job(request))
@@ -414,7 +428,7 @@ class DownloadJobProcessorTest {
         val savedSpec = job.singlePlan()
         coEvery { engine.prepare(savedSpec) } returns prepared
         every { preflight.check(savedSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(savedSpec)
-        coEvery { engine.download(savedSpec, prepared, any()) } returns DownloadedFile(root.resolve("legacy.mp3"), 10)
+        coEvery { engine.download(savedSpec, prepared, any()) } returns DownloadedFile(root.resolve("legacy.mp3").apply { writeText("audio") }, 10)
 
         processor().process(job)
 
@@ -433,7 +447,7 @@ class DownloadJobProcessorTest {
         val postSpec = job.singlePlan()
         coEvery { engine.prepare(postSpec) } returns prepared
         every { preflight.check(postSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(postSpec)
-        coEvery { engine.download(postSpec, prepared, any()) } returns DownloadedFile(root.resolve("audio.mp3"), 5)
+        coEvery { engine.download(postSpec, prepared, any()) } returns DownloadedFile(root.resolve("audio.mp3").apply { writeText("audio") }, 5)
 
         processor().process(job)
 

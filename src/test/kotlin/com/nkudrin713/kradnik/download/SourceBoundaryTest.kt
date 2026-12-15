@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download
 
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
 import com.nkudrin713.kradnik.download.choice.MediaChoiceBuilder
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
@@ -34,7 +35,6 @@ import com.nkudrin713.kradnik.download.platform.UnsupportedPlatformException
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
-import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.playlist.PlaylistWorkspaceBudget
 import com.nkudrin713.kradnik.download.playlist.PlaylistZipBuilder
 import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
@@ -160,7 +160,7 @@ class SourceBoundaryTest {
         }
         val limits = TelegramUploadLimits(10_000)
         val cleaner = WorkDirCleaner(directory.toString())
-        val downloader = PlaylistEntryDownloader(engine, limits)
+        val downloader = AudioDownloader(engine, limits)
         val processor = PlaylistJobProcessor(
             AudioMessagesPlaylistWorkflow(store, downloader, delivery, cache, cleaner),
             ZipPlaylistWorkflow(store, downloader, PlaylistZipBuilder(), delivery, limits, cleaner, PlaylistWorkspaceBudget(limits)),
@@ -202,7 +202,7 @@ class SourceBoundaryTest {
         val limits = TelegramUploadLimits(10_000)
         val cleaner = WorkDirCleaner(directory.toString())
         val root = cleaner.create(43)
-        val workflow = AudioMessagesPlaylistWorkflow(store, PlaylistEntryDownloader(SourceRegistry(listOf(source)), limits), delivery, cache, cleaner)
+        val workflow = AudioMessagesPlaylistWorkflow(store, AudioDownloader(SourceRegistry(listOf(source)), limits), delivery, cache, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
             workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.fromJob(job), root, JobProgress {})
@@ -270,7 +270,7 @@ class SourceBoundaryTest {
         assertEquals(DownloadPlatform.VK, plan.options.first().spec.source.ref.platform)
         assertEquals("320K", source.quality)
         val entry = (plan.options.first().spec as PlaylistPlan).entries.single()
-        val downloader = PlaylistEntryDownloader(sources, TelegramUploadLimits(10))
+        val downloader = AudioDownloader(sources, TelegramUploadLimits(10))
         assertEquals("fixture:item", downloader.cacheKey(entry, plan.options.first().spec.source))
         assertEquals(3, downloader.download(entry, directory, plan.options.first().spec.source).sizeBytes)
         assertTrue(source.downloaded)

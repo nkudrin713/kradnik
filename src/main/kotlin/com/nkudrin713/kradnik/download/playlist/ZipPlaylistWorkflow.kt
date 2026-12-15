@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.playlist
 
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
@@ -34,7 +35,7 @@ import kotlin.time.Duration.Companion.milliseconds
 @Component
 class ZipPlaylistWorkflow(
     private val jobs: JobStore,
-    private val entryDownloader: PlaylistEntryDownloader,
+    private val entryDownloader: AudioDownloader,
     private val zipBuilder: PlaylistZipBuilder,
     private val telegramMediaSender: PlaylistDelivery,
     private val uploadLimits: TelegramUploadLimits,

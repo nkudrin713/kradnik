@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.processing
 
 import com.nkudrin713.kradnik.download.SourceRegistry
+import com.nkudrin713.kradnik.download.audio.AudioDownloader
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
@@ -15,7 +16,6 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
-import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
@@ -184,7 +184,7 @@ class PlaylistJobProcessorTest {
     private fun processor(delivery: AudioMessagesPlaylistWorkflow? = null): JobExecutor {
         val cleaner = WorkDirCleaner(root.toString())
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
-        val audio = delivery ?: AudioMessagesPlaylistWorkflow(jobs, PlaylistEntryDownloader(testSourceRegistry(ytDlp)), fileSender, cache, cleaner)
+        val audio = delivery ?: AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry(ytDlp)), fileSender, cache, cleaner)
         return JobExecutor(mockk(), PlaylistJobProcessor(audio, mockk()), JobLifecycle(jobs, progress), cleaner, JobProgressFactory(progress))
     }
 

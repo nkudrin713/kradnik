@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 
 class ArchitectureBoundaryTest {
     private val root = Path.of("src/main/kotlin/com/nkudrin713/kradnik")
-    private val scenarios = setOf("choice", "service", "processing", "playlist", "single", "domain", "source", "delivery", "progress", "identity")
+    private val scenarios = setOf("choice", "service", "processing", "playlist", "audio", "single", "domain", "source", "delivery", "progress", "identity")
     private val contracts = setOf("domain", "source", "delivery", "progress")
 
     @Test
@@ -43,7 +43,7 @@ class ArchitectureBoundaryTest {
     fun jobAndMenuScenariosDoNotDependOnEachOtherThroughTheWorkerRuntime() {
         val forbidden = "com.nkudrin713.kradnik.download.processing."
         val violations = downloadFiles().flatMap { path ->
-            if (owner(path) !in setOf("service", "choice", "playlist", "single")) emptyList() else imports(path).filter { it.startsWith(forbidden) }.map { "$path: $it" }
+            if (owner(path) !in setOf("service", "choice", "playlist", "audio", "single")) emptyList() else imports(path).filter { it.startsWith(forbidden) }.map { "$path: $it" }
         }
         assertEquals(emptyList(), violations, "Execution events and cancellation must use shared contracts")
     }

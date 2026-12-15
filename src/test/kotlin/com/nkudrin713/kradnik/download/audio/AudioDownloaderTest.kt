@@ -1,4 +1,4 @@
-package com.nkudrin713.kradnik.download.playlist
+package com.nkudrin713.kradnik.download.audio
 
 import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
@@ -27,10 +27,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-class PlaylistEntryDownloaderTest {
+class AudioDownloaderTest {
     @TempDir lateinit var root: Path
     private val ytDlp = mockk<YtDlpService>()
-    private val downloader = PlaylistEntryDownloader(testSourceRegistry(ytDlp), TelegramUploadLimits(100))
+    private val downloader = AudioDownloader(testSourceRegistry(ytDlp), TelegramUploadLimits(100))
     private val entry = PlaylistAudioEntry(1, "video", "https://youtu.be/video", "Recording", null)
     private val audioOptions = listOf("--extractor-args", "youtube:player_client=default")
     private val source = SourceRequest(

@@ -103,6 +103,20 @@ class TelegramPostSenderTest {
     }
 
     @Test
+    fun invalidFileAfterFirstAlbumCannotRestartTheWholePost() = runTest {
+        val items = (1..12).map { CachedPostItem(PostMediaKind.PHOTO, "id-$it") }
+        val stale = TelegramSendException(400, "wrong file identifier")
+        coEvery { api.executeIo(any<SendMediaGroup>(), any()) } returns groupResponse(items.take(10).map { it.kind }) andThenThrows stale
+
+        val error = assertFailsWith<TelegramSendException> { sender().sendCached(DeliveryContext(100), items) }
+
+        assertEquals(TelegramSendFailureKind.PARTIAL_DELIVERY, error.kind)
+        assertEquals(stale, error.cause)
+        assertFalse(error.isInvalidCachedFile())
+        coVerify(exactly = 2) { api.executeIo(any<SendMediaGroup>(), any()) }
+    }
+
+    @Test
     fun keepsAlbumNumbersWhenPostTextNeedsSeparateMessage() = runTest {
         val items = List(11) { CachedPostItem(PostMediaKind.PHOTO, "cached-$it") }
         val requests = mutableListOf<SendMediaGroup>()

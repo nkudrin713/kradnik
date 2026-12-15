@@ -73,14 +73,16 @@ class TelegramPostSender(
                     append("${index + 1}/${groups.size}")
                 }
             }.takeIf(String::isNotEmpty)
-            val messages = if (group.size == 1) {
-                listOf(sendSingle(context.chatId, group.single(), groupCaption, reply))
-            } else {
-                val media = group.map(::media)
-                groupCaption?.let { media.first().caption(it) }
-                val request = SendMediaGroup(context.chatId, *media.toTypedArray())
-                reply?.let(request::replyParameters)
-                api.executeIo(request).messages()?.toList() ?: throw TelegramSendException("Telegram response does not contain a post album")
+            val messages = sendPart(index > 0) {
+                if (group.size == 1) {
+                    listOf(sendSingle(context.chatId, group.single(), groupCaption, reply))
+                } else {
+                    val media = group.map(::media)
+                    groupCaption?.let { media.first().caption(it) }
+                    val request = SendMediaGroup(context.chatId, *media.toTypedArray())
+                    reply?.let(request::replyParameters)
+                    api.executeIo(request).messages()?.toList() ?: throw TelegramSendException("Telegram response does not contain a post album")
+                }
             }
             if (messages.size != group.size) throw TelegramSendException("Telegram post media count does not match the upload")
             if (firstMessageId == null) firstMessageId = messages.first().messageId()
@@ -93,7 +95,7 @@ class TelegramPostSender(
                 if (end < text.length && text[end - 1].isHighSurrogate()) end--
                 val request = SendMessage(context.chatId, text.substring(start, end)).linkPreviewOptions(LinkPreviewOptions().isDisabled(true))
                 (firstMessageId ?: context.replyToMessageId)?.let { request.replyParameters(ReplyParameters(it).allowSendingWithoutReply(true)) }
-                api.executeIo(request)
+                sendPart(items.isNotEmpty() || start > 0) { api.executeIo(request) }
                 start = end
             }
         }

@@ -291,6 +291,24 @@ class TelegramMediaSenderTest {
     }
 
     @Test
+    fun stalePhotoAfterSuccessfulAlbumStopsWithoutRequestingFreshMedia() = runTest {
+        val ids = (1..11).map { "photo-$it" }
+        coEvery { apiClient.executeIo(ofType<SendMediaGroup>(), any()) } returns messagesResponse(*ids.take(10).toTypedArray())
+        coEvery { apiClient.executeIo(ofType<com.pengrad.telegrambot.request.SendPhoto>(), any()) } throws TelegramSendException(400, "wrong file identifier")
+
+        val error = kotlin.test.assertFailsWith<TelegramSendException> { sender.sendCachedPhotos(100, ids) }
+        error.kind shouldBe TelegramSendFailureKind.PARTIAL_DELIVERY
+        coVerify(exactly = 1) { apiClient.executeIo(ofType<SendMediaGroup>(), any()) }
+    }
+
+    @Test
+    fun incompletePhotoResponseCannotBecomeACachedAlbum() = runTest {
+        coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns messagesResponse("only-one")
+        val error = kotlin.test.assertFailsWith<TelegramSendException> { sender.sendCachedPhotos(100, listOf("first", "second")) }
+        error.isInvalidCachedFile() shouldBe false
+    }
+
+    @Test
     fun sendsPhotosAsMediaGroup(@TempDir tempDir: Path) = runTest {
         val first = tempDir.resolve("01.jpg").also { it.writeText("first") }
         val second = tempDir.resolve("02.jpg").also { it.writeText("second") }

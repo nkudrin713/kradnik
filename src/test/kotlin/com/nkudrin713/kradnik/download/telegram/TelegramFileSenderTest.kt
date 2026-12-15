@@ -191,6 +191,10 @@ class TelegramFileSenderTest {
         coEvery { telegramMediaSender.sendCachedAudio(100, "stale", replyToMessageId = 200) } throws TelegramSendException(400, "wrong file identifier")
         assertNull(sender.sendCached(context, OutputType.AUDIO, "stale"))
 
+        val timeout = java.net.SocketTimeoutException("unknown delivery outcome")
+        coEvery { telegramMediaSender.sendCachedAudio(100, "cached", replyToMessageId = 200) } throws timeout
+        assertEquals(timeout, assertFailsWith<java.net.SocketTimeoutException> { sender.sendCached(context, OutputType.AUDIO, "cached") })
+
         for (error in listOf(TelegramSendException(500, "server unavailable"), TelegramSendException(400, "chat not found"))) {
             coEvery { telegramMediaSender.sendCachedAudio(100, "cached", replyToMessageId = 200) } throws error
             assertEquals(error, assertFailsWith<TelegramSendException> { sender.sendCached(context, OutputType.AUDIO, "cached") })

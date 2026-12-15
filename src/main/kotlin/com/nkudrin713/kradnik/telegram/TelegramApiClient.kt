@@ -83,6 +83,7 @@ class TelegramSendException(
 
 enum class TelegramSendFailureKind {
     INVALID_CACHED_FILE,
+    PARTIAL_DELIVERY,
     MESSAGE_NOT_MODIFIED,
     OTHER,
     ;
@@ -102,4 +103,12 @@ enum class TelegramSendFailureKind {
                 (description.contains("file_id") && description.contains("invalid"))
         }
     }
+}
+
+/** A stale ID can trigger a fresh download only before any previous part was accepted. */
+internal inline fun <T> sendPart(alreadySent: Boolean, send: () -> T): T = try {
+    send()
+} catch (error: TelegramSendException) {
+    if (!alreadySent) throw error
+    throw TelegramSendException(null, "An earlier part was already sent", TelegramSendFailureKind.PARTIAL_DELIVERY).apply { initCause(error) }
 }

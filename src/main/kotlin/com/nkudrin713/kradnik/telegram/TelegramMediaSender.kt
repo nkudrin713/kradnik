@@ -246,10 +246,12 @@ class TelegramMediaSender(
         require(fileIds.isNotEmpty()) { "At least one photo file ID is required" }
         return fileIds.chunked(MAX_MEDIA_GROUP_SIZE).flatMapIndexed { index, chunk ->
             val replyId = replyToMessageId.takeIf { index == 0 }
-            if (chunk.size == 1) {
-                listOf(sendCachedPhoto(chatId, chunk.single(), replyId))
-            } else {
-                sendCachedPhotoGroup(chatId, chunk, replyId)
+            sendPart(index > 0) {
+                if (chunk.size == 1) {
+                    listOf(sendCachedPhoto(chatId, chunk.single(), replyId))
+                } else {
+                    sendCachedPhotoGroup(chatId, chunk, replyId)
+                }
             }
         }
     }
@@ -299,10 +301,7 @@ class TelegramMediaSender(
         val request = SendMediaGroup(chatId, *media.toTypedArray())
         addReplyParameters(request, replyToMessageId)
         val response = apiClient.executeIo(request)
-        return response.messages()?.map { message ->
-            message.photo()?.lastOrNull()?.fileId()
-                ?: throw TelegramSendException("Telegram media group response does not contain photo")
-        } ?: throw TelegramSendException("Telegram response does not contain media group")
+        return photoIds(response.messages(), files.size)
     }
 
     private suspend fun sendCachedPhotoGroup(
@@ -313,10 +312,14 @@ class TelegramMediaSender(
         val request = SendMediaGroup(chatId, *fileIds.map(::InputMediaPhoto).toTypedArray())
         addReplyParameters(request, replyToMessageId)
         val response = apiClient.executeIo(request)
-        return response.messages()?.map { message ->
-            message.photo()?.lastOrNull()?.fileId()
-                ?: throw TelegramSendException("Telegram cached media group response does not contain photo")
-        } ?: throw TelegramSendException("Telegram response does not contain cached media group")
+        return photoIds(response.messages(), fileIds.size)
+    }
+
+    private fun photoIds(messages: Array<com.pengrad.telegrambot.model.Message>?, expected: Int): List<String> {
+        if (messages == null || messages.size != expected) throw TelegramSendException("Telegram photo count does not match the upload")
+        return messages.map { message ->
+            message.photo()?.lastOrNull()?.fileId() ?: throw TelegramSendException("Telegram media group response does not contain photo")
+        }
     }
 
     private suspend fun fileSize(file: Path): Long {

@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.testSourceRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class TelegramReceiptCodecTest {
     @Test
@@ -42,6 +43,8 @@ class TelegramReceiptCodecTest {
         assertEquals(listOf("second", "first"), media.fileIds)
         assertEquals(receipt, TelegramReceiptCodec.photos(media.fileIds))
         assertEquals("playlist:2", TelegramReceiptCodec.playlist(2))
+        assertFailsWith<IllegalArgumentException> { TelegramReceiptCodec.decode(OutputType.AUDIO, TelegramReceiptCodec.playlist(2)) }
+        assertFailsWith<IllegalArgumentException> { TelegramReceiptCodec.decode(OutputType.VIDEO, receipt) }
     }
 
     @Test

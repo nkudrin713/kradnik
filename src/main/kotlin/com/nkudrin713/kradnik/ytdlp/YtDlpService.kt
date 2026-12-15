@@ -149,13 +149,13 @@ class YtDlpService(
         )
     }
 
-    suspend fun extractPostMetadata(spec: SourceRequest, catalog: Boolean, options: List<String> = emptyList()): YtDlpMetadataDto {
+    suspend fun extractPostMetadata(spec: SourceRequest, options: List<String> = emptyList(), formatSelector: String? = spec.settings.formatSelector): YtDlpMetadataDto {
         return readMetadata(
             YtDlpCommand(
                 args = buildList {
                     addAll(listOf(DUMP_SINGLE_JSON, NO_PLAYLIST))
                     addAll(options)
-                    if (!catalog) addAll(listOf(FORMAT, spec.settings.formatSelector))
+                    if (formatSelector != null) addAll(listOf(FORMAT, formatSelector))
                     add(spec.ref.originalUrl)
                 },
                 workingDir = null,

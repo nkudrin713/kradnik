@@ -34,8 +34,8 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"id":"video","title":"Title","entries":[{"id":"video"}]}""", timedOut = false, exitCode = 0)
         }
-        val prepared = adapter.prepare(request, false)
-        adapter.prepare(request, true)
+        val prepared = adapter.prepare(request)
+        adapter.inspect(request)
         adapter.playlist("https://youtube.com/playlist?list=PL", "320K")
         val file = directory.resolve("video.mp4").apply { writeText("video") }
         coEvery { runner.run(any()) } answers {
@@ -60,8 +60,8 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"id":"video","title":"Title"}""", timedOut = false, exitCode = 0)
         }
-        val prepared = adapter.prepare(request, false)
-        adapter.prepare(legacy, false)
+        val prepared = adapter.prepare(request)
+        adapter.prepare(legacy)
         val file = directory.resolve("audio.mp3").apply { writeText("audio") }
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
@@ -84,7 +84,7 @@ class SourceOptionsTest {
             ProcessExecutionResult(stderr = "ERROR: Requested format is not available.", timedOut = false, exitCode = 1)
         }
 
-        val failure = assertFailsWith<YtDlpException> { adapter.prepare(request, false) }
+        val failure = assertFailsWith<YtDlpException> { adapter.prepare(request) }
         assertTrue(failure.message.orEmpty().contains("client=default"))
         assertTrue(commands.single().args.none { it.startsWith("youtubepot-bgutilhttp:") })
     }
@@ -96,7 +96,7 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"title":"Title"}""", timedOut = false, exitCode = 0)
         }
-        adapter.prepare(adapter.resolve("https://youtu.be/video").video.source, false)
+        adapter.prepare(adapter.resolve("https://youtu.be/video").video.source)
         assertFalse("--extractor-args" in commands.single().args)
     }
 
@@ -108,7 +108,12 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"webpage_url":"https://threads.com/t/POST","entries":[{"id":"first"},{"id":"second"}]}""", timedOut = false, exitCode = 0)
         }
-        val prepared = adapter.prepare(request, true)
+        val catalog = adapter.inspect(request)
+        assertFalse("-f" in commands.single().args)
+        val prepared = adapter.prepare(request)
+        assertEquals(2, commands.size)
+        assertEquals(request.settings.formatSelector, commands.last().args[commands.last().args.indexOf("-f") + 1])
+        assertEquals(catalog.post, prepared.post)
         val file = directory.resolve("video.mp4").apply { writeText("video") }
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()

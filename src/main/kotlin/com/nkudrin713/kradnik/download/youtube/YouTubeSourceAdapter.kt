@@ -71,10 +71,11 @@ class YouTubeSourceAdapter(
             ),
         )
     }
-    override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource {
-        val options = sourceOptions(audio = !catalog && "-x" in request.settings.extraArgs)
-        val metadata = if (catalog) ytDlp.extractCatalogMetadata(request, options) else ytDlp.extractMetadata(request, options)
-        return YtDlpPreparedSource(metadata.toMediaMetadata())
+    override suspend fun inspect(request: SourceRequest): PreparedSource = YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request, sourceOptions()).toMediaMetadata())
+
+    override suspend fun prepare(request: SourceRequest): PreparedSource {
+        val options = sourceOptions(audio = "-x" in request.settings.extraArgs)
+        return YtDlpPreparedSource(ytDlp.extractMetadata(request, options).toMediaMetadata())
     }
 
     override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile {

@@ -28,7 +28,7 @@ class InstagramSourceAdapterTest {
             coEvery { instagram.prepare(request) } throws embed
             coEvery { ytDlp.extractImageMetadata(request) } throws fallback
 
-            val actual = assertFailsWith<YtDlpException> { adapter.prepare(request, catalog = true) }
+            val actual = assertFailsWith<YtDlpException> { adapter.inspect(request) }
 
             assertSame(fallback, actual)
             assertSame(embed, actual.suppressed.single())
@@ -42,7 +42,7 @@ class InstagramSourceAdapterTest {
         coEvery { instagram.prepare(request) } throws embed
         coEvery { ytDlp.extractImageMetadata(request) } throws fallback
 
-        val actual = assertFailsWith<InstagramContentUnavailableException> { adapter.prepare(request, catalog = true) }
+        val actual = assertFailsWith<InstagramContentUnavailableException> { adapter.inspect(request) }
 
         assertSame(embed, actual)
         assertSame(fallback, actual.suppressed.single())

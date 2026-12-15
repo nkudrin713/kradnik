@@ -75,12 +75,14 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
         )
     }
 
-    override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource {
-        val url = parseVkPostUrl(request.ref.normalizedUrl)
-        if (url == null) {
-            val metadata = if (catalog) ytDlp.extractCatalogMetadata(request) else ytDlp.extractMetadata(request)
-            return YtDlpPreparedSource(metadata.toMediaMetadata())
-        }
+    override suspend fun inspect(request: SourceRequest): PreparedSource = preparePostOrNull(request)
+        ?: YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request).toMediaMetadata())
+
+    override suspend fun prepare(request: SourceRequest): PreparedSource = preparePostOrNull(request)
+        ?: YtDlpPreparedSource(ytDlp.extractMetadata(request).toMediaMetadata())
+
+    private suspend fun preparePostOrNull(request: SourceRequest): VkPreparedSource? {
+        val url = parseVkPostUrl(request.ref.normalizedUrl) ?: return null
         val item = posts.fetch(url.id)
         val items = mutableListOf<SourcePostItem>()
         val text = mutableListOf<String>()

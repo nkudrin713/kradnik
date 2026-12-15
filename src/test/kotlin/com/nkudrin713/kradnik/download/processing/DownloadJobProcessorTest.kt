@@ -249,7 +249,10 @@ class DownloadJobProcessorTest {
         coEvery { sender.sendCached(DeliveryContext.fromJob(job), OutputType.AUDIO, "cached") } returns "cached"
         processor().process(job)
         verify { jobs.complete(job.id, "cached") }
-        coVerify(exactly = 0) { engine.prepare(any(), any()) }
+        coVerify(exactly = 0) {
+            engine.inspect(any())
+            engine.prepare(any())
+        }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -299,7 +302,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun sourceAuthenticationFailureHasSafeUserStatus() = runTest {
-        coEvery { engine.prepare(any(), any()) } throws
+        coEvery { engine.prepare(any()) } throws
             com.nkudrin713.kradnik.ytdlp.YtDlpAuthenticationRequiredException("login needed")
         processor().process(job)
         verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, TelegramDownloadStatus.AUTHENTICATION_REQUIRED.message), any(), job.recipient.language, 1) }
@@ -325,7 +328,7 @@ class DownloadJobProcessorTest {
     @Test
     fun imagesAreNotRejectedByAggregateSingleFileSizeLimit() = runTest {
         val job = job(audioSelection.copy(outputType = OutputType.IMAGES))
-        coEvery { engine.prepare(any(), any()) } returns prepared
+        coEvery { engine.prepare(any()) } returns prepared
         every { preflight.check(any(), any()) } answers { DownloadPreflightDecision.Allowed(firstArg()) }
         coEvery { engine.download(any(), any(), any(), any()) } returns
             DownloadedFile(root.resolve("first.jpg"), 150, listOf(root.resolve("second.jpg")))

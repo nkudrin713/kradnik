@@ -54,7 +54,7 @@ class InstagramPostHandlerTest {
 
     @Test
     fun preparesEachVideoInItsOwnDirectoryAndPreservesOrder(@TempDir dir: Path) = runTest {
-        coEvery { source.prepare(sourceRequest, false) } returns prepared
+        coEvery { source.prepare(sourceRequest) } returns prepared
         coEvery { source.downloadPostItem(sourceRequest, prepared, any(), any()) } answers {
             DownloadedFile(arg<Path>(3).resolve("source"), 100)
         }
@@ -67,7 +67,7 @@ class InstagramPostHandlerTest {
 
     @Test
     fun boundsTotalPostSizeAndDoesNotContinueAfterCancellation(@TempDir dir: Path) = runTest {
-        coEvery { source.prepare(sourceRequest, false) } returns prepared
+        coEvery { source.prepare(sourceRequest) } returns prepared
         coEvery { source.downloadPostItem(any(), any(), any(), any()) } answers { DownloadedFile(arg<Path>(3).resolve("source"), 600) }
         coEvery { videos.prepare(any(), any(), any()) } answers { firstArg() }
         assertFailsWith<DownloadRejectedException> { handler.produce(request, dir, 1, JobProgress {}) }

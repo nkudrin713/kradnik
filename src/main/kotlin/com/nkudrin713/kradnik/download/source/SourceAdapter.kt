@@ -15,7 +15,8 @@ interface SourceAdapter {
     fun supports(url: String): Boolean
     fun resolve(url: String): PlatformDownloadSpecs
     fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan
-    suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource
+    suspend fun inspect(request: SourceRequest): PreparedSource = prepare(request)
+    suspend fun prepare(request: SourceRequest): PreparedSource
     suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile
 }
 

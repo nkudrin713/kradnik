@@ -59,7 +59,7 @@ class VkSourceAdapterTest {
     @Test
     fun preservesMixedOrderDuplicatesAndOnlySelectedAttachmentTypes(@TempDir directory: Path) = runTest {
         coEvery { client.fetch("-1_2") } returns mapper.readTree("""{"text":"A &amp; B<br>second line","attachments":[$photo,{"type":"audio"},$video,{"type":"doc"},$photo]}""")
-        val post = adapter.prepare(source, true) as VkPreparedSource
+        val post = adapter.inspect(source) as VkPreparedSource
         assertEquals("A & B\nsecond line", post.post.text)
         assertEquals(listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO, PostMediaKind.PHOTO), post.mediaKinds)
         assertEquals(post.items[0], post.items[2])
@@ -91,7 +91,7 @@ class VkSourceAdapterTest {
         )
         for ((text, expected) in examples) {
             coEvery { client.fetch(any()) } returns mapper.createObjectNode().put("text", text)
-            assertEquals(expected, (adapter.prepare(source, true) as VkPreparedSource).post.text, text)
+            assertEquals(expected, (adapter.inspect(source) as VkPreparedSource).post.text, text)
         }
     }
 
@@ -101,7 +101,7 @@ class VkSourceAdapterTest {
         coEvery { client.fetch(any()) } returns mapper.createObjectNode().put("text", text)
         assertEquals(
             "Фотографии\nАльбом: https://example.org/photos?a=1&b=2\nВидео: https://example.org/video\nhttps://example.org/plain",
-            (adapter.prepare(source, true) as VkPreparedSource).post.text,
+            (adapter.inspect(source) as VkPreparedSource).post.text,
         )
     }
 
@@ -109,13 +109,13 @@ class VkSourceAdapterTest {
     fun preservesUnrecognizedAndMalformedLinkMarkup() = runTest {
         val text = "[id123|Автор] [#unknown|Подпись|https://example.org] [#alias|Нет адреса] [#alias|Адрес|https://] [#alias|Адрес|https://example.org|лишнее] [#alias|Файл|ftp://example.org/file]"
         coEvery { client.fetch(any()) } returns mapper.createObjectNode().put("text", text)
-        assertEquals(text, (adapter.prepare(source, true) as VkPreparedSource).post.text)
+        assertEquals(text, (adapter.inspect(source) as VkPreparedSource).post.text)
     }
 
     @Test
     fun includesRepostedTextAndMediaWithoutFollowingLinks() = runTest {
         coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"Comment","attachments":[{"type":"link","link":{"url":"https://example.org"}}],"copy_history":[{"text":"Original<br>post","attachments":[$photo,$video]}]}""")
-        val prepared = adapter.prepare(source, false) as VkPreparedSource
+        val prepared = adapter.prepare(source) as VkPreparedSource
         assertEquals("Comment\n\nOriginal\npost", prepared.post.text)
         assertEquals(listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO), prepared.mediaKinds)
     }
@@ -123,11 +123,11 @@ class VkSourceAdapterTest {
     @Test
     fun supportsTextOnlyAndMediaWithoutTextButRejectsEmptyPost() = runTest {
         coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"Just text","attachments":[{"type":"audio"}]}""")
-        assertEquals(emptyList(), (adapter.prepare(source, true) as VkPreparedSource).items)
+        assertEquals(emptyList(), (adapter.inspect(source) as VkPreparedSource).items)
         coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"","attachments":[$photo]}""")
-        assertNull((adapter.prepare(source, true) as VkPreparedSource).post.text)
+        assertNull((adapter.inspect(source) as VkPreparedSource).post.text)
         coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"","attachments":[{"type":"audio"}]}""")
-        assertFailsWith<DownloadFailure> { adapter.prepare(source, true) }
+        assertFailsWith<DownloadFailure> { adapter.inspect(source) }
     }
 
     @Test
@@ -140,7 +140,7 @@ class VkSourceAdapterTest {
         )
         for (json in invalid) {
             coEvery { client.fetch(any()) } returns mapper.readTree(json)
-            assertFailsWith<DownloadFailure> { adapter.prepare(source, false) }
+            assertFailsWith<DownloadFailure> { adapter.prepare(source) }
         }
     }
 
@@ -149,7 +149,7 @@ class VkSourceAdapterTest {
         val request = testSourceRegistry().resolve("https://vk.com/video-1_2").video.source
         val prepared = YtDlpPreparedSource(MediaMetadata())
         coEvery { ytDlp.extractCatalogMetadata(request) } returns mapper.treeToValue(mapper.readTree("{}"), com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto::class.java)
-        assertEquals(prepared, adapter.prepare(request, true))
+        assertEquals(prepared, adapter.inspect(request))
         coVerify(exactly = 0) { client.fetch(any()) }
     }
 }

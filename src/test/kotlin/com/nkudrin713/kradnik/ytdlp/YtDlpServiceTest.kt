@@ -53,7 +53,7 @@ class YtDlpServiceTest {
             timedOut = false,
             exitCode = 0,
         )
-        val metadata = service.extractPostMetadata(source, catalog = true, options = listOf("--plugin-dirs", "yt-dlp-plugins", "--concat-playlist", "never"))
+        val metadata = service.extractPostMetadata(source, formatSelector = null, options = listOf("--plugin-dirs", "yt-dlp-plugins", "--concat-playlist", "never"))
         assertEquals(listOf("POST_6", "POST_9"), metadata.entries?.map { it.id })
         val command = slot<Command>()
         coVerify { processRunner.run(capture(command)) }

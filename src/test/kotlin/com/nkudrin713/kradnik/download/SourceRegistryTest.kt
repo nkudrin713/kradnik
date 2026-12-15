@@ -68,7 +68,7 @@ class SourceRegistryTest {
         val metadata: YtDlpMetadataDto = mockk(relaxed = true)
         coEvery { ytDlpService.extractCatalogMetadata(spec) } returns metadata
 
-        val preparation = engine.prepare(spec, catalog = true)
+        val preparation = engine.inspect(spec)
 
         assertEquals(metadata.toMediaMetadata(), preparation.metadata)
         coVerify(exactly = 0) { ytDlpService.extractMetadata(spec) }

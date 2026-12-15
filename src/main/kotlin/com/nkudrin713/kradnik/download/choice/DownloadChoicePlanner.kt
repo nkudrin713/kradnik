@@ -48,7 +48,7 @@ class DownloadChoicePlanner(
 
     private suspend fun extractCatalog(spec: SinglePlan, language: BotLanguage): PreparedSource {
         try {
-            return sources.prepare(spec.source, catalog = true)
+            return sources.inspect(spec.source)
         } catch (error: DownloadFailure) {
             val message = when (error.reason) {
                 DownloadFailureReason.SOURCE_UNAVAILABLE -> MessageKey.ERROR_SOURCE_UNAVAILABLE

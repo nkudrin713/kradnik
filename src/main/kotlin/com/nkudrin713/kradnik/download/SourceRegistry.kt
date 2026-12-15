@@ -35,7 +35,9 @@ class SourceRegistry(adapters: List<SourceAdapter>) {
     fun playlistSource(entry: PlaylistAudioEntry, source: SourceRequest? = null): PlaylistSourceAdapter = adapter(source?.ref?.platform ?: entry.platform) as? PlaylistSourceAdapter
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a playlist")
 
-    suspend fun prepare(request: SourceRequest, catalog: Boolean = false): PreparedSource = adapter(request.ref.platform).prepare(request, catalog)
+    suspend fun inspect(request: SourceRequest): PreparedSource = adapter(request.ref.platform).inspect(request)
+
+    suspend fun prepare(request: SourceRequest): PreparedSource = adapter(request.ref.platform).prepare(request)
 
     suspend fun preparePost(request: SourceRequest): PreparedPostSource = prepare(request) as? PreparedPostSource
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a post")

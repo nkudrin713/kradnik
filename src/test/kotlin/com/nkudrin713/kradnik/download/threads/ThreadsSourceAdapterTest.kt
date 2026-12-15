@@ -40,7 +40,7 @@ class ThreadsSourceAdapterTest {
 
     @Test
     fun downloadsFilteredVideosByOrdinalAndPreparesSeparateFiles(@TempDir directory: Path) = runTest {
-        coEvery { ytDlp.extractPostMetadata(source, false, any()) } returns metadata
+        coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
         coEvery { ytDlp.download(any(), any(), any()) } answers { DownloadedFile(arg<Path>(1).resolve("video.mp4"), 100) }
         val videos = mockk<TelegramVideoPreparer>()
         coEvery { videos.prepare(any(), any(), 1) } answers { firstArg() }
@@ -59,7 +59,7 @@ class ThreadsSourceAdapterTest {
 
     @Test
     fun singleVideoPathRejectsCarouselInsteadOfReturningItsLastFile(@TempDir directory: Path) = runTest {
-        coEvery { ytDlp.extractPostMetadata(source, false, any()) } returns metadata
+        coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
         val prepared = engine.prepare(source)
         assertFailsWith<IllegalArgumentException> { engine.download(source, SourceMediaType.VIDEO, prepared, directory) }
         coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
@@ -67,7 +67,7 @@ class ThreadsSourceAdapterTest {
 
     @Test
     fun albumKeepsExistingTotalSizeAndCancellationLimits(@TempDir directory: Path) = runTest {
-        coEvery { ytDlp.extractPostMetadata(source, false, any()) } returns metadata
+        coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
         coEvery { ytDlp.download(any(), any(), any()) } answers { DownloadedFile(arg<Path>(1).resolve("video.mp4"), 600) }
         val videos = mockk<TelegramVideoPreparer>()
         coEvery { videos.prepare(any(), any(), 1) } answers { firstArg() }

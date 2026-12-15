@@ -62,7 +62,7 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
         )
     }
 
-    override suspend fun prepare(request: SourceRequest, catalog: Boolean): InstagramPreparedSource {
+    override suspend fun prepare(request: SourceRequest): InstagramPreparedSource {
         val prepared = try {
             instagram.prepare(request)
         } catch (embedError: InstagramEmbedException) {

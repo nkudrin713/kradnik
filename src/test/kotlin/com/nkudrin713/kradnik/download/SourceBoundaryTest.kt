@@ -339,7 +339,7 @@ class SourceBoundaryTest {
                 else -> error("Unsupported fixture selection")
             }
         }
-        override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource = prepared
+        override suspend fun prepare(request: SourceRequest): PreparedSource = prepared
         override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile = error("No standalone downloads")
         override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
             val reference = prepared.post.items[index].reference
@@ -357,7 +357,7 @@ class SourceBoundaryTest {
         override fun supports(url: String): Boolean = url.startsWith("https://fixture.test/")
         override fun resolve(url: String): PlatformDownloadSpecs = error("This fixture only supplies playlists")
         override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = error("No single media choices")
-        override suspend fun prepare(request: SourceRequest, catalog: Boolean): PreparedSource = error("No single media")
+        override suspend fun prepare(request: SourceRequest): PreparedSource = error("No single media")
         override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile = error("No single media")
         override suspend fun playlist(url: String, audioQuality: String): PlaylistPlan {
             quality = audioQuality

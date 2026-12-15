@@ -22,6 +22,7 @@ import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
+import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
 import com.nkudrin713.kradnik.ytdlp.YtDlpPresets
 import com.nkudrin713.kradnik.ytdlp.YtDlpSelections
 import com.nkudrin713.kradnik.ytdlp.YtDlpService
@@ -51,8 +52,11 @@ class ThreadsSourceAdapter(
         return PlatformDownloadSpecs(video, video)
     }
 
-    override suspend fun prepare(request: SourceRequest, catalog: Boolean): ThreadsPreparedSource {
-        val metadata = ytDlp.extractPostMetadata(request, catalog, sourceOptions())
+    override suspend fun inspect(request: SourceRequest): ThreadsPreparedSource = post(ytDlp.extractPostMetadata(request, sourceOptions(), formatSelector = null))
+
+    override suspend fun prepare(request: SourceRequest): ThreadsPreparedSource = post(ytDlp.extractPostMetadata(request, sourceOptions()))
+
+    private fun post(metadata: YtDlpMetadataDto): ThreadsPreparedSource {
         val canonical = metadata.webpageUrl?.let(::parseThreadsMediaUrl)?.takeUnless { it.shared }
             ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Threads post identity is missing")
         val entries = metadata.entries.orEmpty().ifEmpty { listOf(metadata) }

@@ -13,7 +13,7 @@ import java.nio.file.Path
 @Component
 class CoverHandler(private val engine: SourceRegistry, private val preflight: DownloadPreflightService, private val covers: CoverDownloader) : SingleMediaHandler {
     override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
-        val prepared = engine.prepare(request.source, catalog = true)
+        val prepared = engine.inspect(request.source)
         preflight.requireAllowed(request, prepared.metadata)
         progress.update(DownloadPhase.DOWNLOADING)
         val thumbnail = prepared.metadata.thumbnail

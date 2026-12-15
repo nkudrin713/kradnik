@@ -19,10 +19,19 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     ResultCache {
     override fun find(cacheKey: String): String? = repository.findCachedCompletedJob(cacheKey)?.telegramFileId
 
-    override fun findPlaylistAudio(sourceId: String, source: SourceRequest): String? {
-        val settings = source.extractor?.takeIf { it.formatSelector.isNotBlank() } ?: return null
+    override fun findAudio(keysById: Map<String, String>, source: SourceRequest): Map<String, String> {
+        if (keysById.isEmpty()) return emptyMap()
+        val platform = source.ref.platform.dbValue
+        val singles = repository.findAudioFiles(platform, keysById.values.toSet()).associate { it.identity to it.fileId }
+        val hits = mutableMapOf<String, String>()
+        keysById.forEach { (id, key) -> singles[key]?.let { hits[id] = it } }
+        val missing = keysById.keys - hits.keys
+        val settings = source.extractor?.takeIf { it.formatSelector.isNotBlank() } ?: return hits
+        if (missing.isEmpty()) return hits
         val args = StringListJsonConverter().convertToDatabaseColumn(settings.extraArgs)
-        return repository.findCachedPlaylistFile(sourceId, source.presetName, settings.formatSelector, args)
+        repository.findPlaylistFiles(platform, missing, source.presetName, settings.formatSelector, args)
+            .forEach { hits[it.identity] = it.fileId }
+        return hits
     }
 
     @Transactional

@@ -31,12 +31,16 @@ class JpaJobStoreTest {
             "saved-preset",
             ExtractorSettings("saved-format", listOf("--saved-arg", "value")),
         )
-        every { repository.findCachedPlaylistFile("entry", "saved-preset", "saved-format", "[\"--saved-arg\",\"value\"]") } returns "cached-audio"
+        val keys = mapOf("entry" to "key")
+        every { repository.findAudioFiles("youtube", setOf("key")) } returns emptyList()
+        every { repository.findPlaylistFiles("youtube", setOf("entry"), "saved-preset", "saved-format", "[\"--saved-arg\",\"value\"]") } returns emptyList()
 
-        assertEquals(null, cache.findPlaylistAudio("entry", source.copy(extractor = null)))
-        assertEquals(null, cache.findPlaylistAudio("entry", source.copy(extractor = ExtractorSettings(" "))))
-        assertEquals("cached-audio", cache.findPlaylistAudio("entry", source))
+        assertEquals(emptyMap(), cache.findAudio(emptyMap(), source))
+        assertEquals(emptyMap(), cache.findAudio(keys, source.copy(extractor = null)))
+        assertEquals(emptyMap(), cache.findAudio(keys, source.copy(extractor = ExtractorSettings(" "))))
+        assertEquals(emptyMap(), cache.findAudio(keys, source))
 
-        verify(exactly = 1) { repository.findCachedPlaylistFile("entry", "saved-preset", "saved-format", "[\"--saved-arg\",\"value\"]") }
+        verify(exactly = 3) { repository.findAudioFiles(any(), any()) }
+        verify(exactly = 1) { repository.findPlaylistFiles(any(), any(), any(), any(), any()) }
     }
 }

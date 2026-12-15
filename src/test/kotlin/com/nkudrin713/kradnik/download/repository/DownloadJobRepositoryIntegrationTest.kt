@@ -38,6 +38,8 @@ import com.nkudrin713.kradnik.observability.RuntimeError
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreference
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceRepository
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
+import jakarta.persistence.EntityManagerFactory
+import org.hibernate.SessionFactory
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -71,9 +73,10 @@ import kotlin.test.assertTrue
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringJUnitConfig(DownloadJobRepositoryTestApplication::class)
-@TestPropertySource(properties = ["spring.jpa.hibernate.ddl-auto=validate"])
+@TestPropertySource(properties = ["spring.jpa.hibernate.ddl-auto=validate", "spring.jpa.properties.hibernate.generate_statistics=true"])
 class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     private val repository: DownloadJobRepository,
+    private val entityManagerFactory: EntityManagerFactory,
     private val choiceSessionRepository: JpaDownloadChoiceSessionRepository,
     private val jdbcTemplate: JdbcTemplate,
     private val downloadJobService: DownloadJobService,
@@ -304,12 +307,40 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
                 completedAt = Instant.now()
             },
         )
-        val args = StringListJsonConverter().convertToDatabaseColumn(saved.spec.source.requireExtractor().extraArgs)
-        assertEquals("file-320", repository.findCachedPlaylistFile("video", saved.spec.source.presetName, saved.spec.source.requireExtractor().formatSelector, args))
-        assertNull(repository.findCachedPlaylistFile("video", saved.spec.source.presetName, saved.spec.source.requireExtractor().formatSelector, "[\"--audio-quality\",\"96K\"]"))
-        assertNull(repository.findCachedPlaylistFile("other-video", saved.spec.source.presetName, saved.spec.source.requireExtractor().formatSelector, args))
+        val cache = JpaJobStore(repository)
+        val source = saved.spec.source
+        val keys = mapOf("video" to "key", "other-video" to "other-key")
+        assertEquals(mapOf("video" to "file-320"), cache.findAudio(keys, source))
+        val otherQuality = source.copy(extractor = ExtractorSettings("ba/bestaudio", listOf("--audio-quality", "96K")))
+        assertEquals(emptyMap(), cache.findAudio(keys, otherQuality))
+        assertEquals(emptyMap(), cache.findAudio(keys, source.copy(ref = source.ref.copy(platform = DownloadPlatform.VK))))
         repository.saveAndFlush(repository.findById(saved.id).orElseThrow().apply { status = DownloadJobStatus.FAILED })
-        assertNull(repository.findCachedPlaylistFile("video", saved.spec.source.presetName, saved.spec.source.requireExtractor().formatSelector, args))
+        assertEquals(emptyMap(), cache.findAudio(keys, source))
+    }
+
+    @Test
+    fun audioCacheUsesTwoStatementsForOneHundredTracksAndPrefersSingles() {
+        val entries = (1..100).map { PlaylistAudioEntry(it, "id-$it", "url", "Title", 60) }
+        val saved = persistJob(
+            job("list") { PlaylistPlan(source, cacheKey, entries) }.apply {
+                playlistResults = entries.reversed().map { PlaylistAudioResult(it.position, "file-${it.position}") }
+                status = DownloadJobStatus.COMPLETED
+                completedAt = Instant.now()
+            },
+        )
+        persistJob(
+            job("key-id-1") { copy(outputType = OutputType.AUDIO) }.apply {
+                status = DownloadJobStatus.COMPLETED
+                completedAt = Instant.now().minusSeconds(10)
+                telegramFileId = "single"
+            },
+        )
+        val keys = entries.associate { it.sourceId to "key-${it.sourceId}" }
+        val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        val before = statistics.prepareStatementCount
+        val files = JpaJobStore(repository).findAudio(keys, saved.spec.source)
+        assertEquals(2L, statistics.prepareStatementCount - before)
+        assertEquals(entries.associate { it.sourceId to if (it.position == 1) "single" else "file-${it.position}" }, files)
     }
 
     @Test

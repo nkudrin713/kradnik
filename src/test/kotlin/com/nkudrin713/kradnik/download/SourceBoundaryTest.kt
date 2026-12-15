@@ -156,7 +156,7 @@ class SourceBoundaryTest {
         }
         val cache = mockk<ResultCache>(relaxed = true) {
             every { find(any()) } returns null
-            every { findPlaylistAudio(any(), any()) } returns null
+            every { findAudio(any(), any()) } returns emptyMap()
         }
         val limits = TelegramUploadLimits(10_000)
         val cleaner = WorkDirCleaner(directory.toString())
@@ -197,7 +197,7 @@ class SourceBoundaryTest {
         val delivery = mockk<PlaylistDelivery> { coEvery { checkStorage() } returns Unit }
         val cache = mockk<ResultCache> {
             every { find(any()) } returns null
-            every { findPlaylistAudio(any(), any()) } returns null
+            every { findAudio(any(), any()) } returns emptyMap()
         }
         val limits = TelegramUploadLimits(10_000)
         val cleaner = WorkDirCleaner(directory.toString())

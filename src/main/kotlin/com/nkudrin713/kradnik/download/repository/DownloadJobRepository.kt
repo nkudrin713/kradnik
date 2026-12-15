@@ -125,18 +125,37 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
 
     @Query(
         value = """
-        SELECT result->>'fileId'
-        FROM download_jobs job
-        CROSS JOIN LATERAL jsonb_array_elements(job.playlist_entries_json::jsonb) entry
-        CROSS JOIN LATERAL jsonb_array_elements(job.playlist_results_json::jsonb) result
-        WHERE job.status = 'completed' AND job.workload_type = 'playlist_audio'
-          AND job.download_preset = :preset AND job.selected_format = :format
-          AND job.download_extra_args::jsonb = CAST(:args AS jsonb)
-          AND entry->>'videoId' = :videoId AND result->>'position' = entry->>'position'
-          AND result->>'fileId' IS NOT NULL
-        ORDER BY job.completed_at DESC LIMIT 1
+        SELECT DISTINCT ON (cache_key) cache_key AS identity, telegram_file_id AS "fileId"
+        FROM download_jobs
+        WHERE platform = :platform AND cache_key IN (:keys) AND workload_type = 'single'
+          AND output_type = 'audio' AND status = 'completed' AND telegram_file_id IS NOT NULL
+        ORDER BY cache_key, completed_at DESC, id DESC
         """,
         nativeQuery = true,
     )
-    fun findCachedPlaylistFile(videoId: String, preset: String, format: String, args: String): String?
+    fun findAudioFiles(platform: String, keys: Set<String>): List<CachedFile>
+
+    @Query(
+        value = """
+        SELECT DISTINCT ON (entry->>'videoId') entry->>'videoId' AS identity, result->>'fileId' AS "fileId"
+        FROM download_jobs job
+        CROSS JOIN LATERAL jsonb_array_elements(job.playlist_entries_json::jsonb) entry
+        JOIN LATERAL jsonb_array_elements(job.playlist_results_json::jsonb) result
+          ON result->>'position' = entry->>'position'
+        WHERE job.status = 'completed' AND job.workload_type = 'playlist_audio'
+          AND job.platform = :platform AND job.playlist_delivery_mode = 'AUDIO_MESSAGES'
+          AND lower(coalesce(entry->>'platform', 'youtube')) = :platform
+          AND job.download_preset = :preset AND job.selected_format = :format
+          AND job.download_extra_args::jsonb = CAST(:args AS jsonb)
+          AND entry->>'videoId' IN (:ids) AND result->>'fileId' IS NOT NULL
+        ORDER BY entry->>'videoId', job.completed_at DESC, job.id DESC, entry->>'position'
+        """,
+        nativeQuery = true,
+    )
+    fun findPlaylistFiles(platform: String, ids: Set<String>, preset: String, format: String, args: String): List<CachedFile>
+}
+
+interface CachedFile {
+    val identity: String
+    val fileId: String
 }

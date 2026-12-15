@@ -44,14 +44,11 @@ class AudioMessagesPlaylistWorkflow(
     suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         val completedPositions = completedEntries.map(PlaylistAudioResult::position).toSet()
         val pending = request.entries.filterNot { it.position in completedPositions }
-        val cached = pending.associate { entry ->
-            entry.position to (
-                cache.find(entryDownloader.cacheKey(entry, request.source))
-                    ?: cache.findPlaylistAudio(entry.sourceId, request.source)
-                )
-        }
-        val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries, pending.filter { cached[it.position] == null })
-        if (cached.values.any { it == null }) {
+        val keys = pending.associate { it.sourceId to entryDownloader.cacheKey(it, request.source) }
+        val cached = cache.findAudio(keys, request.source)
+        val missing = pending.filterNot { it.sourceId in cached }
+        val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries, missing)
+        if (missing.isNotEmpty()) {
             try {
                 telegramFileSender.checkStorage()
             } catch (error: CancellationException) {
@@ -62,8 +59,8 @@ class AudioMessagesPlaylistWorkflow(
         }
         items.map(jobId, pending) { entry ->
             tracker.started(entry)
-            if (cached[entry.position] == null) tracker.downloading()
-            processEntry(jobId, entry, root, request, cached[entry.position]).also {
+            if (cached[entry.sourceId] == null) tracker.downloading()
+            processEntry(jobId, entry, root, request, cached[entry.sourceId]).also {
                 tracker.finished(entry, it != null)
             }
         }

@@ -44,7 +44,7 @@ class PlaylistJobProcessorTest {
     @TempDir lateinit var root: Path
     private val cache = mockk<ResultCache> {
         every { find(any()) } returns null
-        every { findPlaylistAudio(any(), any()) } returns null
+        every { findAudio(any(), any()) } returns emptyMap()
     }
     private val jobs = mockk<JobStore> { every { statusOf(1) } returns DownloadJobStatus.PROCESSING }
     private val ytDlp = mockk<YtDlpService>()
@@ -69,8 +69,7 @@ class PlaylistJobProcessorTest {
             ),
         )
         val results = Collections.synchronizedList(mutableListOf<PlaylistAudioResult>())
-        every { cache.find("youtube:video:one:audio:youtube_audio:audio:96K") } returns "file-one"
-        every { cache.find("youtube:video:two:audio:youtube_audio:audio:96K") } returns "file-two"
+        every { cache.findAudio(any(), any()) } returns mapOf("one" to "file-one", "two" to "file-two")
         every { jobs.savePlaylistResult(1, any()) } answers {
             results += secondArg<PlaylistAudioResult>()
             true

@@ -18,6 +18,7 @@ import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSourceAdapter
+import com.nkudrin713.kradnik.download.source.PostOptions
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
@@ -171,8 +172,7 @@ class DownloadChoicePlannerTest {
     private val choices = MediaChoiceBuilder(AudioUploadPlanner(uploadLimits), uploadLimits, telegramMessages(), testSourceRegistry())
     private val planner = DownloadChoicePlanner(
         sources = sources,
-        standard = StandardMediaChoicePlanner(choices),
-        posts = PostChoicePlanner(choices, telegramMessages()),
+        choices = choices,
         messages = telegramMessages(),
         playlistPlanner = playlistPlanner,
         availability = availability,
@@ -524,6 +524,7 @@ class DownloadChoicePlannerTest {
 
     private fun preparedPost(value: MediaMetadata): PreparedPostSource = object : PreparedPostSource {
         override val metadata = value
+        override val options = if (value.contentType == MediaContentType.VIDEO) PostOptions.POST_AND_MEDIA else PostOptions.POST_ONLY
         override val post = SourcePost(listOf(SourcePostItem(if (value.contentType == MediaContentType.IMAGES) PostMediaKind.PHOTO else PostMediaKind.VIDEO, "0")), value.description, authorUsername = value.channel ?: value.uploader)
     }
 

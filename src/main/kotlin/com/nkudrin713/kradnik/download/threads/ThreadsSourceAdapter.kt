@@ -14,6 +14,7 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
+import com.nkudrin713.kradnik.download.source.PostOptions
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
@@ -85,4 +86,6 @@ class ThreadsSourceAdapter(
     private fun sourceOptions(): List<String> = listOf("--plugin-dirs", Path.of(pluginDirectory).toAbsolutePath().toString(), "--concat-playlist", "never")
 }
 
-data class ThreadsPreparedSource(override val metadata: MediaMetadata, override val canonicalUrl: String, override val post: SourcePost) : PreparedPostSource
+data class ThreadsPreparedSource(override val metadata: MediaMetadata, override val canonicalUrl: String, override val post: SourcePost) : PreparedPostSource {
+    override val options = if (metadata.contentType == MediaContentType.CAROUSEL) PostOptions.VIDEO_COLLECTION else PostOptions.VIDEO_ONLY
+}

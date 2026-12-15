@@ -9,7 +9,11 @@ import com.nkudrin713.kradnik.download.limit.AudioUploadPlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.limit.estimatedBytes
+import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.MediaSelection
+import com.nkudrin713.kradnik.download.source.PostOptions
+import com.nkudrin713.kradnik.download.source.PreparedPostSource
+import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
@@ -18,13 +22,54 @@ import java.math.BigDecimal
 
 @Component
 class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: SourceRegistry) {
-    fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.media(spec.platform).select(spec, selection)
+    fun options(specs: PlatformDownloadSpecs, prepared: PreparedSource, language: BotLanguage): List<DownloadChoiceOptionSnapshot> {
+        val spec = specs.primary
+        val metadata = prepared.metadata
+        if (prepared !is PreparedPostSource) return mediaOptions(specs, metadata, language)
 
-    fun videoOptions(
-        spec: SinglePlan,
+        return when (prepared.options) {
+            PostOptions.POST_ONLY -> listOf(postOption(spec, prepared.post.text, language))
+
+            PostOptions.POST_AND_MEDIA -> listOf(postOption(spec, prepared.post.text, language)) +
+                mediaOptions(specs, metadata, language, allowUnknownOriginalSize = true)
+
+            PostOptions.VIDEO_ONLY -> videoOptions(spec, metadata, language, allowUnknownOriginalSize = true).ifEmpty {
+                listOf(option(spec, VIDEO_ORIGINAL_KEY, messages.text(language, MessageKey.CHOICE_ORIGINAL), null, false, language = language))
+            }
+
+            PostOptions.VIDEO_COLLECTION -> listOf(
+                option(select(spec, MediaSelection.VideoCollection), "videos", messages.text(language, MessageKey.CHOICE_VIDEOS), null, false, language = language),
+            )
+        }
+    }
+
+    private fun postOption(spec: SinglePlan, text: String?, language: BotLanguage): DownloadChoiceOptionSnapshot = option(
+        spec = select(spec, MediaSelection.Post(text?.takeIf(String::isNotBlank))),
+        key = "post",
+        label = messages.text(language, MessageKey.CHOICE_POST),
+        sizeBytes = null,
+        approximateSize = false,
+        language = language,
+    )
+
+    private fun mediaOptions(
+        specs: PlatformDownloadSpecs,
         metadata: MediaMetadata,
         language: BotLanguage,
         allowUnknownOriginalSize: Boolean = false,
+    ): List<DownloadChoiceOptionSnapshot> = buildList {
+        addAll(videoOptions(specs.primary, metadata, language, allowUnknownOriginalSize))
+        audioOption(specs.audio, metadata, language)?.let(::add)
+        coverOption(specs.primary, metadata, language)?.let(::add)
+    }
+
+    private fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.media(spec.platform).select(spec, selection)
+
+    private fun videoOptions(
+        spec: SinglePlan,
+        metadata: MediaMetadata,
+        language: BotLanguage,
+        allowUnknownOriginalSize: Boolean,
     ): List<DownloadChoiceOptionSnapshot> {
         val formats = metadata.formats.orEmpty()
         if (formats.isEmpty()) {
@@ -149,7 +194,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         return height?.let { "$label · ${it}p" } ?: label
     }
 
-    fun audioOption(
+    private fun audioOption(
         spec: SinglePlan?,
         metadata: MediaMetadata,
         language: BotLanguage,
@@ -171,7 +216,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         )
     }
 
-    fun coverOption(
+    private fun coverOption(
         spec: SinglePlan,
         metadata: MediaMetadata,
         language: BotLanguage,
@@ -189,7 +234,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         )
     }
 
-    fun option(
+    private fun option(
         spec: SinglePlan,
         key: String,
         label: String,

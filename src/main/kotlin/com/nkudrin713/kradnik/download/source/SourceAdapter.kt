@@ -52,7 +52,10 @@ interface PlaylistSourceAdapter : SourceAdapter {
     suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest): DownloadedFile
 }
 
+enum class PostOptions { POST_ONLY, POST_AND_MEDIA, VIDEO_ONLY, VIDEO_COLLECTION }
+
 interface PreparedPostSource : PreparedSource {
+    val options: PostOptions get() = PostOptions.POST_ONLY
     val post: SourcePost
     val mediaKinds: List<PostMediaKind> get() = post.items.map { it.kind }
 }

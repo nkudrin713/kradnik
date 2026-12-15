@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
+import com.nkudrin713.kradnik.download.source.PostOptions
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
@@ -105,6 +106,7 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
 }
 
 data class InstagramPreparedSource(val content: InstagramPreparedDownload) : PreparedPostSource {
+    override val options get() = if (metadata.contentType == MediaContentType.VIDEO) PostOptions.POST_AND_MEDIA else PostOptions.POST_ONLY
     override val post = SourcePost(
         content.items.mapIndexed { index, item -> SourcePostItem(item.kind, index.toString()) },
         content.metadata.description,

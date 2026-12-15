@@ -1,8 +1,7 @@
 package com.nkudrin713.kradnik.download
 
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
 import com.nkudrin713.kradnik.download.choice.MediaChoiceBuilder
-import com.nkudrin713.kradnik.download.choice.PostChoicePlanner
-import com.nkudrin713.kradnik.download.choice.StandardMediaChoicePlanner
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MediaDelivery
@@ -53,6 +52,7 @@ import com.nkudrin713.kradnik.download.single.PostHandler
 import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
+import com.nkudrin713.kradnik.download.source.PostOptions
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
@@ -221,9 +221,15 @@ class SourceBoundaryTest {
         val limits = TelegramUploadLimits(100)
         val choices = MediaChoiceBuilder(AudioUploadPlanner(limits), limits, messages, SourceRegistry(listOf(source)))
 
-        val original = choices.videoOptions(source.spec, source.prepared.metadata, BotLanguage.EN, allowUnknownOriginalSize = true).single()
-        val post = PostChoicePlanner(choices, messages).options(source.resolve("unused"), source.prepared, BotLanguage.EN).single()
-        val collection = StandardMediaChoicePlanner(choices).videosOnly(source.spec, source.prepared.metadata, BotLanguage.EN, messages).single()
+        fun option(actions: PostOptions): DownloadChoiceOptionSnapshot {
+            val prepared = object : PreparedPostSource by source.prepared {
+                override val options = actions
+            }
+            return choices.options(source.resolve("unused"), prepared, BotLanguage.EN).single()
+        }
+        val original = option(PostOptions.VIDEO_ONLY)
+        val post = option(PostOptions.POST_ONLY)
+        val collection = option(PostOptions.VIDEO_COLLECTION)
 
         assertEquals(listOf(MediaSelection.OriginalVideo, MediaSelection.Post("Text"), MediaSelection.VideoCollection), source.selections)
         assertEquals(listOf("native-original", "native-post", "native-collection"), listOf(original, post, collection).map { it.spec.source.presetName })

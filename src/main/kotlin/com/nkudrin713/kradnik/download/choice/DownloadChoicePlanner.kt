@@ -2,9 +2,7 @@ package com.nkudrin713.kradnik.download.choice
 
 import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.SinglePlan
-import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.SourceAdmission
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.requireMedia
@@ -21,8 +19,7 @@ import java.math.RoundingMode
 @Component
 class DownloadChoicePlanner(
     private val sources: SourceRegistry,
-    private val standard: StandardMediaChoicePlanner,
-    private val posts: PostChoicePlanner,
+    private val choices: MediaChoiceBuilder,
     private val messages: Messages,
     private val playlistPlanner: PlaylistChoicePlanner,
     private val availability: SourceAdmission,
@@ -35,7 +32,7 @@ class DownloadChoicePlanner(
         val prepared = extractCatalog(specs.primary, language)
         val metadata = prepared.metadata
         prepared.canonicalUrl?.let { specs = sources.forUrl(it).requireMedia().resolve(it) }
-        val options = if (prepared is PreparedPostSource) posts.options(specs, prepared, language) else standard.options(specs, metadata, language)
+        val options = choices.options(specs, prepared, language)
         if (options.isEmpty()) throw DownloadChoicePlanningException(messages.text(language, MessageKey.ERROR_NO_OPTIONS))
         return DownloadChoicePlan(
             DownloadChoiceMediaInfo(
@@ -51,13 +48,7 @@ class DownloadChoicePlanner(
         try {
             return sources.inspect(spec.source)
         } catch (error: DownloadFailure) {
-            val message = when (error.reason) {
-                DownloadFailureReason.SOURCE_UNAVAILABLE -> MessageKey.ERROR_SOURCE_UNAVAILABLE
-                DownloadFailureReason.SOURCE_RATE_LIMITED -> if (spec.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_RATE_LIMITED else MessageKey.STATUS_SOURCE_RATE_LIMITED
-                DownloadFailureReason.SOURCE_REQUEST_FAILED -> if (spec.platform == DownloadPlatform.INSTAGRAM) MessageKey.ERROR_INSTAGRAM_UNAVAILABLE else MessageKey.STATUS_SOURCE_REQUEST_FAILED
-                DownloadFailureReason.METADATA_UNAVAILABLE -> MessageKey.ERROR_METADATA_UNAVAILABLE
-                else -> failureMessage(error.reason)
-            }
+            val message = catalogFailureMessage(error.reason, spec.platform)
             throw DownloadChoicePlanningException(messages.text(language, message), error)
         }
     }

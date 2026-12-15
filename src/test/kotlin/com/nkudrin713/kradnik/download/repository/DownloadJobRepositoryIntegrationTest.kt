@@ -271,14 +271,16 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
                 )
             }.apply {
                 status = DownloadJobStatus.COMPLETED
-                playlistResults = listOf(
-                    PlaylistAudioResult(1, error = "Private video. Sign in", failure = PlaylistItemFailure.SOURCE),
-                    PlaylistAudioResult(2, error = "Connection reset by peer", failure = PlaylistItemFailure.SOURCE),
-                    PlaylistAudioResult(3, error = "Not available in your country", failure = PlaylistItemFailure.UNAVAILABLE),
-                )
             },
         )
-        val original = jdbcTemplate.queryForObject("SELECT playlist_results_json FROM download_jobs WHERE id = ?", String::class.java, source.id)
+        val original = """
+            [
+              {"position":1,"error":"Private video. Sign in","failure":"SOURCE"},
+              {"position":2,"error":"Connection reset by peer","failure":"SOURCE"},
+              {"position":3,"error":"Not available in your country","failure":"UNAVAILABLE"}
+            ]
+        """.trimIndent()
+        jdbcTemplate.update("UPDATE download_jobs SET playlist_results_json = ? WHERE id = ?", original, source.id)
         val restored = requireNotNull(jobStore.findById(source.id))
         assertEquals(listOf(PlaylistItemFailure.PRIVATE, PlaylistItemFailure.NETWORK, PlaylistItemFailure.GEO_BLOCKED), restored.playlistResults.map { it.failure })
         assertEquals(original, jdbcTemplate.queryForObject("SELECT playlist_results_json FROM download_jobs WHERE id = ?", String::class.java, source.id))

@@ -9,7 +9,6 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistItemState
-import com.nkudrin713.kradnik.localization.MessageKey
 
 object PlaylistRetrySelection {
     fun entries(job: DownloadJob): List<PlaylistAudioEntry> {
@@ -33,7 +32,7 @@ object PlaylistRetrySelection {
 
 class PlaylistEmptyException(val failures: List<PlaylistAudioResult>) : IllegalStateException("No playlist items could be downloaded")
 
-class PlaylistOperationException(val userMessage: MessageKey, cause: Throwable? = null) : DownloadFailure(DownloadFailureReason.PROCESSING_FAILED, cause?.message ?: userMessage.key, cause)
+class PlaylistOperationException(reason: DownloadFailureReason, cause: Throwable) : DownloadFailure(reason, cause.message ?: cause.javaClass.simpleName, cause)
 
 internal fun DownloadFailure.itemFailure(position: Int) = PlaylistAudioResult(
     position,

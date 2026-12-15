@@ -177,7 +177,7 @@ class DownloadChoiceCoordinator(
 
     private fun Exception.userMessage(language: BotLanguage): String {
         return when (this) {
-            is DownloadChoicePlanningException -> userMessage
+            is DownloadChoicePlanningException -> messages.text(language, messageKey())
 
             is DownloadFailure -> messages.text(language, TelegramDownloadStatus.forFailure(reason).message)
 

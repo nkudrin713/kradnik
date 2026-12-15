@@ -13,7 +13,6 @@ import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
-import com.nkudrin713.kradnik.download.playlist.PlaylistOperationException
 import com.nkudrin713.kradnik.download.playlist.PlaylistRetrySelection
 import com.nkudrin713.kradnik.download.playlist.PlaylistSizeLimitException
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
@@ -129,13 +128,17 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 publishReport(job, PlaylistFailureReport(messages, engine).render(header, plan.entries, error.failures, job.recipient.language), error.failures, token)
                 return@bestEffort
             }
+            val reason = (error as? DownloadFailure)?.reason
             val key = when {
-                error is PlaylistOperationException -> error.userMessage
+                reason == DownloadFailureReason.STORAGE_UNAVAILABLE -> MessageKey.PLAYLIST_STORAGE_UNAVAILABLE
+                reason == DownloadFailureReason.DISK_FULL -> MessageKey.PLAYLIST_DISK_FULL
+                reason == DownloadFailureReason.ARCHIVE_FAILED -> MessageKey.PLAYLIST_ARCHIVE_FAILED
+                reason == DownloadFailureReason.DELIVERY_FAILED -> MessageKey.PLAYLIST_UPLOAD_FAILED
                 error is PlaylistSizeLimitException && plan.deliveryMode == PlaylistDeliveryMode.ZIP -> MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE
-                else -> TelegramDownloadStatus.forFailure((error as? DownloadFailure)?.reason).message
+                else -> TelegramDownloadStatus.forFailure(reason).message
             }
             val address = job.statusAddress ?: return@bestEffort
-            if (plan.deliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && key == MessageKey.PLAYLIST_UPLOAD_FAILED) {
+            if (plan.deliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && reason == DownloadFailureReason.DELIVERY_FAILED) {
                 val failedJob = jobs.findById(job.id)
                 val remaining = failedJob?.let { PlaylistRetrySelection.entries(it) }.orEmpty()
                 if (remaining.isNotEmpty()) {

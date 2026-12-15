@@ -20,11 +20,11 @@ object PlaylistFailureDiagnostics {
             reason == DownloadFailureReason.AUTHENTICATION_REQUIRED || "login" in text || "sign in" in text -> PlaylistItemFailure.AUTHENTICATION
             "requested format" in text -> PlaylistItemFailure.NO_AUDIO
             "timed out" in text || "timeout" in text -> PlaylistItemFailure.TIMEOUT
-            reason == DownloadFailureReason.SOURCE_RATE_LIMITED || "rate-limited" in text || "try again later" in text -> PlaylistItemFailure.RATE_LIMITED
+            "rate-limited" in text || "try again later" in text -> PlaylistItemFailure.RATE_LIMITED
             text.isNetworkFailure() -> PlaylistItemFailure.NETWORK
             "telegram send failed" in text -> PlaylistItemFailure.UPLOAD
             reason == DownloadFailureReason.SOURCE_UNAVAILABLE || "unavailable" in text -> PlaylistItemFailure.UNAVAILABLE
-            reason in setOf(DownloadFailureReason.SOURCE_FAILED, DownloadFailureReason.SOURCE_REQUEST_FAILED, DownloadFailureReason.SOURCE_RATE_LIMITED) -> PlaylistItemFailure.SOURCE
+            reason == DownloadFailureReason.SOURCE_FAILED -> PlaylistItemFailure.SOURCE
             else -> PlaylistItemFailure.UNKNOWN
         }
     }

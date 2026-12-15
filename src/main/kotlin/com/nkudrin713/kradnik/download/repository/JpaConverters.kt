@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.repository
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.nkudrin713.kradnik.download.diagnostics.PlaylistFailureDiagnostics
@@ -65,20 +66,27 @@ class PlaylistAudioResultsJsonConverter : AttributeConverter<List<PlaylistAudioR
     private val objectMapper = jacksonObjectMapper()
 
     override fun convertToDatabaseColumn(attribute: List<PlaylistAudioResult>?): String = objectMapper.writeValueAsString(
-        attribute.orEmpty().map { SavedResult(it.position, it.fileId, it.error, it.failure, it.state == PlaylistItemState.DELIVERED) },
+        attribute.orEmpty().map { SavedResult(it.position, it.fileId, it.error, it.failure, it.state == PlaylistItemState.DELIVERED, it.failure != null) },
     )
 
     override fun convertToEntityAttribute(dbData: String?): List<PlaylistAudioResult> {
         if (dbData.isNullOrBlank()) return emptyList()
         return objectMapper.readValue<List<SavedResult>>(dbData).map { saved ->
             val result = PlaylistAudioResult(saved.position, saved.fileId, saved.error, saved.failure)
-            if (saved.fileId != null && saved.delivered) {
-                result.copy(state = PlaylistItemState.DELIVERED)
-            } else {
-                PlaylistFailureDiagnostics.normalizeSavedResult(result)
+            when {
+                saved.fileId != null && saved.delivered -> result.copy(state = PlaylistItemState.DELIVERED)
+                saved.classified && saved.failure != null -> result
+                else -> PlaylistFailureDiagnostics.normalizeSavedResult(result)
             }
         }
     }
 
-    private data class SavedResult(val position: Int, val fileId: String? = null, val error: String? = null, val failure: PlaylistItemFailure? = null, val delivered: Boolean = false)
+    private data class SavedResult(
+        val position: Int,
+        val fileId: String? = null,
+        val error: String? = null,
+        val failure: PlaylistItemFailure? = null,
+        val delivered: Boolean = false,
+        @get:JsonInclude(JsonInclude.Include.NON_DEFAULT) val classified: Boolean = false,
+    )
 }

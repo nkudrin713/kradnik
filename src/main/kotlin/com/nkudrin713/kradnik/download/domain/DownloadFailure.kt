@@ -19,6 +19,10 @@ enum class DownloadFailureReason {
     SOURCE_FAILED,
     TOO_LARGE,
     PROCESSING_FAILED,
+    STORAGE_UNAVAILABLE,
+    DISK_FULL,
+    ARCHIVE_FAILED,
+    DELIVERY_FAILED,
 }
 
 class DownloadRejectedException(message: String) : DownloadFailure(DownloadFailureReason.TOO_LARGE, message)

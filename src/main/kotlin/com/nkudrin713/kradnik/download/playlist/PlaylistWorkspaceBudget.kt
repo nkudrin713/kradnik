@@ -1,8 +1,9 @@
 package com.nkudrin713.kradnik.download.playlist
 
+import com.nkudrin713.kradnik.download.domain.DownloadFailure
+import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.workspace.workspaceExceedsLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -33,7 +34,7 @@ class PlaylistWorkspaceBudget(private val uploadLimits: TelegramUploadLimits) {
     }
 
     private fun requireFreeSpace(directory: Path) {
-        if (Files.getFileStore(directory).usableSpace < MIN_FREE_BYTES) throw PlaylistOperationException(MessageKey.PLAYLIST_DISK_FULL)
+        if (Files.getFileStore(directory).usableSpace < MIN_FREE_BYTES) throw DownloadFailure(DownloadFailureReason.DISK_FULL, "Playlist workspace is full")
     }
 }
 

@@ -1,6 +1,8 @@
 package com.nkudrin713.kradnik.download.choice
 
+import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 
 data class DownloadChoicePlan(
     val mediaInfo: DownloadChoiceMediaInfo,
@@ -26,10 +28,9 @@ data class DownloadChoiceOptionSnapshot(
     val spec: DownloadPlan,
 )
 
-class DownloadChoicePlanningException(
-    val userMessage: String,
-    cause: Throwable? = null,
-) : RuntimeException(userMessage, cause)
+class DownloadChoicePlanningException(val platform: DownloadPlatform, cause: DownloadFailure? = null) : RuntimeException(cause?.message ?: "No download options", cause) {
+    val reason = cause?.reason
+}
 
 const val CANCEL_OPTION_KEY = "cancel"
 const val REPEAT_LAST_OPTION_KEY = "repeat"

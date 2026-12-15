@@ -1,5 +1,6 @@
-package com.nkudrin713.kradnik.download.choice
+package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.choice.DownloadChoicePlanningException
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.localization.MessageKey
@@ -17,7 +18,8 @@ fun failureMessage(reason: DownloadFailureReason?): MessageKey = when (reason) {
     else -> MessageKey.STATUS_ERROR
 }
 
-internal fun catalogFailureMessage(reason: DownloadFailureReason, platform: DownloadPlatform): MessageKey = when {
+internal fun DownloadChoicePlanningException.messageKey(): MessageKey = when {
+    reason == null -> MessageKey.ERROR_NO_OPTIONS
     reason == DownloadFailureReason.SOURCE_UNAVAILABLE -> MessageKey.ERROR_SOURCE_UNAVAILABLE
     platform == DownloadPlatform.INSTAGRAM && reason == DownloadFailureReason.SOURCE_RATE_LIMITED -> MessageKey.ERROR_INSTAGRAM_RATE_LIMITED
     platform == DownloadPlatform.INSTAGRAM && reason == DownloadFailureReason.SOURCE_REQUEST_FAILED -> MessageKey.ERROR_INSTAGRAM_UNAVAILABLE

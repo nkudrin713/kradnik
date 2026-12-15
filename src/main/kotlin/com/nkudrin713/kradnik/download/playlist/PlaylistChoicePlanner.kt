@@ -22,7 +22,7 @@ class PlaylistChoicePlanner(private val messages: Messages) {
         val spec = source.playlist(url, "${AUDIO_BITRATE_KBPS}K") ?: return null
         val entries = spec.entries
         if (entries.isEmpty()) {
-            throw DownloadChoicePlanningException(messages.text(language, MessageKey.ERROR_NO_OPTIONS))
+            throw DownloadChoicePlanningException(source.platform)
         }
 
         val durationSeconds = entries.mapNotNull(PlaylistAudioEntry::durationSeconds).sumOf(Int::toLong)

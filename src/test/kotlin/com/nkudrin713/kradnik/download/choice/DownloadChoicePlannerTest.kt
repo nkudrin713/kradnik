@@ -33,6 +33,7 @@ import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.process.ProcessExecutionResult
 import com.nkudrin713.kradnik.process.ProcessRunner
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
+import com.nkudrin713.kradnik.telegram.messageKey
 import com.nkudrin713.kradnik.ytdlp.YtDlpPreparedSource
 import com.nkudrin713.kradnik.ytdlp.YtDlpService
 import io.mockk.coEvery
@@ -173,7 +174,6 @@ class DownloadChoicePlannerTest {
     private val planner = DownloadChoicePlanner(
         sources = sources,
         choices = choices,
-        messages = telegramMessages(),
         playlistPlanner = playlistPlanner,
         availability = availability,
     )
@@ -492,7 +492,7 @@ class DownloadChoicePlannerTest {
             val failure = DownloadFailure(reason, "Diagnostic details")
             coEvery { sources.inspect(any()) } throws failure
             val error = assertFailsWith<DownloadChoicePlanningException> { planner.plan(URL, BotLanguage.RU) }
-            assertEquals(telegramMessages().text(BotLanguage.RU, message), error.userMessage)
+            assertEquals(telegramMessages().text(BotLanguage.RU, message), telegramMessages().text(BotLanguage.RU, error.messageKey()))
             assertSame(failure, error.cause)
         }
     }
@@ -507,7 +507,7 @@ class DownloadChoicePlannerTest {
         for ((reason, key) in cases) {
             coEvery { sources.inspect(any()) } throws DownloadFailure(reason, "Private diagnostic")
             val error = assertFailsWith<DownloadChoicePlanningException> { planner.plan(URL, BotLanguage.RU) }
-            assertEquals(telegramMessages().text(BotLanguage.RU, key), error.userMessage)
+            assertEquals(telegramMessages().text(BotLanguage.RU, key), telegramMessages().text(BotLanguage.RU, error.messageKey()))
         }
     }
 

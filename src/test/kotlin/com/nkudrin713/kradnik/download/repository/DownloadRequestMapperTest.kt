@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -17,6 +18,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class DownloadRequestMapperTest {
+    @Test
+    fun onlyHistoricalResultsReinterpretDiagnostics() {
+        val converter = PlaylistAudioResultsJsonConverter()
+        val legacy = """[{"position":1,"failure":"SOURCE","error":"Private video"}]"""
+        val restored = converter.convertToEntityAttribute(legacy).single()
+        assertEquals(PlaylistItemFailure.PRIVATE, restored.failure)
+        val classified = restored.copy(failure = PlaylistItemFailure.SOURCE)
+        assertEquals(classified, converter.convertToEntityAttribute(converter.convertToDatabaseColumn(listOf(classified))).single())
+    }
+
     @Test
     fun oldAndConfirmedTracksKeepTheirFlatJsonOnRestart() {
         val converter = PlaylistAudioResultsJsonConverter()

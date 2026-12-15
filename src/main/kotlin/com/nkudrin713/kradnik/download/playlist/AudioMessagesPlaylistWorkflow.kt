@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
+import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
@@ -16,7 +17,6 @@ import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.service.JobStore
-import com.nkudrin713.kradnik.localization.MessageKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -59,7 +59,7 @@ class AudioMessagesPlaylistWorkflow(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                throw PlaylistOperationException(MessageKey.PLAYLIST_STORAGE_UNAVAILABLE, error)
+                throw PlaylistOperationException(DownloadFailureReason.STORAGE_UNAVAILABLE, error)
             }
         }
         val staged = items.map(jobId, pending) { entry ->
@@ -86,7 +86,7 @@ class AudioMessagesPlaylistWorkflow(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            throw PlaylistOperationException(MessageKey.PLAYLIST_UPLOAD_FAILED, error)
+            throw PlaylistOperationException(DownloadFailureReason.DELIVERY_FAILED, error)
         }
         return tracker.summary(receipt)
     }
@@ -107,7 +107,7 @@ class AudioMessagesPlaylistWorkflow(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                throw PlaylistOperationException(MessageKey.PLAYLIST_STORAGE_UNAVAILABLE, error)
+                throw PlaylistOperationException(DownloadFailureReason.STORAGE_UNAVAILABLE, error)
             }
             return save(jobId, PlaylistAudioResult(entry.position, fileId))
         } finally {

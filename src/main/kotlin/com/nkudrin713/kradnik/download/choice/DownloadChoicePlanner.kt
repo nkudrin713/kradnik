@@ -9,8 +9,6 @@ import com.nkudrin713.kradnik.download.requireMedia
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.localization.BotLanguage
-import com.nkudrin713.kradnik.localization.MessageKey
-import com.nkudrin713.kradnik.localization.Messages
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -20,7 +18,6 @@ import java.math.RoundingMode
 class DownloadChoicePlanner(
     private val sources: SourceRegistry,
     private val choices: MediaChoiceBuilder,
-    private val messages: Messages,
     private val playlistPlanner: PlaylistChoicePlanner,
     private val availability: SourceAdmission,
 ) {
@@ -29,11 +26,11 @@ class DownloadChoicePlanner(
         availability.requireEnabled(source.platform)
         playlistPlanner.planOrNull(source, url, language)?.let { return it }
         var specs = source.requireMedia().resolve(url)
-        val prepared = extractCatalog(specs.primary, language)
+        val prepared = extractCatalog(specs.primary)
         val metadata = prepared.metadata
         prepared.canonicalUrl?.let { specs = sources.forUrl(it).requireMedia().resolve(it) }
         val options = choices.options(specs, prepared, language)
-        if (options.isEmpty()) throw DownloadChoicePlanningException(messages.text(language, MessageKey.ERROR_NO_OPTIONS))
+        if (options.isEmpty()) throw DownloadChoicePlanningException(source.platform)
         return DownloadChoicePlan(
             DownloadChoiceMediaInfo(
                 title = metadata.title,
@@ -44,12 +41,11 @@ class DownloadChoicePlanner(
         )
     }
 
-    private suspend fun extractCatalog(spec: SinglePlan, language: BotLanguage): PreparedSource {
+    private suspend fun extractCatalog(spec: SinglePlan): PreparedSource {
         try {
             return sources.inspect(spec.source)
         } catch (error: DownloadFailure) {
-            val message = catalogFailureMessage(error.reason, spec.platform)
-            throw DownloadChoicePlanningException(messages.text(language, message), error)
+            throw DownloadChoicePlanningException(spec.platform, error)
         }
     }
 }

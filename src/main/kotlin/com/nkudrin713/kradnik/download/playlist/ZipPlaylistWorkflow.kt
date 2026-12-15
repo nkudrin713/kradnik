@@ -13,7 +13,6 @@ import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.service.JobStore
-import com.nkudrin713.kradnik.localization.MessageKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -105,7 +104,7 @@ class ZipPlaylistWorkflow(
         } catch (error: PlaylistSizeLimitException) {
             throw error
         } catch (error: Exception) {
-            throw PlaylistOperationException(MessageKey.PLAYLIST_ARCHIVE_FAILED, error)
+            throw PlaylistOperationException(DownloadFailureReason.ARCHIVE_FAILED, error)
         }
         if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
         currentCoroutineContext().ensureActive()
@@ -115,7 +114,7 @@ class ZipPlaylistWorkflow(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            throw PlaylistOperationException(MessageKey.PLAYLIST_UPLOAD_FAILED, error)
+            throw PlaylistOperationException(DownloadFailureReason.DELIVERY_FAILED, error)
         }
         return tracker.summary(fileId)
     }

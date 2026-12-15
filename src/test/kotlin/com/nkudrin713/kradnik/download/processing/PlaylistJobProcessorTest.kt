@@ -75,7 +75,6 @@ class PlaylistJobProcessorTest {
             true
         }
         every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
-        every { jobs.findById(1) } answers { job.apply { playlistResults = results.toList() } }
         every { jobs.complete(job.id, "playlist:2") } returns true
         coEvery { fileSender.sendPlaylistAudios(any(), any(), any()) } returns "playlist:2"
 
@@ -89,9 +88,24 @@ class PlaylistJobProcessorTest {
             )
         }
         coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
+        verify(exactly = 0) { jobs.findById(1) }
         verify { jobs.complete(job.id, "playlist:2") }
         verify { telegram.editFinalMessage(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(20, 22), "✅ Sent 2 of 2") }
         assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun rejectedCheckpointStopsBeforeDelivery() = runTest {
+        val entry = PlaylistAudioEntry(4, "cached", "url", "Title", null)
+        val plan = PlaylistPlan(testSpec().source, "key", listOf(entry))
+        every { cache.findAudio(any(), any()) } returns mapOf("cached" to "file")
+        every { jobs.savePlaylistResult(1, any()) } returns false
+        val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, cache, WorkDirCleaner(root.toString()))
+
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+            workflow.run(1, plan, emptyList(), DeliveryContext(20), root, com.nkudrin713.kradnik.download.progress.JobProgress {})
+        }
+        coVerify(exactly = 0) { fileSender.sendPlaylistAudios(any(), any(), any()) }
     }
 
     @Test

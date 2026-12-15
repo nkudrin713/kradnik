@@ -18,6 +18,12 @@ class PlaylistEmptyException(val failures: List<PlaylistAudioResult>) : IllegalS
 
 class PlaylistOperationException(val userMessage: MessageKey, cause: Throwable? = null) : DownloadFailure(DownloadFailureReason.PROCESSING_FAILED, cause?.message ?: userMessage.key, cause)
 
+internal fun DownloadFailure.itemFailure(position: Int) = PlaylistAudioResult(
+    position,
+    error = (message ?: javaClass.simpleName).take(1000),
+    failure = playlistFailure,
+)
+
 internal fun DownloadFailure.isPlaylistSourceFailure(): Boolean = reason in setOf(
     DownloadFailureReason.SOURCE_FAILED,
     DownloadFailureReason.AUTHENTICATION_REQUIRED,

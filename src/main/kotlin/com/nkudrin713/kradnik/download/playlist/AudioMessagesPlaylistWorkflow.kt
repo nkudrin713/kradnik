@@ -39,16 +39,15 @@ class AudioMessagesPlaylistWorkflow(
      * Each entry reuses a cached Telegram file or stages a download and persists its success or failure.
      * Recorded positions, including failures, are skipped on resume; cancellation still propagates.
      *
-     * Returns null if the job is no longer processing or no longer exists before delivery.
+     * Returns null if the job is no longer processing before delivery.
      * Fails if no successful files remain. Item directories are cleaned after staging; the caller owns [root].
      */
     suspend fun run(jobId: Long, request: PlaylistPlan, completedEntries: List<PlaylistAudioResult>, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
-        val completedPositions = completedEntries.map(PlaylistAudioResult::position).toSet()
-        val pending = request.entries.filterNot { it.position in completedPositions }
+        val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries)
+        val pending = tracker.pending
         val keys = pending.associate { it.sourceId to entryDownloader.cacheKey(it, request.source) }
         val cached = cache.findAudio(keys, request.source)
         val missing = pending.filterNot { it.sourceId in cached }
-        val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries, missing)
         if (missing.isNotEmpty()) {
             try {
                 telegramFileSender.checkStorage()
@@ -58,20 +57,17 @@ class AudioMessagesPlaylistWorkflow(
                 throw PlaylistOperationException(MessageKey.PLAYLIST_STORAGE_UNAVAILABLE, error)
             }
         }
-        items.map(jobId, pending) { entry ->
+        val staged = items.map(jobId, pending) { entry ->
             tracker.started(entry)
-            if (cached[entry.sourceId] == null) tracker.downloading()
-            processEntry(jobId, entry, root, request, cached[entry.sourceId]).also {
-                tracker.finished(entry, it != null)
-            }
+            val cachedId = cached[entry.sourceId]
+            if (cachedId == null) tracker.downloading(missing)
+            val result = processEntry(jobId, entry, root, request, cachedId)
+            tracker.finished(entry, result.takeIf { it.fileId == null })
+            result.takeIf { it.fileId != null }
         }
         if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
-
-        val current = jobs.findById(jobId) ?: return null
-        val successful = current.playlistResults.filter { it.fileId != null }
-        if (successful.isEmpty()) {
-            throw PlaylistEmptyException(current.playlistResults.filter { it.fileId == null })
-        }
+        val successful = (tracker.ready + staged).sortedBy { it.position }
+        if (successful.isEmpty()) throw PlaylistEmptyException(tracker.failures)
         progress.update(DownloadPhase.UPLOADING)
         val receipt = try {
             telegramFileSender.sendPlaylistAudios(context, request.entries, successful)
@@ -80,55 +76,35 @@ class AudioMessagesPlaylistWorkflow(
         } catch (error: Exception) {
             throw PlaylistOperationException(MessageKey.PLAYLIST_UPLOAD_FAILED, error)
         }
-        return PlaylistDeliveryResult(successful.size, current.playlistResults.count { it.fileId == null }, receipt, current.playlistResults.filter { it.fileId == null })
+        return tracker.summary(receipt)
     }
 
-    private suspend fun processEntry(jobId: Long, entry: PlaylistAudioEntry, root: Path, request: PlaylistPlan, cached: String?): Boolean? {
-        var outputDir: Path? = null
+    private suspend fun processEntry(jobId: Long, entry: PlaylistAudioEntry, root: Path, request: PlaylistPlan, cached: String?): PlaylistAudioResult {
+        if (cached != null) return save(jobId, PlaylistAudioResult(entry.position, cached))
+        val directory = withContext(Dispatchers.IO) { Files.createDirectory(root.resolve(entry.position.toString())) }
         try {
-            val fileId = if (cached != null) {
-                cached
-            } else {
-                val itemDir = withContext(Dispatchers.IO) {
-                    Files.createDirectory(root.resolve(entry.position.toString()))
-                }
-                outputDir = itemDir
-                val file = entryDownloader.download(entry, itemDir, request.source)
-                try {
-                    telegramFileSender.stagePlaylistAudio(file, entry)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    throw PlaylistOperationException(MessageKey.PLAYLIST_STORAGE_UNAVAILABLE, error)
-                }
+            val file = try {
+                entryDownloader.download(entry, directory, request.source)
+            } catch (error: DownloadFailure) {
+                if (!error.isPlaylistSourceFailure()) throw error
+                logger.warn("PLAYLIST_JOB[{}] item {} failed: {}", jobId, entry.position, error.message, error)
+                return save(jobId, error.itemFailure(entry.position))
             }
-            jobs.savePlaylistResult(
-                jobId,
-                PlaylistAudioResult(position = entry.position, fileId = fileId),
-            )
-            return true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: DownloadFailure) {
-            if (!error.isPlaylistSourceFailure()) throw error
-            logger.warn(
-                "PLAYLIST_JOB[{}] item {} failed: {}",
-                jobId,
-                entry.position,
-                error.message,
-                error,
-            )
-            jobs.savePlaylistResult(
-                jobId,
-                PlaylistAudioResult(
-                    position = entry.position,
-                    error = (error.message ?: error.javaClass.simpleName).take(1000),
-                    failure = error.playlistFailure,
-                ),
-            )
-            return null
+            val fileId = try {
+                telegramFileSender.stagePlaylistAudio(file, entry)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                throw PlaylistOperationException(MessageKey.PLAYLIST_STORAGE_UNAVAILABLE, error)
+            }
+            return save(jobId, PlaylistAudioResult(entry.position, fileId))
         } finally {
-            outputDir?.let(workDirCleaner::deleteRecursively)
+            workDirCleaner.deleteRecursively(directory)
         }
+    }
+
+    private fun save(jobId: Long, result: PlaylistAudioResult): PlaylistAudioResult {
+        if (!jobs.savePlaylistResult(jobId, result)) throw CancellationException("Playlist is no longer processing")
+        return result
     }
 }

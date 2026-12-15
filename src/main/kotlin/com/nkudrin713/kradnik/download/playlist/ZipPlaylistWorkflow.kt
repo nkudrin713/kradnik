@@ -8,7 +8,6 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
@@ -28,7 +27,6 @@ import org.springframework.stereotype.Component
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -74,12 +72,11 @@ class ZipPlaylistWorkflow(
 
     private suspend fun downloadAndSend(jobId: Long, request: PlaylistPlan, context: DeliveryContext, root: Path, progress: JobProgress): PlaylistDeliveryResult? {
         val totalBytes = AtomicLong()
-        val failures = Collections.synchronizedList(mutableListOf<PlaylistAudioResult>())
         val tracker = PlaylistProgressTracker(request.entries, progress)
         // Local results belong to this attempt. Startup cleanup removes all files, so retries rebuild the archive.
-        val files = items.map(jobId, request.entries) { entry ->
+        val files = items.map(jobId, tracker.pending) { entry ->
             tracker.started(entry)
-            tracker.downloading()
+            tracker.downloading(tracker.pending)
             val directory = withContext(Dispatchers.IO) { Files.createDirectory(root.resolve(entry.position.toString())) }
             val file = try {
                 entryDownloader.download(entry, directory, request.source)
@@ -88,19 +85,18 @@ class ZipPlaylistWorkflow(
                 if (!error.isPlaylistSourceFailure()) throw error
                 budget.check(root)
                 logger.warn("PLAYLIST_JOB[{}] item {} unavailable: {}", jobId, entry.position, error.message, error)
-                failures += PlaylistAudioResult(entry.position, error = error.message?.take(1000), failure = error.playlistFailure)
-                tracker.finished(entry, false)
+                tracker.finished(entry, error.itemFailure(entry.position))
                 workDirCleaner.deleteRecursively(directory)
                 return@map null
             }
             val size = withContext(Dispatchers.IO) { Files.size(file.file) }
             if (totalBytes.addAndGet(size) > uploadLimits.maxUploadBytes) throw PlaylistSizeLimitException()
-            tracker.finished(entry, true)
+            tracker.finished(entry)
             PlaylistLocalFile(entry, file.file)
         }
         if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
-        if (!jobs.savePlaylistFailures(jobId, failures.toList())) return null
-        if (files.isEmpty()) throw PlaylistEmptyException(failures.toList())
+        if (!jobs.savePlaylistFailures(jobId, tracker.failures)) return null
+        if (files.isEmpty()) throw PlaylistEmptyException(tracker.failures)
         progress.update(DownloadPhase.PACKING)
         val archive = try {
             zipBuilder.build(files, request.title, root, uploadLimits.maxUploadBytes)
@@ -121,6 +117,6 @@ class ZipPlaylistWorkflow(
         } catch (error: Exception) {
             throw PlaylistOperationException(MessageKey.PLAYLIST_UPLOAD_FAILED, error)
         }
-        return PlaylistDeliveryResult(files.size, request.entries.size - files.size, fileId, failures.toList())
+        return tracker.summary(fileId)
     }
 }

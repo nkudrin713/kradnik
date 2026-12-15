@@ -18,7 +18,7 @@ class PlaylistFailureReport(private val messages: Messages, private val engine: 
             val entry = byPosition[failure.position] ?: return@forEach
             val title = entry.title.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")
                 .let { it.substring(0, it.offsetByCodePoints(0, minOf(160, it.codePointCount(0, it.length)))) }
-            val url = engine.playlistSource(entry).playlistItemUrl(entry)
+            val url = engine.playlistSource(entry.platform).playlistItemUrl(entry)
             val reason = failure.failure ?: PlaylistItemFailure.UNKNOWN
             val line = "${entry.position}. <a href=\"${escape(url)}\">${escape(title)}</a>\n${escape(messages.text(language, reason.message))}"
             if (chunk.length + line.length + 2 > 3500) {

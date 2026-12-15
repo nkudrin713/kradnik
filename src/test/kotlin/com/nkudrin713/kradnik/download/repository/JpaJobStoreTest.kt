@@ -33,6 +33,8 @@ class JpaJobStoreTest {
         )
         every { repository.findCachedPlaylistFile("entry", "saved-preset", "saved-format", "[\"--saved-arg\",\"value\"]") } returns "cached-audio"
 
+        assertEquals(null, cache.findPlaylistAudio("entry", source.copy(extractor = null)))
+        assertEquals(null, cache.findPlaylistAudio("entry", source.copy(extractor = ExtractorSettings(" "))))
         assertEquals("cached-audio", cache.findPlaylistAudio("entry", source))
 
         verify(exactly = 1) { repository.findCachedPlaylistFile("entry", "saved-preset", "saved-format", "[\"--saved-arg\",\"value\"]") }

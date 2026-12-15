@@ -3,7 +3,6 @@ package com.nkudrin713.kradnik.download
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
@@ -36,7 +35,7 @@ class SourceRegistry(adapters: List<SourceAdapter>) {
     fun media(platform: DownloadPlatform): MediaSourceAdapter = adapters.getValue(platform) as? MediaSourceAdapter
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide media")
 
-    fun playlistSource(entry: PlaylistAudioEntry, source: SourceRequest? = null): PlaylistSourceAdapter = adapters.getValue(source?.ref?.platform ?: entry.platform) as? PlaylistSourceAdapter
+    fun playlistSource(platform: DownloadPlatform): PlaylistSourceAdapter = adapters.getValue(platform) as? PlaylistSourceAdapter
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a playlist")
 
     suspend fun inspect(request: SourceRequest): PreparedSource = media(request.ref.platform).inspect(request)

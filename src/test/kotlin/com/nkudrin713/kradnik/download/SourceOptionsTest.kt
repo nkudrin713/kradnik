@@ -120,7 +120,7 @@ class SourceOptionsTest {
             ProcessExecutionResult(stdout = "KRADNIK_FILEPATH:\"$file\"", timedOut = false, exitCode = 0)
         }
         adapter.download(request, prepared, directory)
-        adapter.downloadPlaylistItem(PlaylistAudioEntry(1, "video", url, "Title", 120), directory, null)
+        adapter.downloadPlaylistItem(PlaylistAudioEntry(1, "video", url, "Title", 120), directory, request.source.copy(extractor = null))
 
         assertEquals(listOf("ba/bestaudio", "ba/bestaudio", "ba/bestaudio", "ba/bestaudio/best"), commands.map { it.args[it.args.indexOf("-f") + 1] })
         assertTrue(commands.all { "youtube:player_client=default" in it.args && "youtubepot-bgutilhttp:base_url=http://provider:4416" in it.args })

@@ -39,6 +39,8 @@ class PlaylistEntryDownloaderTest {
         ExtractorSettings("bestaudio", YtDlpPresets.playlistAudioArgs("320K")),
     )
 
+    private val legacy = source.copy(extractor = null)
+
     @Test
     fun usesSavedSelectionAndSeparatesNewCacheFromLegacyAudio() = runTest {
         coEvery { ytDlp.download(any(), root, audioOptions) } answers {
@@ -51,8 +53,8 @@ class PlaylistEntryDownloaderTest {
             DownloadedFile(Files.write(root.resolve("track.mp3"), ByteArray(20)), 20)
         }
         downloader.download(entry, root, source)
-        assertEquals("youtube:video:video:audio:youtube_audio:audio:96K", downloader.cacheKey(entry))
-        assertNotEquals(downloader.cacheKey(entry), downloader.cacheKey(entry, source))
+        assertEquals("youtube:video:video:audio:youtube_audio:audio:96K", downloader.cacheKey(entry, legacy))
+        assertNotEquals(downloader.cacheKey(entry, legacy), downloader.cacheKey(entry, source))
         assertTrue(downloader.cacheKey(entry, source).contains("320K:cbr:v1"))
     }
 
@@ -71,14 +73,17 @@ class PlaylistEntryDownloaderTest {
     }
 
     @Test
-    fun alsoUsesFallbackForLegacyRequestsWithoutSavedSource() = runTest {
+    fun alsoUsesFallbackForLegacyRequestsWithoutSavedEncoding() = runTest {
         coEvery { ytDlp.download(any(), root, audioOptions) } answers {
             val actual = firstArg<SourceRequest>()
             assertEquals("ba/bestaudio/best", actual.requireExtractor().formatSelector)
             assertEquals(YtDlpPresets.playlistAudioArgs("96K"), actual.requireExtractor().extraArgs)
             DownloadedFile(Files.write(root.resolve("track.mp3"), ByteArray(20)), 20)
         }
-        downloader.download(entry, root)
+        downloader.download(entry, root, legacy)
+        val blank = source.copy(extractor = source.requireExtractor().copy(formatSelector = " "))
+        assertEquals(downloader.cacheKey(entry, legacy), downloader.cacheKey(entry, blank))
+        downloader.download(entry, root, blank)
     }
 
     @Test

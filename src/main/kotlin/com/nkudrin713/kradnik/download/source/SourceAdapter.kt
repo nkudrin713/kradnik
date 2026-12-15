@@ -48,8 +48,8 @@ interface PostSourceAdapter : MediaSourceAdapter {
 interface PlaylistSourceAdapter : SourceAdapter {
     suspend fun playlist(url: String, audioQuality: String): PlaylistPlan?
     fun playlistItemUrl(entry: PlaylistAudioEntry): String
-    fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String
-    suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest?): DownloadedFile
+    fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String
+    suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest): DownloadedFile
 }
 
 interface PreparedPostSource : PreparedSource {

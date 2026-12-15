@@ -72,7 +72,7 @@ class ZipPlaylistDeliveryTest {
     fun sendsPartialArchiveWithActualCountAndRebuildsPreviouslyPersistedItems() = runBlocking {
         job.playlistResults = listOf(PlaylistAudioResult(1, "old-file-id"), PlaylistAudioResult(2, error = "previous error"))
         successfulDownloads()
-        coEvery { downloader.download(match { it.position == 2 }, any()) } throws YtDlpException("Unavailable")
+        coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws YtDlpException("Unavailable")
         coEvery { sender.sendDocument(20, any(), 21) } answers {
             val path = secondArg<Path>()
             assertEquals("2 – Плейлист.zip", path.fileName.toString())
@@ -84,7 +84,7 @@ class ZipPlaylistDeliveryTest {
 
         processor().process(job)
 
-        coVerify(exactly = 3) { downloader.download(any(), any()) }
+        coVerify(exactly = 3) { downloader.download(any(), any(), job.spec.source) }
         verify { jobs.complete(job.id, "zip-file-id") }
         verify(exactly = 0) { jobs.savePlaylistResult(any(), any()) }
         verify { jobs.savePlaylistFailures(1, match { it.map(PlaylistAudioResult::position) == listOf(2) }) }
@@ -115,7 +115,7 @@ class ZipPlaylistDeliveryTest {
     @Test
     fun rejectsYtDlpWorkspaceOverflowInsteadOfSendingPartialArchive() = runBlocking {
         successfulDownloads()
-        coEvery { downloader.download(match { it.position == 2 }, any()) } throws YtDlpFileSizeLimitException()
+        coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws YtDlpFileSizeLimitException()
         processor().process(job)
         verify { telegram.editStatus(any(), TelegramDownloadStatus.REJECTED_TOO_LARGE, job.recipient.language) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
@@ -125,7 +125,7 @@ class ZipPlaylistDeliveryTest {
     @Test
     fun diskFailureAbortsWholeJob() = runBlocking {
         successfulDownloads()
-        coEvery { downloader.download(match { it.position == 2 }, any()) } throws IOException("Disk failure")
+        coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws IOException("Disk failure")
         processor().process(job)
         verify { jobs.fail(job.id, "Disk failure") }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
@@ -135,7 +135,7 @@ class ZipPlaylistDeliveryTest {
     @Test
     fun allUnavailableItemsFailWithoutEmptyArchive() = runBlocking {
         successfulDownloads()
-        coEvery { downloader.download(any(), any()) } throws YtDlpException("Unavailable")
+        coEvery { downloader.download(any(), any(), job.spec.source) } throws YtDlpException("Unavailable")
         processor().process(job)
         verify { jobs.fail(job.id, "No playlist items could be downloaded") }
         verify { jobs.savePlaylistFailures(1, match { it.size == 3 }) }
@@ -174,7 +174,7 @@ class ZipPlaylistDeliveryTest {
     @Test
     fun timeLimitFailsJobInsteadOfLeavingItProcessing() = runBlocking {
         successfulDownloads()
-        coEvery { downloader.download(any(), any()) } coAnswers { awaitCancellation() }
+        coEvery { downloader.download(any(), any(), job.spec.source) } coAnswers { awaitCancellation() }
         processor(timeout = Duration.ofMillis(100)).process(job)
         verify { jobs.fail(job.id, "Playlist archive exceeded its time limit") }
         assertFalse(Files.exists(root.resolve("1")))
@@ -183,7 +183,7 @@ class ZipPlaylistDeliveryTest {
     @Test
     fun monitorsTemporaryFilesWhileDownloaderIsStillRunning() = runBlocking {
         successfulDownloads()
-        coEvery { downloader.download(any(), any()) } coAnswers {
+        coEvery { downloader.download(any(), any(), job.spec.source) } coAnswers {
             Files.write(secondArg<Path>().resolve("incomplete.part"), ByteArray(40_000))
             awaitCancellation()
         }
@@ -197,7 +197,7 @@ class ZipPlaylistDeliveryTest {
     fun cancellationDuringDownloadCleansWithoutFailingOrCompleting() = runBlocking {
         successfulDownloads()
         val downloading = CompletableDeferred<Unit>()
-        coEvery { downloader.download(any(), any()) } coAnswers {
+        coEvery { downloader.download(any(), any(), job.spec.source) } coAnswers {
             Files.write(secondArg<Path>().resolve("incomplete.part"), byteArrayOf(1))
             downloading.complete(Unit)
             awaitCancellation()
@@ -216,7 +216,7 @@ class ZipPlaylistDeliveryTest {
         every { jobs.savePlaylistFailures(1, any()) } returns true
         every { jobs.complete(any(), any()) } returns true
         every { jobs.fail(any(), any()) } returns true
-        coEvery { downloader.download(any(), any()) } answers {
+        coEvery { downloader.download(any(), any(), job.spec.source) } answers {
             val path = Files.write(secondArg<Path>().resolve("track.mp3"), ByteArray(size))
             DownloadedFile(path, size.toLong())
         }

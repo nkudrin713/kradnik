@@ -265,8 +265,8 @@ class SourceBoundaryTest {
         assertEquals("320K", source.quality)
         val entry = (plan.options.first().spec as PlaylistPlan).entries.single()
         val downloader = PlaylistEntryDownloader(sources, TelegramUploadLimits(10))
-        assertEquals("fixture:item", downloader.cacheKey(entry))
-        assertEquals(3, downloader.download(entry, directory).sizeBytes)
+        assertEquals("fixture:item", downloader.cacheKey(entry, plan.options.first().spec.source))
+        assertEquals(3, downloader.download(entry, directory, plan.options.first().spec.source).sizeBytes)
         assertTrue(source.downloaded)
     }
 
@@ -398,8 +398,10 @@ class SourceBoundaryTest {
             )
         }
         override fun playlistItemUrl(entry: PlaylistAudioEntry): String = entry.url
-        override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String = "fixture:${entry.sourceId}"
-        override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest?): DownloadedFile {
+        override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String = "fixture:${entry.sourceId}"
+        override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest): DownloadedFile {
+            assertEquals("fixture", source.presetName)
+            assertEquals(null, source.extractor)
             failure?.let { throw it }
             downloaded = true
             val file = Files.write(directory.resolve("audio.bin"), byteArrayOf(1, 2, 3))

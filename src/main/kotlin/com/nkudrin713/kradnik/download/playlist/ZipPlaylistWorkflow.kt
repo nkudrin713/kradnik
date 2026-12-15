@@ -81,7 +81,7 @@ class ZipPlaylistWorkflow(
             tracker.downloading()
             val directory = withContext(Dispatchers.IO) { Files.createDirectory(root.resolve(entry.position.toString())) }
             val file = try {
-                entryDownloader.download(entry, directory, request.itemSource)
+                entryDownloader.download(entry, directory, request.source)
             } catch (error: DownloadFailure) {
                 if (error.reason == DownloadFailureReason.TOO_LARGE) throw PlaylistSizeLimitException(error)
                 if (!error.isPlaylistSourceFailure()) throw error

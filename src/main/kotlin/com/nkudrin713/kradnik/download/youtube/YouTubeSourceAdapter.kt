@@ -120,8 +120,8 @@ class YouTubeSourceAdapter(
 
     override fun playlistItemUrl(entry: PlaylistAudioEntry): String = "https://www.youtube.com/watch?v=" + URLEncoder.encode(entry.sourceId, StandardCharsets.UTF_8)
 
-    override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String {
-        val args = source?.extractor?.extraArgs ?: YtDlpPresets.playlistAudioArgs("96K")
+    override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String {
+        val args = playlistSettings(source).extraArgs
         val quality = args.getOrNull(args.indexOf("--audio-quality") + 1)?.takeIf { "--audio-quality" in args } ?: "96K"
         return if (quality == "96K") {
             ResultKeyFactory.choice(ResultKeyFactory.source("youtube:video:${entry.sourceId}", OutputType.AUDIO, "youtube_audio"), ResultKeyFactory.audioSuffix("96K"))
@@ -130,15 +130,18 @@ class YouTubeSourceAdapter(
         }
     }
 
-    override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest?): DownloadedFile {
+    override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest): DownloadedFile {
         val ref = SourceRef(platform, entry.url, "https://www.youtube.com/watch?v=${entry.sourceId}")
-        val saved = source?.extractor ?: ExtractorSettings(YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"))
+        val saved = playlistSettings(source)
         val settings = when (saved.formatSelector) {
             YtDlpPresets.AUDIO_FORMAT, "ba", "bestaudio" -> saved.copy(formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK)
             else -> saved
         }
-        return ytDlp.download(SourceRequest(ref, source?.presetName ?: "youtube_audio", settings, source?.audioQuality), directory, sourceOptions(audio = true))
+        return ytDlp.download(source.copy(ref = ref, extractor = settings), directory, sourceOptions(audio = true))
     }
+
+    private fun playlistSettings(source: SourceRequest): ExtractorSettings = source.extractor?.takeIf { it.formatSelector.isNotBlank() }
+        ?: ExtractorSettings(YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"))
 
     private fun sourceOptions(audio: Boolean = false): List<String> = buildList {
         val provider = poTokenProviderUrl.trim().trimEnd('/')

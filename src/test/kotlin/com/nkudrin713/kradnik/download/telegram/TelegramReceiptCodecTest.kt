@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.telegram
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.testSourceRegistry
 import kotlin.test.Test
@@ -51,7 +52,7 @@ class TelegramReceiptCodecTest {
         )
         assertEquals("youtube:video:track:audio:youtube_audio:audio:96K", singleKey)
         val entry = PlaylistAudioEntry(1, "track", "url", "title", null)
-        assertEquals(singleKey, testSourceRegistry().playlistSource(entry).playlistItemCacheKey(entry, null))
+        assertEquals(singleKey, testSourceRegistry().playlistSource(entry.platform).playlistItemCacheKey(entry, testSpec().source))
         assertEquals("youtube:playlist:PL:audio:320:cbr:v1:playlist_first:zip", ResultKeyFactory.playlistZip("youtube:playlist:PL:audio:320:cbr:v1:playlist_first"))
     }
 }

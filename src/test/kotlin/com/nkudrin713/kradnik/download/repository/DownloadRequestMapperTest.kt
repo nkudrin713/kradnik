@@ -95,9 +95,9 @@ class DownloadRequestMapperTest {
                 ),
             )
             val request = job.playlistPlan()
-            assertEquals(job.spec.source.requireExtractor().formatSelector, request.itemSource?.extractor?.formatSelector)
-            assertEquals(job.spec.source.requireExtractor().extraArgs, request.itemSource?.extractor?.extraArgs)
-            assertEquals(job.spec.source.presetName, request.itemSource?.presetName)
+            assertEquals(job.spec.source.requireExtractor().formatSelector, request.source.extractor?.formatSelector)
+            assertEquals(job.spec.source.requireExtractor().extraArgs, request.source.extractor?.extraArgs)
+            assertEquals(job.spec.source.presetName, request.source.presetName)
         }
     }
 

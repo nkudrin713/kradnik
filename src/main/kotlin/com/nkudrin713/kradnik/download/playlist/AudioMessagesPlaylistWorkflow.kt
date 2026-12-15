@@ -46,8 +46,8 @@ class AudioMessagesPlaylistWorkflow(
         val pending = request.entries.filterNot { it.position in completedPositions }
         val cached = pending.associate { entry ->
             entry.position to (
-                cache.find(entryDownloader.cacheKey(entry, request.itemSource))
-                    ?: request.itemSource?.let { cache.findPlaylistAudio(entry.sourceId, it) }
+                cache.find(entryDownloader.cacheKey(entry, request.source))
+                    ?: cache.findPlaylistAudio(entry.sourceId, request.source)
                 )
         }
         val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries, pending.filter { cached[it.position] == null })
@@ -95,7 +95,7 @@ class AudioMessagesPlaylistWorkflow(
                     Files.createDirectory(root.resolve(entry.position.toString()))
                 }
                 outputDir = itemDir
-                val file = entryDownloader.download(entry, itemDir, request.itemSource)
+                val file = entryDownloader.download(entry, itemDir, request.source)
                 try {
                     telegramFileSender.stagePlaylistAudio(file, entry)
                 } catch (error: CancellationException) {

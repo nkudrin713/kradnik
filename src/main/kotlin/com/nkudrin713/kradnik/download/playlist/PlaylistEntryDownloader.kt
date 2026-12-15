@@ -17,11 +17,11 @@ class PlaylistEntryDownloader(
     private val limits: TelegramUploadLimits = TelegramUploadLimits(TelegramUploadLimits.LOCAL_MAX_UPLOAD_BYTES),
     private val budget: PlaylistWorkspaceBudget = PlaylistWorkspaceBudget(limits),
 ) {
-    fun cacheKey(entry: PlaylistAudioEntry, source: SourceRequest? = null): String = engine.playlistSource(entry, source).playlistItemCacheKey(entry, source)
+    fun cacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String = engine.playlistSource(source.ref.platform).playlistItemCacheKey(entry, source)
 
-    suspend fun download(entry: PlaylistAudioEntry, destination: Path, source: SourceRequest? = null): DownloadedFile {
+    suspend fun download(entry: PlaylistAudioEntry, destination: Path, source: SourceRequest): DownloadedFile {
         return monitorWorkspace({ budget.checkItem(destination) }) {
-            val file = engine.playlistSource(entry, source).downloadPlaylistItem(entry, destination, source)
+            val file = engine.playlistSource(source.ref.platform).downloadPlaylistItem(entry, destination, source)
             budget.checkItem(destination)
             if (Files.size(file.file) > limits.maxUploadBytes) throw DownloadRejectedException("Playlist item exceeds size limit")
             file

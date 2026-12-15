@@ -12,6 +12,15 @@ class AudioUploadPlannerTest {
     )
 
     @Test
+    fun preservesTheReserveAndRoundsFractionalBytesUp() {
+        val limited = AudioUploadPlanner(TelegramUploadLimits(15_000))
+        val exact = metadata(1).copy(duration = BigDecimal("0.875"))
+        val longer = exact.copy(duration = BigDecimal("0.875001"))
+        assertEquals(AudioUploadPlan.Allowed("128K", 14_000), limited.plan(exact))
+        assertEquals(AudioUploadPlan.Allowed("96K", 10_501), limited.plan(longer))
+    }
+
+    @Test
     fun selectsHighQualityForShortAudio() {
         val actual = planner.plan(metadata(durationSeconds = 30 * 60))
 

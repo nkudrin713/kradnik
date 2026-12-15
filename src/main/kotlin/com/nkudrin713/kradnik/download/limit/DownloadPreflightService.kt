@@ -7,7 +7,6 @@ import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import org.springframework.stereotype.Service
-import java.util.Locale
 
 /**
  * Evaluates prepared metadata before
@@ -43,7 +42,7 @@ class DownloadPreflightService(
 
         val selectedSize = selectedSize(metadata) ?: return DownloadPreflightDecision.Allowed(spec)
 
-        if (selectedSize <= uploadLimits.maxUploadBytes) {
+        if (uploadLimits.allows(selectedSize)) {
             return DownloadPreflightDecision.Allowed(spec)
         }
 
@@ -63,7 +62,7 @@ class DownloadPreflightService(
     }
 
     fun validateFile(file: DownloadedFile) {
-        if (file.sizeBytes > uploadLimits.maxUploadBytes) throw DownloadRejectedException("File exceeds Telegram upload limit")
+        if (!uploadLimits.allows(file.sizeBytes)) throw DownloadRejectedException("File exceeds Telegram upload limit")
     }
 
     fun validatePhoto(file: DownloadedFile) {
@@ -72,7 +71,7 @@ class DownloadPreflightService(
 
     /** Preserve the existing aggregate post budget independently of album splitting. */
     fun validatePostSize(totalBytes: Long) {
-        if (totalBytes > uploadLimits.maxUploadBytes) throw DownloadRejectedException("Post exceeds total media size limit")
+        if (!uploadLimits.allows(totalBytes)) throw DownloadRejectedException("Post exceeds total media size limit")
     }
 
     private fun selectedSize(metadata: MediaMetadata): Long? {
@@ -99,14 +98,6 @@ class DownloadPreflightService(
         val width = width ?: return false
         val height = height ?: return false
         return height > width
-    }
-
-    private fun formatMegabytes(bytes: Long): String {
-        return String.format(Locale.US, "%.2f", bytes / BYTES_IN_MEGABYTE)
-    }
-
-    private companion object {
-        private const val BYTES_IN_MEGABYTE = 1024.0 * 1024.0
     }
 }
 

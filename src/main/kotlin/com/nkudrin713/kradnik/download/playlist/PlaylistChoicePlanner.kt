@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoicePlanningException
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
+import com.nkudrin713.kradnik.download.limit.estimatedBytes
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceAdapter
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -36,7 +37,7 @@ class PlaylistChoicePlanner(private val messages: Messages) {
         }
         val options = ranges.flatMap { range ->
             val knownSize = range.entries.takeIf { items -> items.all { it.durationSeconds != null } }
-                ?.sumOf { estimatedSize(requireNotNull(it.durationSeconds).toLong()) }
+                ?.sumOf { requireNotNull(it.durationSeconds).toLong() }?.let(::estimatedSize)
             val audioPlan = spec.copy(cacheKey = ResultKeyFactory.choice(spec.cacheKey, range.key), entries = range.entries)
             val audioOption = DownloadChoiceOptionSnapshot(
                 key = range.key,
@@ -50,9 +51,6 @@ class PlaylistChoicePlanner(private val messages: Messages) {
             val zipOption = audioOption.copy(
                 key = "${range.key}_zip",
                 label = messages.text(language, range.zipLabel, range.entries.size),
-                sizeBytes = knownSize,
-                available = true,
-                unavailableReason = null,
                 spec = audioPlan.copy(
                     cacheKey = ResultKeyFactory.playlistZip(audioPlan.cacheKey),
                     deliveryMode = PlaylistDeliveryMode.ZIP,
@@ -72,7 +70,7 @@ class PlaylistChoicePlanner(private val messages: Messages) {
         )
     }
 
-    private fun estimatedSize(durationSeconds: Long): Long = durationSeconds * AUDIO_BITRATE_KBPS * 1000 / 8
+    private fun estimatedSize(durationSeconds: Long): Long = estimatedBytes(durationSeconds.toBigDecimal(), AUDIO_BITRATE_KBPS.toBigDecimal())
 
     private data class PlaylistRange(
         val key: String,

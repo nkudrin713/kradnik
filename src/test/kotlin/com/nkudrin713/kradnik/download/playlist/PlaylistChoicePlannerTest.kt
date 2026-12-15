@@ -69,6 +69,18 @@ class PlaylistChoicePlannerTest {
     }
 
     @Test
+    fun missingDurationOnlyAffectsRangesContainingTheTrack() = runTest {
+        val metadata = playlist(150)
+        coEvery { ytDlpService.extractPlaylistMetadata(URL) } returns metadata.copy(
+            entries = metadata.entries!!.mapIndexed { index, entry -> if (index == 0) entry.copy(duration = null) else entry },
+        )
+        val plan = assertNotNull(planner.planOrNull(source, URL, BotLanguage.EN))
+        assertNull(plan.mediaInfo.estimatedSizeBytes)
+        assertEquals(149L * 60, plan.mediaInfo.durationSeconds)
+        assertEquals(listOf(null, null, 240_000_000L, 240_000_000L), plan.options.map { it.sizeBytes })
+    }
+
+    @Test
     fun unknownDurationsDoNotProduceAnArchiveSizeEstimate() = runTest {
         val metadata = playlist(2)
         coEvery { ytDlpService.extractPlaylistMetadata(URL) } returns metadata.copy(

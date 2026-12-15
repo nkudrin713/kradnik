@@ -8,13 +8,13 @@ import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.limit.estimatedBytes
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 @Component
 class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: SourceRegistry) {
@@ -198,7 +198,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.presetName),
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot {
-        val tooLarge = sizeBytes != null && sizeBytes > uploadLimits.maxUploadBytes
+        val tooLarge = sizeBytes != null && !uploadLimits.allows(sizeBytes)
         return DownloadChoiceOptionSnapshot(
             key = key,
             label = label,
@@ -219,20 +219,13 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         format.filesizeApprox?.let { return FormatSize(it, approximate = true) }
         val seconds = duration?.takeIf { it > BigDecimal.ZERO } ?: return null
         val bitrate = format.tbr ?: format.vbr ?: format.abr ?: return null
-        val bytes = bitrate
-            .multiply(seconds)
-            .multiply(BigDecimal.valueOf(BITS_IN_KILOBIT))
-            .divide(BigDecimal.valueOf(BITS_IN_BYTE), 0, RoundingMode.CEILING)
-            .toLong()
-        return FormatSize(bytes, approximate = true)
+        return FormatSize(estimatedBytes(seconds, bitrate), approximate = true)
     }
 
     private companion object {
         private const val VIDEO_ORIGINAL_KEY = "video_original"
         private const val AUDIO_KEY = "audio"
         private const val COVER_KEY = "cover"
-        private const val BITS_IN_KILOBIT = 1000L
-        private const val BITS_IN_BYTE = 8L
         private const val DEFAULT_AUDIO_LANGUAGE_PREFERENCE = -1
         private val TARGET_HEIGHTS = listOf(1080, 720, 480, 360)
         private val videoComparator = compareBy<MediaFormat>(

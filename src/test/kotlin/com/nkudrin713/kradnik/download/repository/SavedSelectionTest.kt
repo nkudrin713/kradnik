@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -41,7 +42,7 @@ class SavedSelectionTest {
                 }
             }]""",
         )
-        val plan = job.singlePlan()
+        val plan = assertIs<SinglePlan>(job.spec)
         assertNull(plan.source.extractor)
         assertEquals("Text", plan.postText)
         assertEquals("vk_post", plan.source.presetName)
@@ -64,7 +65,7 @@ class SavedSelectionTest {
                 }
             }]""",
         )
-        val request = job.singlePlan()
+        val request = assertIs<SinglePlan>(job.spec)
         assertEquals("legacy:post:post:v2:telegram-video-h264-v1", request.cacheKey)
         assertEquals("Line one\nLine two", request.postText)
         assertEquals(DownloadPlatform.VK, request.source.ref.platform)

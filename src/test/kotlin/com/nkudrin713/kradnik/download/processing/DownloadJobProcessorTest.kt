@@ -54,6 +54,7 @@ import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 
 class DownloadJobProcessorTest {
     @TempDir lateinit var root: Path
@@ -68,7 +69,7 @@ class DownloadJobProcessorTest {
 
     private val audioSelection = testSpec().copy(outputType = OutputType.AUDIO)
     private val job = job(audioSelection)
-    private val spec = job.singlePlan()
+    private val spec = assertIs<SinglePlan>(job.spec)
     private val prepared = YtDlpPreparedSource(mockk<MediaMetadata>(relaxed = true))
 
     private fun processor(preflightService: DownloadPreflightService = preflight): JobExecutor {
@@ -302,7 +303,7 @@ class DownloadJobProcessorTest {
     @Test
     fun videoPassesThroughCompatibilityCheckBeforeUpload() = runTest {
         val job = job(audioSelection.copy(outputType = OutputType.VIDEO))
-        val videoSpec = job.singlePlan()
+        val videoSpec = assertIs<SinglePlan>(job.spec)
         coEvery { engine.prepare(videoSpec) } returns prepared
         every { preflight.check(videoSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(videoSpec)
         val raw = DownloadedFile(root.resolve("raw"), 10)
@@ -420,7 +421,7 @@ class DownloadJobProcessorTest {
                 cacheKey = "existing:telegram-video-h264-v1",
             ),
         )
-        val savedSpec = job.singlePlan()
+        val savedSpec = assertIs<SinglePlan>(job.spec)
         coEvery { engine.prepare(savedSpec) } returns prepared
         every { preflight.check(savedSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(savedSpec)
         coEvery { engine.download(savedSpec, prepared, any()) } returns DownloadedFile(root.resolve("legacy.mp3").apply { writeText("audio") }, 10)
@@ -439,7 +440,7 @@ class DownloadJobProcessorTest {
         every { prepared.metadata.artist } returns "Artist"
         every { prepared.metadata.duration } returns BigDecimal("120.9")
         val job = job(audioSelection.copy(postText = "Saved text"))
-        val postSpec = job.singlePlan()
+        val postSpec = assertIs<SinglePlan>(job.spec)
         coEvery { engine.prepare(postSpec) } returns prepared
         every { preflight.check(postSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(postSpec)
         coEvery { engine.download(postSpec, prepared, any()) } returns DownloadedFile(root.resolve("audio.mp3").apply { writeText("audio") }, 5)

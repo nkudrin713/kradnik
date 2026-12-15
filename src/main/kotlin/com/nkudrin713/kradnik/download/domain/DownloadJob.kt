@@ -11,23 +11,24 @@ data class JobRecipient(
     val language: BotLanguage = BotLanguage.EN,
 )
 
-/** Persistent request and queue state. Audio metadata is local to one processing call; full-post text survives retries. */
+/** Read-only snapshot. JobStore owns persisted transitions and playlist checkpoints. */
 class DownloadJob(
     val spec: DownloadPlan,
     val id: Long,
     val recipient: JobRecipient,
     val statusAddress: MessageAddress? = null,
     val telegramUpdateId: Int? = null,
-    var retryOfJobId: Long? = null,
-    var status: DownloadJobStatus = DownloadJobStatus.QUEUED,
-    var playlistResults: List<PlaylistAudioResult> = emptyList(),
-    var telegramFileId: String? = null,
-    var errorMessage: String? = null,
-    var createdAt: Instant? = null,
-    var updatedAt: Instant? = null,
-    var completedAt: Instant? = null,
-    var startedAt: Instant? = null,
+    val retryOfJobId: Long? = null,
+    val status: DownloadJobStatus = DownloadJobStatus.QUEUED,
+    playlistResults: List<PlaylistAudioResult> = emptyList(),
+    val telegramFileId: String? = null,
+    val errorMessage: String? = null,
+    val createdAt: Instant? = null,
+    val updatedAt: Instant? = null,
+    val completedAt: Instant? = null,
+    val startedAt: Instant? = null,
 ) {
-    fun singlePlan(): SinglePlan = requireNotNull(spec as? SinglePlan) { "Expected a single download" }
+    val playlistResults: List<PlaylistAudioResult> = playlistResults.toList()
+
     fun playlistPlan(): PlaylistPlan = requireNotNull(spec as? PlaylistPlan) { "Expected a playlist" }
 }

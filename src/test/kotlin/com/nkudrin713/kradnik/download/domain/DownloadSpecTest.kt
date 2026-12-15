@@ -4,11 +4,21 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 class DownloadSpecTest {
     @Test
+    fun snapshotKeepsThePositionsLoadedAtClaimTime() {
+        val saved = mutableListOf(PlaylistAudioResult(1, "original"))
+        val plan = PlaylistPlan(testSpec().source, "key", listOf(PlaylistAudioEntry(1, "id", "url", "Track", null)))
+        val job = DownloadJob(plan, 1, JobRecipient(1, 2), playlistResults = saved)
+        saved[0] = saved.single().copy(state = PlaylistItemState.DELIVERED)
+        assertEquals(PlaylistItemState.STAGED, job.playlistResults.single().state)
+    }
+
+    @Test
     fun createsExecutionRequestFromJobSnapshot() {
-        val actual = DownloadJob(
+        val job = DownloadJob(
             id = 1,
             recipient = JobRecipient(0, 0),
             spec = testSpec().copy(
@@ -24,7 +34,8 @@ class DownloadSpecTest {
                 cacheKey = "cache-key",
                 outputType = OutputType.AUDIO,
             ),
-        ).singlePlan()
+        )
+        val actual = assertIs<SinglePlan>(job.spec)
 
         assertEquals("https://example.com/raw", actual.source.ref.originalUrl)
         assertEquals("https://example.com/normalized", actual.source.ref.normalizedUrl)

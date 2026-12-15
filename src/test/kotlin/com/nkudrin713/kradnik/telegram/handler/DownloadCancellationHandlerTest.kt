@@ -51,7 +51,7 @@ class DownloadCancellationHandlerTest {
 
     @Test
     fun preparesOriginalUrlAgainFromCancelledJob() {
-        val job = job().apply { status = DownloadJobStatus.CANCELLED_BY_USER }
+        val job = job(DownloadJobStatus.CANCELLED_BY_USER)
         every {
             cancellations.cancelledJob(1, 10, MessageAddress.Chat(20, 30))
         } returns job
@@ -78,7 +78,8 @@ class DownloadCancellationHandlerTest {
 
     private val context = CallbackContext("callback", 10, 100, MessageAddress.Chat(20, 30))
 
-    private fun job() = DownloadJob(
+    private fun job(status: DownloadJobStatus = DownloadJobStatus.QUEUED) = DownloadJob(
+        status = status,
         recipient = JobRecipient(10, 20, 40, language = BotLanguage.RU),
         statusAddress = MessageAddress.Chat(20, 30),
         id = 1,

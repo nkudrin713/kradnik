@@ -16,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -46,7 +47,7 @@ class DownloadJobServiceTest {
         assertEquals("preset", actual.spec.source.presetName)
         assertEquals("format", actual.spec.source.requireExtractor().formatSelector)
         assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.requireExtractor().extraArgs)
-        assertEquals("Post text", created.singlePlan().postText)
+        assertEquals("Post text", assertIs<SinglePlan>(created.spec).postText)
         assertEquals(MessageAddress.Chat(2, 10), actual.statusAddress)
     }
 

@@ -43,7 +43,7 @@ class DownloadCancellationServiceTest {
 
     @Test
     fun returnsCancelledJobForBackToOptions() {
-        val job = job().apply { status = DownloadJobStatus.CANCELLED_BY_USER }
+        val job = job(DownloadJobStatus.CANCELLED_BY_USER)
         every { jobs.findById(1) } returns job
 
         val result = service.cancelledJob(1, 10, MessageAddress.Chat(20, 30))
@@ -51,5 +51,5 @@ class DownloadCancellationServiceTest {
         assertIs<DownloadJob>(result)
     }
 
-    private fun job() = DownloadJob(recipient = JobRecipient(10, 20), statusAddress = MessageAddress.Chat(20, 30), id = 1, spec = testSpec())
+    private fun job(status: DownloadJobStatus = DownloadJobStatus.QUEUED) = DownloadJob(status = status, recipient = JobRecipient(10, 20), statusAddress = MessageAddress.Chat(20, 30), id = 1, spec = testSpec())
 }

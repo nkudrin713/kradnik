@@ -201,11 +201,11 @@ class PlaylistJobProcessorTest {
         )
         every { cache.find(any()) } returns null
         every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
-        every { jobs.findById(1) } returns job
         every { jobs.complete(job.id, "playlist:1") } returns true
         every { jobs.fail(job.id, any()) } returns true
+        val saved = Collections.synchronizedList(mutableListOf<PlaylistAudioResult>())
         every { jobs.savePlaylistResult(1, any()) } answers {
-            synchronized(job) { job.playlistResults += secondArg<PlaylistAudioResult>() }
+            saved += secondArg<PlaylistAudioResult>()
             true
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {
@@ -241,7 +241,7 @@ class PlaylistJobProcessorTest {
                 )
             }
         }
-        assertEquals(if (hasSuccess) 1 else 2, job.playlistResults.count { it.fileId == null })
+        assertEquals(if (hasSuccess) 1 else 2, saved.count { it.fileId == null })
         coVerify(exactly = if (hasSuccess) 1 else 0) { fileSender.sendAudioBatch(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -292,11 +292,9 @@ class PlaylistJobProcessorTest {
         )
         every { cache.find(any()) } returns null
         every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
-        every { jobs.findById(1) } returns job
         every { jobs.complete(job.id, "playlist:2") } returns true
         every { jobs.savePlaylistResult(1, any()) } answers {
             assertTrue(Files.exists(root.resolve("1/2/track.mp3")))
-            job.playlistResults += secondArg<PlaylistAudioResult>()
             true
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {

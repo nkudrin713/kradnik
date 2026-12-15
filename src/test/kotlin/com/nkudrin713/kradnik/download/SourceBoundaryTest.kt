@@ -21,7 +21,6 @@ import com.nkudrin713.kradnik.download.domain.MediaContentType
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -133,12 +132,8 @@ class SourceBoundaryTest {
         }
         val jobs = DownloadJobService(store)
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
-        every { store.findById(42) } returns job
         every { store.statusOf(42) } returns DownloadJobStatus.PROCESSING
-        every { store.savePlaylistResult(42, any()) } answers {
-            synchronized(job) { job.playlistResults += secondArg<PlaylistAudioResult>() }
-            true
-        }
+        every { store.savePlaylistResult(42, any()) } returns true
         every { store.savePlaylistFailures(42, any()) } returns true
         every { store.confirmPlaylistBatch(42, setOf(1, 2)) } returns true
         every { store.complete(42, "custom-playlist-receipt") } returns true
@@ -190,12 +185,8 @@ class SourceBoundaryTest {
         }
         val jobs = DownloadJobService(store)
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = source.playlist("https://fixture.test/list", "320K"))))
-        every { store.findById(43) } returns job
         every { store.statusOf(43) } returns DownloadJobStatus.PROCESSING
-        every { store.savePlaylistResult(43, any()) } answers {
-            job.playlistResults += secondArg<PlaylistAudioResult>()
-            true
-        }
+        every { store.savePlaylistResult(43, any()) } returns true
         val delivery = mockk<PlaylistDelivery> { coEvery { checkStorage() } returns Unit }
         val cache = mockk<ResultCache> {
             every { find(any()) } returns null

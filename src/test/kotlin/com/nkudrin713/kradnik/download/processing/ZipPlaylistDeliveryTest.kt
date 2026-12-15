@@ -55,7 +55,10 @@ class ZipPlaylistDeliveryTest {
     private val downloader = mockk<AudioDownloader>()
     private val sender = mockk<TelegramMediaSender>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
-    private val job = DownloadJob(
+    private val job = job()
+
+    private fun job(results: List<PlaylistAudioResult> = emptyList()) = DownloadJob(
+        playlistResults = results,
         recipient = JobRecipient(0, 20, 21),
         statusAddress = MessageAddress.Chat(20, 22),
         id = 1,
@@ -71,7 +74,7 @@ class ZipPlaylistDeliveryTest {
 
     @Test
     fun sendsPartialArchiveWithActualCountAndRebuildsPreviouslyPersistedItems() = runBlocking {
-        job.playlistResults = listOf(PlaylistAudioResult(1, "old-file-id"), PlaylistAudioResult(2, error = "previous error"))
+        val job = job(listOf(PlaylistAudioResult(1, "old-file-id"), PlaylistAudioResult(2, error = "previous error")))
         successfulDownloads()
         coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws YtDlpException("Unavailable")
         coEvery { sender.sendDocument(20, any(), 21) } answers {

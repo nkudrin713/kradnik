@@ -16,6 +16,7 @@ import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class DownloadRequestMapperTest {
     @Test
@@ -87,7 +88,7 @@ class DownloadRequestMapperTest {
                 postText = "Saved description",
             ),
         )
-        val request = job.singlePlan()
+        val request = assertIs<SinglePlan>(job.spec)
         val adjusted = request.withAudioQuality("96K")
         assertEquals(job.spec.cacheKey, request.cacheKey)
         assertEquals(job.spec.cacheKey, adjusted.cacheKey)
@@ -144,7 +145,7 @@ class DownloadRequestMapperTest {
         assertEquals(results, job.playlistResults)
         assertEquals("Playlist", request.title)
         assertEquals(PlaylistDeliveryMode.ZIP, request.deliveryMode)
-        assertFailsWith<IllegalArgumentException> { job.singlePlan() }
+        assertIs<PlaylistPlan>(job.spec)
         assertFailsWith<IllegalArgumentException> { DownloadJob(id = 1, recipient = JobRecipient(0, 0), spec = testSpec()).playlistPlan() }
     }
 }

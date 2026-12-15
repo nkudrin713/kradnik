@@ -248,16 +248,17 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
-    fun mutatingAnApplicationSnapshotDoesNotChangeTheStoredJob() {
+    fun storedTransitionsDoNotMutateAnEarlierJobSnapshot() {
         val saved = persistJob(job("snapshot"))
         transactionTemplate.executeWithoutResult {
             val snapshot = requireNotNull(jobStore.findById(saved.id))
             assertEquals(saved.spec, snapshot.spec)
-            snapshot.status = DownloadJobStatus.COMPLETED
+            assertTrue(jobStore.cancelByUser(saved.id, saved.recipient.userId))
+            assertEquals(DownloadJobStatus.QUEUED, snapshot.status)
         }
         val stored = repository.findById(saved.id).orElseThrow()
         assertEquals(saved.spec.source.requireExtractor().formatSelector, stored.selectedFormat)
-        assertEquals(DownloadJobStatus.QUEUED, stored.status)
+        assertEquals(DownloadJobStatus.CANCELLED_BY_USER, stored.status)
     }
 
     @Test

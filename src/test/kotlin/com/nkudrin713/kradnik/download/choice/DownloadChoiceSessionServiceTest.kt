@@ -1,9 +1,12 @@
 package com.nkudrin713.kradnik.download.choice
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.platform.SourceAdmission
+import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
@@ -33,10 +36,14 @@ class DownloadChoiceSessionServiceTest {
     private val now = Instant.parse("2026-09-10T12:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
     private val repository: DownloadChoiceSessionRepository = mockk()
+    private val jobs = mockk<DownloadJobService>()
+    private val admission = mockk<SourceAdmission>(relaxed = true)
     private val service = DownloadChoiceSessionService(
         repository = repository,
         messages = telegramMessages(),
         clock = clock,
+        jobs = jobs,
+        admission = admission,
         consumedSessionTtl = Duration.ofMinutes(30),
         unselectedSessionMaxAge = Duration.ofDays(30),
     )
@@ -101,14 +108,15 @@ class DownloadChoiceSessionServiceTest {
     }
 
     @Test
-    fun atomicallySelectsAvailableOption() {
+    fun previewDoesNotLockOrConsumeAnAvailableOption() {
         val session = session()
-        every { repository.findForUpdate(session.token) } returns session
+        every { repository.find(session.token) } returns session
 
         val actual = service.select(selectCommand(session.token))
 
         assertIs<DownloadChoiceSelection.Ready>(actual)
-        assertNotNull(session.selectedAt)
+        assertNull(session.selectedAt)
+        verify(exactly = 0) { repository.findForUpdate(any()) }
     }
 
     @Test
@@ -173,6 +181,7 @@ class DownloadChoiceSessionServiceTest {
             }
         }
         every { repository.findForUpdate(session.token) } returns session.takeUnless { case == SessionAccessCase.MISSING }
+        every { repository.find(session.token) } returns session.takeUnless { case == SessionAccessCase.MISSING }
         val selectedAt = session.selectedAt
         val cleanupAfter = session.cleanupAfter
         val selection = service.select(command)
@@ -238,7 +247,7 @@ class DownloadChoiceSessionServiceTest {
                 telegramMenuMessageId = null
                 telegramInlineMessageId = "inline-message"
             }
-            every { repository.findForUpdate(session.token) } returns session
+            every { repository.find(session.token) } returns session
             val command = selectCommand(session.token).copy(telegramChatId = null, telegramMenuMessageId = null, telegramInlineMessageId = "inline-message")
             val result = service.select(command)
             assertEquals(DownloadChoiceSelection.Unavailable(telegramMessages().text(session.language, message)), result)
@@ -253,7 +262,7 @@ class DownloadChoiceSessionServiceTest {
             telegramMenuMessageId = null
             telegramInlineMessageId = "inline-message"
         }
-        every { repository.findForUpdate(session.token) } returns session
+        every { repository.find(session.token) } returns session
 
         val actual = service.select(
             selectCommand(session.token).copy(
@@ -269,33 +278,37 @@ class DownloadChoiceSessionServiceTest {
     @Test
     fun rejectsForeignUnavailableAndRepeatedSelections() {
         val missingToken = UUID.randomUUID()
-        every { repository.findForUpdate(missingToken) } returns null
+        every { repository.find(missingToken) } returns null
         assertEquals(DownloadChoiceSelection.Invalid, service.select(selectCommand(missingToken)))
 
         val foreign = session()
-        every { repository.findForUpdate(foreign.token) } returns foreign
+        every { repository.find(foreign.token) } returns foreign
         assertEquals(
             DownloadChoiceSelection.NotOwner,
             service.select(selectCommand(foreign.token).copy(telegramUserId = 301)),
         )
 
         val unavailable = session(option = option(available = false))
-        every { repository.findForUpdate(unavailable.token) } returns unavailable
+        every { repository.find(unavailable.token) } returns unavailable
         assertIs<DownloadChoiceSelection.Unavailable>(service.select(selectCommand(unavailable.token)))
 
         val selected = session().apply { selectedAt = now }
-        every { repository.findForUpdate(selected.token) } returns selected
+        every { repository.find(selected.token) } returns selected
         assertEquals(DownloadChoiceSelection.AlreadySelected, service.select(selectCommand(selected.token)))
     }
 
     @Test
     fun selectsAvailableOptionAfterRetentionDeadline() {
         val session = session().apply { cleanupAfter = now.minusSeconds(1) }
-        every { repository.findForUpdate(session.token) } returns session
+        every { repository.find(session.token) } returns session
 
         val actual = service.select(selectCommand(session.token))
 
         assertIs<DownloadChoiceSelection.Ready>(actual)
+        assertNull(session.selectedAt)
+        every { repository.findForUpdate(session.token) } returns session
+        every { jobs.createJob(any()) } returns mockk()
+        assertNotNull(service.enqueue(actual, MessageAddress.Chat(100, 777)))
         assertNotNull(session.selectedAt)
         assertTrue(session.cleanupAfter > now)
     }
@@ -303,7 +316,7 @@ class DownloadChoiceSessionServiceTest {
     @Test
     fun rejectsUnselectedSessionAtAbsoluteMaxAge() {
         val session = session().apply { createdAt = now.minus(Duration.ofDays(30)) }
-        every { repository.findForUpdate(session.token) } returns session
+        every { repository.find(session.token) } returns session
 
         val actual = service.select(selectCommand(session.token))
 
@@ -312,11 +325,60 @@ class DownloadChoiceSessionServiceTest {
     }
 
     @Test
-    fun releasesClaimAfterStarterFailure() {
-        val session = session().apply { selectedAt = now }
+    fun rechecksSnapshotAndAccessUnderLockBeforeInserting() {
+        val preview = session()
+        every { repository.find(preview.token) } returns preview
+        val ready = assertIs<DownloadChoiceSelection.Ready>(service.select(selectCommand(preview.token)))
+        val changed = listOf(
+            session().apply { telegramUserId++ },
+            session().apply { telegramMenuMessageId = 700 },
+            session().apply { createdAt = now.minus(Duration.ofDays(30)) },
+            session().apply { selectedAt = now },
+            session().apply { telegramUpdateId++ },
+            session(option(available = false)),
+            session(option().copy(label = "changed")),
+            session().apply { options = emptyList() },
+        )
+        for (locked in changed) {
+            locked.token = preview.token
+            every { repository.findForUpdate(preview.token) } returns locked
+            assertNull(service.enqueue(ready, MessageAddress.Chat(100, 777)))
+        }
+        verify(exactly = 0) { jobs.createJob(any()) }
+        verify(exactly = 0) { repository.save(any()) }
+    }
+
+    @Test
+    fun platformDisabledWhileSendingStatusLeavesTheMenuOpen() {
+        val session = session()
+        every { repository.find(session.token) } returns session
+        every { repository.findForUpdate(session.token) } returns session
+        val ready = assertIs<DownloadChoiceSelection.Ready>(service.select(selectCommand(session.token)))
+        every { admission.requireEnabled(DownloadPlatform.YOUTUBE) } throws IllegalStateException("disabled")
+
+        assertFailsWith<IllegalStateException> { service.enqueue(ready, MessageAddress.Chat(100, 777)) }
+
+        assertNull(session.selectedAt)
+        verify(exactly = 0) { jobs.createJob(any()) }
+    }
+
+    @Test
+    fun onlyReleasesTheMatchingRetryClaim() {
+        val session = session().apply {
+            selectedAt = now
+            retryUrl = URL
+        }
         every { repository.findForUpdate(session.token) } returns session
 
-        service.release(session.token)
+        val previous = session().apply {
+            token = session.token
+            selectedAt = now.minusSeconds(1)
+        }
+        service.releaseRetry(DownloadChoiceSelection.Retry(previous, URL))
+        assertEquals(now, session.selectedAt)
+        service.releaseRetry(DownloadChoiceSelection.Retry(session, "other"))
+        assertEquals(now, session.selectedAt)
+        service.releaseRetry(DownloadChoiceSelection.Retry(session, URL))
 
         assertNull(session.selectedAt)
     }
@@ -339,6 +401,8 @@ class DownloadChoiceSessionServiceTest {
                 repository = repository,
                 messages = telegramMessages(),
                 clock = clock,
+                jobs = jobs,
+                admission = admission,
                 consumedSessionTtl = Duration.ofMinutes(30),
                 unselectedSessionMaxAge = Duration.ZERO,
             )

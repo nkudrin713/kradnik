@@ -1,13 +1,12 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.DownloadPlan
-import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
-import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -22,66 +21,41 @@ import org.springframework.stereotype.Component
 @Component
 class TelegramDownloadStarter(
     private val downloadJobService: DownloadJobService,
+    private val sessions: DownloadChoiceSessionService,
     private val jobs: JobStore,
     private val telegramSender: TelegramSender,
     private val availability: PlatformAvailability,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    fun start(
-        telegramUserId: Long,
-        telegramChatId: Long,
-        telegramUpdateId: Int,
-        telegramRequestMessageId: Int,
-        messageAddress: MessageAddress,
-        spec: DownloadPlan,
-        language: BotLanguage = BotLanguage.EN,
-    ) {
-        availability.requireEnabled(spec.platform)
-        val statusMessageId = when (messageAddress) {
-            is MessageAddress.Chat -> telegramSender.sendStatus(
-                telegramChatId,
-                TelegramDownloadStatus.QUEUED,
-                language,
-            )
+    fun start(selection: DownloadChoiceSelection.Ready, address: MessageAddress): DownloadJob? {
+        availability.requireEnabled(selection.option.spec.platform)
+        return when (address) {
+            is MessageAddress.Inline -> sessions.enqueue(selection, address)?.also(::showQueuedStatus)
 
-            is MessageAddress.Inline -> {
-                telegramSender.editStatus(messageAddress, TelegramDownloadStatus.QUEUED, language)
-                null
+            is MessageAddress.Chat -> startInChat(address.chatId, selection.session.language) { status ->
+                sessions.enqueue(selection, status)
             }
         }
-        val command = CreateDownloadJobCommand(
-            recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language),
-            statusAddress = statusMessageId?.let { MessageAddress.Chat(telegramChatId, it) } ?: messageAddress,
-            telegramUpdateId = telegramUpdateId,
-            spec = spec,
-        )
-        val created = try {
-            downloadJobService.createJob(command)
-        } catch (error: Exception) {
-            statusMessageId?.let { deleteStatusBestEffort(telegramChatId, it) }
-            throw error
-        }
-
-        if (created == null) {
-            statusMessageId?.let { deleteStatusBestEffort(telegramChatId, it) }
-            return
-        }
-        showQueuedStatus(created)
     }
 
     fun retryPlaylist(source: DownloadJob, telegramUserId: Long, telegramUpdateId: Int, deliveryMode: PlaylistDeliveryMode): DownloadJob? {
         availability.requireEnabled(source.spec.platform)
-        val chatId = source.recipient.chatId
-        val statusMessageId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, source.recipient.language)
+        return startInChat(source.recipient.chatId, source.recipient.language) { status ->
+            downloadJobService.createRetryJob(source.id, telegramUserId, status.chatId, telegramUpdateId, status.messageId, deliveryMode)
+        }
+    }
+
+    private fun startInChat(chatId: Long, language: BotLanguage, create: (MessageAddress.Chat) -> DownloadJob?): DownloadJob? {
+        val statusId = telegramSender.sendStatus(chatId, TelegramDownloadStatus.QUEUED, language)
         val created = try {
-            downloadJobService.createRetryJob(source.id, telegramUserId, chatId, telegramUpdateId, statusMessageId, deliveryMode)
+            create(MessageAddress.Chat(chatId, statusId))
         } catch (error: Exception) {
-            deleteStatusBestEffort(chatId, statusMessageId)
+            deleteStatusBestEffort(chatId, statusId)
             throw error
         }
         if (created == null) {
-            deleteStatusBestEffort(chatId, statusMessageId)
+            deleteStatusBestEffort(chatId, statusId)
             return null
         }
         showQueuedStatus(created)

@@ -1,5 +1,10 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceSession
+import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
+import com.nkudrin713.kradnik.download.choice.SelectDownloadChoiceCommand
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.JobRecipient
@@ -10,7 +15,6 @@ import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
-import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
@@ -21,7 +25,6 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
-import io.mockk.slot
 import io.mockk.verify
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,7 +35,9 @@ class TelegramDownloadStarterTest {
     private val downloadJobService: DownloadJobService = mockk()
     private val telegramSender: TelegramSender = mockk()
     private val availability = mockk<PlatformAvailability>(relaxed = true)
+    private val sessions = mockk<DownloadChoiceSessionService>()
     private val starter = TelegramDownloadStarter(
+        sessions = sessions,
         downloadJobService = downloadJobService,
         jobs = jobs,
         telegramSender = telegramSender,
@@ -51,7 +56,7 @@ class TelegramDownloadStarterTest {
         assertFailsWith<PlatformDisabledException> { start(OutputType.VIDEO) }
 
         verify(exactly = 0) { telegramSender.sendStatus(any(), any(), any()) }
-        verify(exactly = 0) { downloadJobService.createJob(any()) }
+        verify(exactly = 0) { sessions.enqueue(any(), any()) }
     }
 
     @Test
@@ -65,20 +70,13 @@ class TelegramDownloadStarterTest {
     }
 
     @Test
-    fun createsJobWithRequestMessage() {
-        val command = slot<CreateDownloadJobCommand>()
-        every {
-            telegramSender.sendStatus(100, TelegramDownloadStatus.QUEUED, BotLanguage.EN)
-        } returns 500
-        every {
-            downloadJobService.createJob(capture(command))
-        } answers { createdJob(command.captured) }
-
+    fun createsJobWithTheProvisionalStatus() {
+        val address = MessageAddress.Chat(100, 501)
+        every { telegramSender.sendStatus(100, TelegramDownloadStatus.QUEUED, BotLanguage.EN) } returns 501
+        every { sessions.enqueue(any(), address) } returns createdJob(address)
         start(OutputType.VIDEO)
-
-        assertEquals(200, command.captured.recipient.requestMessageId)
-        assertEquals(BotLanguage.EN, command.captured.recipient.language)
-        assertEquals("video", command.captured.spec.cacheKey)
+        verify(exactly = 1) { sessions.enqueue(match { it.option.spec == spec(OutputType.VIDEO) }, address) }
+        verify { telegramSender.editQueuedJob(address, 1, BotLanguage.EN, testSpec().workloadType, 1, any()) }
     }
 
     @Test
@@ -87,7 +85,7 @@ class TelegramDownloadStarterTest {
             telegramSender.sendStatus(100, TelegramDownloadStatus.QUEUED, BotLanguage.EN)
         } returns 500
         every {
-            downloadJobService.createJob(any())
+            sessions.enqueue(any(), any())
         } returns null
         every { telegramSender.deleteMessage(100, 500) } just runs
 
@@ -102,7 +100,7 @@ class TelegramDownloadStarterTest {
             telegramSender.sendStatus(100, TelegramDownloadStatus.QUEUED, BotLanguage.EN)
         } returns 500
         every {
-            downloadJobService.createJob(any())
+            sessions.enqueue(any(), any())
         } throws IllegalStateException("database error")
         every { telegramSender.deleteMessage(100, 500) } just runs
 
@@ -115,15 +113,19 @@ class TelegramDownloadStarterTest {
 
     @Test
     fun reusesInlineMessageAsJobStatus() {
-        val command = slot<CreateDownloadJobCommand>()
         val address = MessageAddress.Inline("inline-message")
-        every { telegramSender.editStatus(address, TelegramDownloadStatus.QUEUED, BotLanguage.EN) } just runs
-        every { downloadJobService.createJob(capture(command)) } answers { createdJob(command.captured) }
-
+        every { sessions.enqueue(any(), address) } returns createdJob(address)
         start(OutputType.VIDEO, address)
-
-        assertEquals(MessageAddress.Inline("inline-message"), command.captured.statusAddress)
+        verify { telegramSender.editQueuedJob(address, 1, BotLanguage.EN, testSpec().workloadType, 1, any()) }
         verify(exactly = 0) { telegramSender.sendStatus(any(), any(), any()) }
+    }
+
+    @Test
+    fun lostInlineRaceDoesNotReplaceTheMenu() {
+        val address = MessageAddress.Inline("inline-message")
+        every { sessions.enqueue(any(), address) } returns null
+        start(OutputType.VIDEO, address)
+        verify(exactly = 0) { telegramSender.editQueuedJob(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -147,14 +149,10 @@ class TelegramDownloadStarterTest {
         outputType: OutputType,
         messageAddress: MessageAddress = MessageAddress.Chat(100, 500),
     ) {
-        starter.start(
-            telegramUserId = 300,
-            telegramChatId = 100,
-            telegramUpdateId = 400,
-            telegramRequestMessageId = 200,
-            messageAddress = messageAddress,
-            spec = spec(outputType),
-        )
+        val session = DownloadChoiceSession(telegramUserId = 300, telegramChatId = 100, telegramUpdateId = 400, telegramRequestMessageId = 200)
+        val option = DownloadChoiceOptionSnapshot("video", "Video", null, false, true, null, spec(outputType))
+        val command = SelectDownloadChoiceCommand(session.token, option.key, 300, 100, 500)
+        starter.start(DownloadChoiceSelection.Ready(command, session, option), messageAddress)
     }
 
     private fun spec(outputType: OutputType): SinglePlan {
@@ -165,11 +163,11 @@ class TelegramDownloadStarterTest {
         )
     }
 
-    private fun createdJob(command: CreateDownloadJobCommand): DownloadJob = DownloadJob(
+    private fun createdJob(address: MessageAddress) = DownloadJob(
         id = 1,
-        recipient = command.recipient,
-        statusAddress = command.statusAddress,
-        spec = command.spec,
+        recipient = JobRecipient(300, 100, 200),
+        statusAddress = address,
+        spec = spec(OutputType.VIDEO),
     )
 
     private companion object {

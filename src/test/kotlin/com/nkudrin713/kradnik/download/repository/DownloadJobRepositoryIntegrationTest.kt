@@ -26,6 +26,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.platform.SourceAdmission
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
@@ -43,6 +44,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.persistence.autoconfigure.EntityScan
 import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories
 import org.springframework.jdbc.core.JdbcTemplate
@@ -75,6 +77,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     private val choiceSessionRepository: JpaDownloadChoiceSessionRepository,
     private val jdbcTemplate: JdbcTemplate,
     private val downloadJobService: DownloadJobService,
+    private val sessions: DownloadChoiceSessionService,
     private val jobStore: JobStore,
     private val preferenceRepository: TelegramUserPreferenceRepository,
     transactionManager: PlatformTransactionManager,
@@ -166,15 +169,62 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val saved = persistSession(
             DownloadChoiceSession(telegramUserId = 10, telegramChatId = 20, telegramMenuMessageId = 30, retryUrl = "https://youtu.be/original"),
         )
-        val service = DownloadChoiceSessionService(JpaChoiceSessionStore(choiceSessionRepository), telegramMessages(), Clock.systemUTC())
         val command = SelectDownloadChoiceCommand(saved.token, "repeat", 10, 20, 30)
-
-        transactionTemplate.executeWithoutResult { assertTrue(service.select(command) is DownloadChoiceSelection.Retry) }
+        val retry = sessions.select(command) as DownloadChoiceSelection.Retry
         assertNotNull(choiceSessionRepository.findById(saved.token).orElseThrow().selectedAt)
-        transactionTemplate.executeWithoutResult { assertEquals(DownloadChoiceSelection.AlreadySelected, service.select(command)) }
-        transactionTemplate.executeWithoutResult { service.release(saved.token) }
+        assertEquals(DownloadChoiceSelection.AlreadySelected, sessions.select(command))
+        sessions.releaseRetry(retry)
         assertNull(choiceSessionRepository.findById(saved.token).orElseThrow().selectedAt)
-        transactionTemplate.executeWithoutResult { assertTrue(service.select(command) is DownloadChoiceSelection.Retry) }
+        assertTrue(sessions.select(command) is DownloadChoiceSelection.Retry)
+    }
+
+    private fun previewChoice(): DownloadChoiceSelection.Ready {
+        val option = DownloadChoiceOptionSnapshot("video", "Video", null, false, true, null, job("selection").apply { id = 1 }.toJob().spec)
+        val saved = persistSession(
+            DownloadChoiceSession(
+                telegramUserId = 10,
+                telegramChatId = 20,
+                telegramUpdateId = 40,
+                telegramRequestMessageId = 50,
+                telegramMenuMessageId = 30,
+                language = BotLanguage.RU,
+                options = listOf(option),
+                cleanupAfter = Instant.now().plusSeconds(60),
+            ),
+        )
+        return sessions.select(SelectDownloadChoiceCommand(saved.token, option.key, 10, 20, 30)) as DownloadChoiceSelection.Ready
+    }
+
+    @Test
+    fun competingChoicesCommitOneJobAndOnlyConsumeTheWinningMenu() {
+        val ready = previewChoice()
+        val other = previewChoice()
+        val executor = Executors.newFixedThreadPool(2)
+        val results = try {
+            executor.invokeAll((1..2).map { id -> Callable { sessions.enqueue(ready, MessageAddress.Chat(20, id)) } }).map { it.get() }
+        } finally {
+            executor.shutdownNow()
+        }
+        val created = results.filterNotNull().single()
+        assertEquals(JobRecipient(10, 20, 50, BotLanguage.RU), created.recipient)
+        assertEquals(40, created.telegramUpdateId)
+        assertEquals(DownloadChoiceSelection.AlreadySelected, sessions.select(ready.command))
+        assertNull(sessions.enqueue(other, MessageAddress.Chat(20, 3)))
+        assertNull(choiceSessionRepository.findById(other.session.token).orElseThrow().selectedAt)
+        assertEquals(1L, repository.count())
+    }
+
+    @Test
+    fun rollbackRestoresBothMenuAndUpdateForAnotherAttempt() {
+        val ready = previewChoice()
+        transactionTemplate.executeWithoutResult {
+            assertNotNull(sessions.enqueue(ready, MessageAddress.Chat(20, 1)))
+            assertEquals(DownloadChoiceSelection.AlreadySelected, sessions.select(ready.command))
+            it.setRollbackOnly()
+        }
+        assertEquals(0L, repository.count())
+        assertNull(choiceSessionRepository.findById(ready.session.token).orElseThrow().selectedAt)
+        assertNotNull(sessions.enqueue(ready, MessageAddress.Chat(20, 2)))
     }
 
     @Test
@@ -902,4 +952,13 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     ],
 )
 @Import(DownloadJobService::class, JpaJobStore::class)
-class DownloadJobRepositoryTestApplication
+class DownloadJobRepositoryTestApplication {
+    @Bean
+    fun sessions(repository: JpaDownloadChoiceSessionRepository, jobs: DownloadJobService) = DownloadChoiceSessionService(
+        JpaChoiceSessionStore(repository),
+        telegramMessages(),
+        Clock.systemUTC(),
+        jobs,
+        SourceAdmission {},
+    )
+}

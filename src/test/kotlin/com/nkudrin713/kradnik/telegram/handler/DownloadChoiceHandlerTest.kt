@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSession
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
 import com.nkudrin713.kradnik.download.choice.REPEAT_LAST_OPTION_KEY
+import com.nkudrin713.kradnik.download.choice.SelectDownloadChoiceCommand
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -33,6 +34,7 @@ import io.mockk.verify
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 class DownloadChoiceHandlerTest {
     private val sessionService: DownloadChoiceSessionService = mockk()
@@ -51,16 +53,15 @@ class DownloadChoiceHandlerTest {
     private val token = UUID.randomUUID()
 
     @Test
-    fun disabledPlatformShowsAlertReleasesSelectionAndKeepsMenu() {
+    fun disabledPlatformShowsAlertAndKeepsMenu() {
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
         every { sessionService.select(any()) } returns readySelection()
-        every { starter.start(any(), any(), any(), any(), any(), any(), any()) } throws PlatformDisabledException(DownloadPlatform.YOUTUBE)
-        every { sessionService.release(token) } just runs
+        every { starter.start(any(), any()) } throws PlatformDisabledException(DownloadPlatform.YOUTUBE)
         every { telegramSender.answerCallback("callback-id", telegramMessages().text(BotLanguage.RU, MessageKey.ERROR_PLATFORM_DISABLED, "YouTube"), true) } just runs
 
         choose(userId = 300)
 
-        verify { sessionService.release(token) }
+        verify(exactly = 0) { sessionService.releaseRetry(any()) }
         verify(exactly = 0) { telegramSender.deleteMessage(any(), any()) }
     }
 
@@ -79,7 +80,33 @@ class DownloadChoiceHandlerTest {
                 MessageAddress.Chat(100, 500),
             )
         }
-        verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { starter.start(any(), any()) }
+    }
+
+    @Test
+    fun failedRetryPreparationReleasesJustThatAttemptAndAnswersOnce() {
+        val retry = DownloadChoiceSelection.Retry(readySelection().session, URL)
+        every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
+        every { sessionService.select(any()) } returns retry
+        every { sessionService.releaseRetry(retry) } just runs
+        every { telegramSender.answerCallback("callback-id", null, false) } just runs
+        every { coordinator.prepareAgain(any(), any()) } throws IllegalStateException("queue closed")
+
+        assertFailsWith<IllegalStateException> { choose(300, REPEAT_LAST_OPTION_KEY) }
+
+        verify(exactly = 1) { sessionService.releaseRetry(retry) }
+        verify(exactly = 1) { telegramSender.answerCallback("callback-id", null, false) }
+    }
+
+    @Test
+    fun lostRaceDoesNotReportSuccessOrDeleteTheMenu() {
+        every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
+        every { sessionService.select(any()) } returns readySelection()
+        every { starter.start(any(), any()) } returns null
+        every { telegramSender.answerCallback("callback-id", telegramMessages().text(BotLanguage.RU, MessageKey.CHOICE_MENU_INVALID), true) } just runs
+        choose(300)
+        verify(exactly = 0) { telegramSender.deleteMessage(any(), any()) }
+        verify(exactly = 0) { sessionService.releaseRetry(any()) }
     }
 
     @Test
@@ -87,22 +114,14 @@ class DownloadChoiceHandlerTest {
         val selection = readySelection()
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
         every { sessionService.select(any()) } returns selection
-        every { starter.start(any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { starter.start(any(), any()) } returns mockk()
         every { telegramSender.answerCallback("callback-id", "✅ Выбрано: 720p", false) } just runs
         every { telegramSender.deleteMessage(100, 500) } just runs
 
         choose(userId = 300)
 
         verify {
-            starter.start(
-                telegramUserId = 300,
-                telegramChatId = 100,
-                telegramUpdateId = 400,
-                telegramRequestMessageId = 200,
-                messageAddress = MessageAddress.Chat(100, 500),
-                spec = selection.option.spec,
-                language = BotLanguage.RU,
-            )
+            starter.start(selection, MessageAddress.Chat(100, 500))
             telegramSender.deleteMessage(100, 500)
         }
     }
@@ -118,7 +137,7 @@ class DownloadChoiceHandlerTest {
 
         verify { telegramSender.deleteMessage(100, 500) }
         verify(exactly = 0) { sessionService.select(any()) }
-        verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { starter.start(any(), any()) }
     }
 
     @Test
@@ -129,7 +148,7 @@ class DownloadChoiceHandlerTest {
 
         choose(userId = 301)
 
-        verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { starter.start(any(), any()) }
         verify(exactly = 0) { telegramSender.deleteMessage(any(), any()) }
     }
 
@@ -141,21 +160,13 @@ class DownloadChoiceHandlerTest {
         }
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
         every { sessionService.select(any()) } returns selection
-        every { starter.start(any(), any(), any(), any(), any(), any(), any()) } just runs
+        every { starter.start(any(), any()) } returns mockk()
         every { telegramSender.answerCallback("callback-id", "✅ Выбрано: 720p", false) } just runs
 
         choose(userId = 300, inlineMessageId = "inline-message")
 
         verify {
-            starter.start(
-                telegramUserId = 300,
-                telegramChatId = 100,
-                telegramUpdateId = 400,
-                telegramRequestMessageId = 200,
-                messageAddress = MessageAddress.Inline("inline-message"),
-                spec = selection.option.spec,
-                language = BotLanguage.RU,
-            )
+            starter.start(selection, MessageAddress.Inline("inline-message"))
         }
         verify(exactly = 0) { telegramSender.deleteMessage(any(), any()) }
     }
@@ -169,8 +180,8 @@ class DownloadChoiceHandlerTest {
 
         choose(300, "post", "inline-message")
 
-        verify(exactly = 0) { sessionService.release(any()) }
-        verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { sessionService.releaseRetry(any()) }
+        verify(exactly = 0) { starter.start(any(), any()) }
     }
 
     private fun readySelection(): DownloadChoiceSelection.Ready {
@@ -188,6 +199,7 @@ class DownloadChoiceHandlerTest {
             ),
         )
         return DownloadChoiceSelection.Ready(
+            command = SelectDownloadChoiceCommand(token, option.key, 300, 100, 500),
             session = DownloadChoiceSession(
                 token = token,
                 telegramUserId = 300,

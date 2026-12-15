@@ -22,11 +22,7 @@ import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceServic
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
-/**
- * Asks [DownloadChoiceSessionService] to validate ownership and atomically select it.
- * A ready choice is passed to [TelegramDownloadStarter]; enqueue failure releases the session, while success answers
- * the callback and removes the direct-chat menu through [TelegramSender].
- */
+/** Validates menu actions and reports the committed outcome to Telegram. */
 @Component
 class DownloadChoiceHandler(
     private val sessionService: DownloadChoiceSessionService,
@@ -78,7 +74,7 @@ class DownloadChoiceHandler(
                         address,
                     )
                 } catch (error: Exception) {
-                    sessionService.release(callback.sessionToken)
+                    sessionService.releaseRetry(selection)
                     throw error
                 }
             }
@@ -86,7 +82,6 @@ class DownloadChoiceHandler(
             is DownloadChoiceSelection.Ready -> startDownload(
                 address = address,
                 callbackQueryId = context.id,
-                callback = callback,
                 selection = selection,
             )
 
@@ -164,26 +159,17 @@ class DownloadChoiceHandler(
     private fun startDownload(
         address: MessageAddress,
         callbackQueryId: String,
-        callback: DownloadChoiceCallback,
         selection: DownloadChoiceSelection.Ready,
     ) {
-        try {
-            telegramDownloadStarter.start(
-                telegramUserId = selection.session.telegramUserId,
-                telegramChatId = selection.session.telegramChatId,
-                telegramUpdateId = selection.session.telegramUpdateId,
-                telegramRequestMessageId = selection.session.telegramRequestMessageId,
-                messageAddress = address,
-                spec = selection.option.spec,
-                language = selection.session.language,
-            )
+        val created = try {
+            telegramDownloadStarter.start(selection, address)
         } catch (error: PlatformDisabledException) {
-            sessionService.release(callback.sessionToken)
             answer(callbackQueryId, messages.text(selection.session.language, MessageKey.ERROR_PLATFORM_DISABLED, error.platform.displayName), showAlert = true)
             return
-        } catch (error: Exception) {
-            sessionService.release(callback.sessionToken)
-            throw error
+        }
+        if (created == null) {
+            answer(callbackQueryId, selection.session.language, MessageKey.CHOICE_MENU_INVALID, showAlert = true)
+            return
         }
 
         answer(

@@ -1,9 +1,15 @@
 package com.nkudrin713.kradnik.download.choice
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
+import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
+import com.nkudrin713.kradnik.download.platform.SourceAdmission
+import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
+import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
@@ -14,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -26,9 +33,11 @@ class DownloadChoiceSessionService(
     private val repository: DownloadChoiceSessionRepository,
     private val messages: Messages,
     private val clock: Clock,
-    @Value($$"${download.choice-session-ttl:30m}")
+    private val jobs: DownloadJobService,
+    private val admission: SourceAdmission,
+    @param:Value($$"${download.choice-session-ttl:30m}")
     private val consumedSessionTtl: Duration = Duration.ofMinutes(30),
-    @Value($$"${download.choice-session-max-age:30d}")
+    @param:Value($$"${download.choice-session-max-age:30d}")
     private val unselectedSessionMaxAge: Duration = Duration.ofDays(30),
 ) {
     init {
@@ -73,18 +82,41 @@ class DownloadChoiceSessionService(
         ),
     )
 
-    /**
-     * Locks the session and marks a valid, available option as selected before job creation.
-     * Validates the owner, originating menu, session age, and option availability under the same row lock.
-     * Rejected selections return a [DownloadChoiceSelection] outcome without consuming the menu.
-     * The consumed-session cleanup deadline starts at selection; call [release] if downstream job creation fails.
-     */
+    /** A retry claims the menu immediately. Downloads wait for the status message before committing it. */
     @Transactional
     fun select(command: SelectDownloadChoiceCommand): DownloadChoiceSelection {
-        val session = repository.findForUpdate(command.token)
-            ?: return DownloadChoiceSelection.Invalid
+        val session = if (command.optionKey == REPEAT_LAST_OPTION_KEY) repository.findForUpdate(command.token) else repository.find(command.token)
+        if (session == null) return DownloadChoiceSelection.Invalid
         val now = clock.instant()
+        val selection = validate(session, command, now)
+        if (selection is DownloadChoiceSelection.Retry) session.consume(now)
+        return selection
+    }
 
+    @Transactional
+    fun enqueue(ready: DownloadChoiceSelection.Ready, status: MessageAddress): DownloadJob? {
+        val session = repository.findForUpdate(ready.command.token) ?: return null
+        val now = clock.instant()
+        val current = validate(session, ready.command, now) as? DownloadChoiceSelection.Ready ?: return null
+        if (current.option != ready.option || session.telegramUpdateId != ready.session.telegramUpdateId) return null
+        when (status) {
+            is MessageAddress.Chat -> if (session.telegramInlineMessageId != null || status.chatId != session.telegramChatId) return null
+            is MessageAddress.Inline -> if (status.inlineMessageId != session.telegramInlineMessageId) return null
+        }
+        admission.requireEnabled(current.option.spec.platform)
+        val job = jobs.createJob(
+            CreateDownloadJobCommand(
+                recipient = JobRecipient(session.telegramUserId, session.telegramChatId, session.telegramRequestMessageId, session.language),
+                statusAddress = status,
+                telegramUpdateId = session.telegramUpdateId,
+                spec = current.option.spec,
+            ),
+        ) ?: return null
+        session.consume(now)
+        return job
+    }
+
+    private fun validate(session: DownloadChoiceSession, command: SelectDownloadChoiceCommand, now: Instant): DownloadChoiceSelection {
         when (session.rejectionFor(command.telegramUserId, command.telegramChatId, command.telegramMenuMessageId, command.telegramInlineMessageId, now)) {
             SessionRejection.NOT_OWNER -> return DownloadChoiceSelection.NotOwner
             SessionRejection.INVALID -> return DownloadChoiceSelection.Invalid
@@ -93,7 +125,6 @@ class DownloadChoiceSessionService(
         }
 
         if (command.optionKey == REPEAT_LAST_OPTION_KEY && session.retryUrl != null) {
-            session.consume(now)
             return DownloadChoiceSelection.Retry(session, requireNotNull(session.retryUrl))
         }
 
@@ -109,8 +140,8 @@ class DownloadChoiceSessionService(
         if (command.telegramInlineMessageId != null) {
             option.spec.inlineRejection()?.let { return DownloadChoiceSelection.Unavailable(messages.text(session.language, it)) }
         }
-        session.consume(now)
         return DownloadChoiceSelection.Ready(
+            command = command,
             session = session,
             option = option,
         )
@@ -159,22 +190,19 @@ class DownloadChoiceSessionService(
     }
 
     private fun DownloadChoiceSession.consume(now: Instant) {
-        selectedAt = now
+        // Compare retry claims at the same precision as PostgreSQL timestamps.
+        selectedAt = now.truncatedTo(ChronoUnit.MICROS)
         cleanupAfter = now.plus(consumedSessionTtl)
         repository.save(this)
     }
 
     private enum class SessionRejection { NOT_OWNER, INVALID, ALREADY_SELECTED }
 
-    /**
-     * Makes a selected option available after
-     * [TelegramDownloadStarter][com.nkudrin713.kradnik.telegram.TelegramDownloadStarter] fails to enqueue it.
-     * Clearing [DownloadChoiceSession.selectedAt] returns the row to the absolute unselected-session lifetime.
-     * A missing session is ignored; releasing an existing session does not reset its creation time.
-     */
+    /** Only a failed attempt to reopen a menu needs compensation. */
     @Transactional
-    fun release(token: UUID) {
-        val session = repository.findForUpdate(token) ?: return
+    fun releaseRetry(retry: DownloadChoiceSelection.Retry) {
+        val session = repository.findForUpdate(retry.session.token) ?: return
+        if (session.retryUrl != retry.url || session.selectedAt != retry.session.selectedAt) return
         session.selectedAt = null
         repository.save(session)
     }
@@ -242,6 +270,7 @@ sealed interface DownloadChoiceSelection {
     data class Retry(val session: DownloadChoiceSession, val url: String) : DownloadChoiceSelection
 
     data class Ready(
+        val command: SelectDownloadChoiceCommand,
         val session: DownloadChoiceSession,
         val option: DownloadChoiceOptionSnapshot,
     ) : DownloadChoiceSelection

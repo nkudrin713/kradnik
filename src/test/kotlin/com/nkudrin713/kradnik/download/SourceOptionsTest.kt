@@ -1,6 +1,9 @@
 package com.nkudrin713.kradnik.download
 
+import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
+import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.threads.ThreadsSourceAdapter
 import com.nkudrin713.kradnik.download.youtube.YouTubeSourceAdapter
@@ -34,8 +37,8 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"id":"video","title":"Title","entries":[{"id":"video"}]}""", timedOut = false, exitCode = 0)
         }
-        val prepared = adapter.prepare(request)
         adapter.inspect(request)
+        val prepared = adapter.prepare(request)
         adapter.playlist("https://youtube.com/playlist?list=PL", "320K")
         val file = directory.resolve("video.mp4").apply { writeText("video") }
         coEvery { runner.run(any()) } answers {
@@ -44,8 +47,58 @@ class SourceOptionsTest {
         }
         adapter.download(request, SourceMediaType.VIDEO, prepared, directory)
         assertEquals(4, commands.size)
+        assertFalse("-f" in commands.first().args)
+        assertTrue("--flat-playlist" in commands[2].args)
+        for (command in listOf(commands[1], commands.last())) {
+            assertEquals(request.settings.formatSelector, command.args[command.args.indexOf("-f") + 1])
+        }
         assertTrue(commands.all { "youtube:player_client=default" in it.args && "youtubepot-bgutilhttp:base_url=http://provider:4416" in it.args })
         assertTrue(commands.none { "--plugin-dirs" in it.args })
+    }
+
+    @Test
+    fun missingSelectedStreamFailsWithoutRefreshingTheMenuOrSwitchingFormats() = runTest {
+        val adapter = YouTubeSourceAdapter(service)
+        val video = adapter.resolve("https://youtu.be/video").primary
+        coEvery { runner.run(any()) } answers {
+            commands += firstArg<Command>()
+            ProcessExecutionResult(stdout = """{"formats":[{"format_id":"137"},{"format_id":"140"}]}""", timedOut = false, exitCode = 0)
+        }
+        val formats = adapter.inspect(video.source).metadata.formats.orEmpty()
+        assertEquals(listOf("137", "140"), formats.map { it.formatId })
+        val selected = adapter.select(video, MediaSelection.Video("137", "140", "video_1080"))
+        coEvery { runner.run(any()) } answers {
+            commands += firstArg<Command>()
+            ProcessExecutionResult(stderr = "ERROR: Requested format is not available.", timedOut = false, exitCode = 1)
+        }
+
+        val failure = assertFailsWith<YtDlpException> { adapter.prepare(selected.source) }
+        assertEquals(DownloadFailureReason.FORMAT_UNAVAILABLE, failure.reason)
+        assertEquals(2, commands.size)
+        assertFalse("-f" in commands.first().args)
+        val args = commands.last().args
+        assertEquals("137+140", args[args.indexOf("-f") + 1])
+    }
+
+    @Test
+    fun playlistUsesOneFlatListingAndOneDownloadPerTrack(@TempDir directory: Path) = runTest {
+        val adapter = YouTubeSourceAdapter(service)
+        val downloader = PlaylistEntryDownloader(SourceRegistry(listOf(adapter)))
+        coEvery { runner.run(any()) } answers {
+            commands += firstArg<Command>()
+            ProcessExecutionResult(stdout = """{"entries":[{"id":"one"},{"id":"two"}]}""", timedOut = false, exitCode = 0)
+        }
+        val plan = requireNotNull(adapter.playlist("https://youtube.com/playlist?list=PL", "320K"))
+        assertTrue("--flat-playlist" in commands.single().args)
+        assertEquals(listOf("one", "two"), plan.entries.map { it.sourceId })
+        coEvery { runner.run(any()) } answers {
+            commands += firstArg<Command>()
+            val file = directory.resolve("track-$'{'commands.size'}.mp3").apply { writeText("audio") }
+            ProcessExecutionResult(stdout = "KRADNIK_FILEPATH:\"$file\"", timedOut = false, exitCode = 0)
+        }
+        for (entry in plan.entries) downloader.download(entry, directory, plan.source)
+        assertEquals(plan.entries.map { it.url }, commands.drop(1).map { it.args.last() })
+        assertTrue(commands.drop(1).all { "-x" in it.args && "--flat-playlist" !in it.args })
     }
 
     @Test

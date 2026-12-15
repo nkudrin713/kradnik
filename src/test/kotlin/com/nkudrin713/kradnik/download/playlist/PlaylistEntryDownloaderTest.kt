@@ -55,7 +55,9 @@ class PlaylistEntryDownloaderTest {
         downloader.download(entry, root, source)
         assertEquals("youtube:video:video:audio:youtube_audio:audio:96K", downloader.cacheKey(entry, legacy))
         assertNotEquals(downloader.cacheKey(entry, legacy), downloader.cacheKey(entry, source))
-        assertTrue(downloader.cacheKey(entry, source).contains("320K:cbr:v1"))
+        assertEquals("youtube:video:video:audio:youtube_audio:audio:320K", downloader.cacheKey(entry, source))
+        assertEquals(null, downloader.cacheKey(entry, source.copy(extractor = source.requireExtractor().copy(formatSelector = "custom"))))
+        assertEquals(null, downloader.cacheKey(entry, source.copy(extractor = ExtractorSettings("ba", listOf("--audio-quality", "320K")))))
     }
 
     @ParameterizedTest

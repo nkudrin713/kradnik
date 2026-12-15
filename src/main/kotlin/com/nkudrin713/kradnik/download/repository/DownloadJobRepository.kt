@@ -117,11 +117,13 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
         value = """
         SELECT * FROM download_jobs
         WHERE cache_key = :cacheKey AND status = 'completed' AND telegram_file_id IS NOT NULL
+          AND workload_type = 'single' AND platform = :platform AND output_type = :output
+          AND selected_format = :format
         ORDER BY completed_at DESC LIMIT 1
     """,
         nativeQuery = true,
     )
-    fun findCachedCompletedJob(cacheKey: String): DownloadJobEntity?
+    fun findCachedCompletedJob(cacheKey: String, platform: String, output: String, format: String): DownloadJobEntity?
 
     @Query(
         value = """

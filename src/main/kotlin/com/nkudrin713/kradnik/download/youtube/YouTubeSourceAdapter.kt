@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
+import com.nkudrin713.kradnik.download.source.PlaylistAudioMatch
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
@@ -104,14 +105,7 @@ class YouTubeSourceAdapter(
             )
         }
         return PlaylistPlan(
-            source = SourceRequest(
-                SourceRef(platform, original, "https://www.youtube.com/playlist?list=$id"),
-                presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
-                extractor = ExtractorSettings(
-                    formatSelector = YtDlpPresets.AUDIO_FORMAT,
-                    extraArgs = YtDlpPresets.playlistAudioArgs(audioQuality),
-                ),
-            ),
+            source = playlistSource(SourceRef(platform, original, "https://www.youtube.com/playlist?list=$id"), audioQuality),
             cacheKey = "youtube:playlist:$id:audio:${audioQuality.removeSuffix("K")}:cbr:v1",
             title = metadata.title,
             entries = entries,
@@ -120,15 +114,39 @@ class YouTubeSourceAdapter(
 
     override fun playlistItemUrl(entry: PlaylistAudioEntry): String = "https://www.youtube.com/watch?v=" + URLEncoder.encode(entry.sourceId, StandardCharsets.UTF_8)
 
-    override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String {
-        val args = playlistSettings(source).extraArgs
-        val quality = args.getOrNull(args.indexOf("--audio-quality") + 1)?.takeIf { "--audio-quality" in args } ?: "96K"
-        return if (quality == "96K") {
-            ResultKeyFactory.choice(ResultKeyFactory.source("youtube:video:${entry.sourceId}", OutputType.AUDIO, "youtube_audio"), ResultKeyFactory.audioSuffix("96K"))
-        } else {
-            "youtube:video:${entry.sourceId}:playlist_audio:$quality:cbr:v1"
-        }
+    private fun playlistSource(ref: SourceRef, quality: String) = SourceRequest(
+        ref,
+        "youtube_playlist_audio_${quality.removeSuffix("K")}",
+        ExtractorSettings(YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs(quality)),
+    )
+
+    override fun playlistAudioMatch(plan: SinglePlan): PlaylistAudioMatch? {
+        val settings = plan.source.extractor ?: return null
+        val quality = settings.audioQuality() ?: return null
+        if (settings.formatSelector != YtDlpPresets.AUDIO_FORMAT || settings.extraArgs != YtDlpPresets.withAudioQuality(YtDlpPresets.TAGGED_MP3_ARGS, quality)) return null
+        val uri = parseUrlOrNull(plan.source.ref.normalizedUrl) ?: return null
+        val id = extractQueryParameter(uri, "v") ?: return null
+        if (plan.cacheKey != trackKey(id, quality)) return null
+        return PlaylistAudioMatch(id, playlistSource(plan.source.ref, quality))
     }
+
+    override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String? {
+        val settings = playlistSettings(source)
+        if (settings.formatSelector !in listOf(YtDlpPresets.AUDIO_FORMAT, "ba", "bestaudio")) return null
+        val quality = settings.audioQuality() ?: return null
+        if (settings.extraArgs != YtDlpPresets.playlistAudioArgs(quality)) return null
+        return trackKey(entry.sourceId, quality)
+    }
+
+    private fun ExtractorSettings.audioQuality(): String? {
+        val index = extraArgs.indexOf(YtDlpPresets.AUDIO_QUALITY_ARG)
+        return if (index < 0) null else extraArgs.getOrNull(index + 1)
+    }
+
+    private fun trackKey(id: String, quality: String) = ResultKeyFactory.audio(
+        ResultKeyFactory.source("youtube:video:$id", OutputType.AUDIO, "youtube_audio"),
+        quality,
+    )
 
     override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest): DownloadedFile {
         val ref = SourceRef(platform, entry.url, "https://www.youtube.com/watch?v=${entry.sourceId}")

@@ -15,7 +15,10 @@ interface SourceAdapter {
     fun supports(url: String): Boolean
 }
 
+data class PlaylistAudioMatch(val sourceId: String, val source: SourceRequest)
+
 interface MediaSourceAdapter : SourceAdapter {
+    fun playlistAudioMatch(plan: SinglePlan): PlaylistAudioMatch? = null
     fun resolve(url: String): PlatformDownloadSpecs
     fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan
     suspend fun inspect(request: SourceRequest): PreparedSource
@@ -48,7 +51,7 @@ interface PostSourceAdapter : MediaSourceAdapter {
 interface PlaylistSourceAdapter : SourceAdapter {
     suspend fun playlist(url: String, audioQuality: String): PlaylistPlan?
     fun playlistItemUrl(entry: PlaylistAudioEntry): String
-    fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String
+    fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String?
     suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest): DownloadedFile
 }
 

@@ -31,8 +31,10 @@ import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
+import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.observability.RuntimeError
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreference
@@ -319,13 +321,47 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun audioCacheSharesTaggedTracksInBothDirectionsOnlyAtTheSelectedQuality() {
+        val sources = testSourceRegistry()
+        val base = requireNotNull(sources.resolve("https://youtu.be/clip").audio)
+        val adapter = sources.media(base.platform)
+        val playlist = sources.playlistSource(base.platform)
+        val entry = PlaylistAudioEntry(1, "clip", "url", "Title", 60)
+        val cache = JpaJobStore(repository)
+        fun match(quality: String) = requireNotNull(
+            adapter.playlistAudioMatch(adapter.select(base, MediaSelection.Audio(quality)).copy(cacheKey = "${base.cacheKey}:audio:$quality")),
+        )
+        val track = match("128K")
+        val key = requireNotNull(playlist.playlistItemCacheKey(entry, track.source))
+        assertEquals("${base.cacheKey}:audio:128K", key)
+        persistJob(
+            job("list") { PlaylistPlan(track.source, cacheKey, listOf(entry)) }.apply {
+                playlistResults = listOf(PlaylistAudioResult(1, "from-list"))
+                status = DownloadJobStatus.COMPLETED
+                completedAt = Instant.now()
+            },
+        )
+        assertEquals("from-list", cache.findAudio(mapOf(track.sourceId to key), track.source)["clip"])
+        persistJob(
+            job(key) { adapter.select(base, MediaSelection.Audio("128K")).copy(cacheKey = key) }.apply {
+                status = DownloadJobStatus.COMPLETED
+                completedAt = Instant.now()
+                telegramFileId = "from-single"
+            },
+        )
+        assertEquals("from-single", cache.findAudio(mapOf(entry.sourceId to key), track.source)["clip"])
+        val lower = match("96K")
+        assertEquals(emptyMap(), cache.findAudio(mapOf("clip" to playlist.playlistItemCacheKey(entry, lower.source)), lower.source))
+    }
+
+    @Test
     fun completionPublishesOnlyTheActualAudioQuality() {
         val saved = persistJob(job("track:audio:128K") { copy(outputType = OutputType.AUDIO) }.apply { status = DownloadJobStatus.PROCESSING })
         assertTrue(jobStore.complete(saved.id, "audio", "track:audio:64K"))
-        assertNull(repository.findCachedCompletedJob("track:audio:128K"))
-        assertEquals("audio", repository.findCachedCompletedJob("track:audio:64K")?.telegramFileId)
+        assertNull(repository.findCachedCompletedJob("track:audio:128K", "youtube", "audio", "format"))
+        assertEquals("audio", repository.findCachedCompletedJob("track:audio:64K", "youtube", "audio", "format")?.telegramFileId)
         assertTrue(!jobStore.complete(saved.id, "late", "track:audio:128K"))
-        assertNull(repository.findCachedCompletedJob("track:audio:128K"))
+        assertNull(repository.findCachedCompletedJob("track:audio:128K", "youtube", "audio", "format"))
     }
 
     @Test
@@ -796,7 +832,10 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             },
         )
 
-        val cached = repository.findCachedCompletedJob("shared-cache")
+        val cached = repository.findCachedCompletedJob("shared-cache", "youtube", "video", "format")
+        assertNull(repository.findCachedCompletedJob("shared-cache", "youtube", "video", "other-stream"))
+        assertNull(repository.findCachedCompletedJob("shared-cache", "youtube", "audio", "format"))
+        assertNull(repository.findCachedCompletedJob("shared-cache", "vk", "video", "format"))
 
         assertEquals(newer.id, cached?.id)
         assertNotEquals(older.id, cached?.id)
@@ -906,6 +945,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
 
         assertNotNull(retry)
         assertEquals(source.id, retry.retryOfJobId)
+        assertEquals(source.spec.cacheKey.removeSuffix(":zip"), retry.spec.cacheKey)
         assertEquals(listOf(2), retry.playlistPlan().entries.map { it.position })
         assertEquals(PlaylistDeliveryMode.AUDIO_MESSAGES, retry.playlistPlan().deliveryMode)
         assertEquals(source.spec.source.presetName, retry.spec.source.presetName)

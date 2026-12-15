@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.SourceRequest
@@ -17,12 +18,18 @@ import org.springframework.transaction.annotation.Transactional
 class JpaJobStore(private val repository: DownloadJobRepository) :
     JobStore,
     ResultCache {
-    override fun find(cacheKey: String): String? = repository.findCachedCompletedJob(cacheKey)?.telegramFileId
+    override fun find(request: SinglePlan): String? = repository.findCachedCompletedJob(
+        request.cacheKey,
+        request.platform.dbValue,
+        request.outputType.dbValue,
+        request.source.extractor?.formatSelector.orEmpty(),
+    )?.telegramFileId
 
-    override fun findAudio(keysById: Map<String, String>, source: SourceRequest): Map<String, String> {
+    override fun findAudio(keysById: Map<String, String?>, source: SourceRequest): Map<String, String> {
         if (keysById.isEmpty()) return emptyMap()
         val platform = source.ref.platform.dbValue
-        val singles = repository.findAudioFiles(platform, keysById.values.toSet()).associate { it.identity to it.fileId }
+        val keys = keysById.values.filterNotNull().toSet()
+        val singles = if (keys.isEmpty()) emptyMap() else repository.findAudioFiles(platform, keys).associate { it.identity to it.fileId }
         val hits = mutableMapOf<String, String>()
         keysById.forEach { (id, key) -> singles[key]?.let { hits[id] = it } }
         val missing = keysById.keys - hits.keys

@@ -46,7 +46,7 @@ class DownloadJobService(private val jobs: JobStore) {
         if (deliveryMode == PlaylistDeliveryMode.ZIP && playlist.deliveryMode != PlaylistDeliveryMode.ZIP) return null
         val entries = PlaylistRetrySelection.entries(playlist.entries, source.playlistResults)
         val spec = playlist.copy(
-            cacheKey = "${source.spec.cacheKey}:retry:$sourceJobId",
+            cacheKey = if (deliveryMode == PlaylistDeliveryMode.ZIP) playlist.cacheKey else playlist.cacheKey.removeSuffix(":zip"),
             entries = entries,
             deliveryMode = deliveryMode,
         )

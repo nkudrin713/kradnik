@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.repository
 
+import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -17,11 +18,11 @@ class JpaJobStoreTest {
     @Test
     fun cacheReadsTheSavedIdentityAndReturnsTheReceiptVerbatim() {
         val receipt = "post:v2:{\"text\":\"Saved text\",\"items\":[]}"
-        every { repository.findCachedCompletedJob("unchanged") } returns DownloadJobEntity(telegramFileId = receipt)
+        every { repository.findCachedCompletedJob("unchanged", "youtube", "video", "") } returns DownloadJobEntity(telegramFileId = receipt)
 
-        assertEquals(receipt, cache.find("unchanged"))
+        assertEquals(receipt, cache.find(testSpec().copy(cacheKey = "unchanged")))
 
-        verify(exactly = 1) { repository.findCachedCompletedJob("unchanged") }
+        verify(exactly = 1) { repository.findCachedCompletedJob("unchanged", "youtube", "video", "") }
     }
 
     @Test

@@ -17,7 +17,7 @@ class PlaylistEntryDownloader(
     private val limits: TelegramUploadLimits = TelegramUploadLimits(TelegramUploadLimits.LOCAL_MAX_UPLOAD_BYTES),
     private val budget: PlaylistWorkspaceBudget = PlaylistWorkspaceBudget(limits),
 ) {
-    fun cacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String = engine.playlistSource(source.ref.platform).playlistItemCacheKey(entry, source)
+    fun cacheKey(entry: PlaylistAudioEntry, source: SourceRequest): String? = engine.playlistSource(source.ref.platform).playlistItemCacheKey(entry, source)
 
     suspend fun download(entry: PlaylistAudioEntry, destination: Path, source: SourceRequest): DownloadedFile {
         return monitorWorkspace({ budget.checkItem(destination) }) {

@@ -1,10 +1,12 @@
 package com.nkudrin713.kradnik.download.processing
 
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MediaDelivery
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
+import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
@@ -20,9 +22,15 @@ class DownloadJobProcessor(
     private val handlers: SingleMediaHandlers,
     private val cache: ResultCache,
     private val sender: MediaDelivery,
+    private val sources: SourceRegistry,
 ) {
     suspend fun cached(job: DownloadJob, request: SinglePlan): SingleResult? {
-        val receipt = cache.find(request.cacheKey) ?: return null
+        val match = if (request.outputType == OutputType.AUDIO) sources.media(request.platform).playlistAudioMatch(request) else null
+        val receipt = if (match == null) {
+            cache.find(request)
+        } else {
+            cache.findAudio(mapOf(match.sourceId to request.cacheKey), match.source)[match.sourceId]
+        } ?: return null
         return sender.sendCached(DeliveryContext.fromJob(job), request.outputType, receipt)?.let(::SingleResult)
     }
 

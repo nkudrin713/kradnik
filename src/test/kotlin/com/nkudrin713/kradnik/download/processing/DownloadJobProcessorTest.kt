@@ -25,6 +25,7 @@ import com.nkudrin713.kradnik.download.single.ImagesHandler
 import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
 import com.nkudrin713.kradnik.download.single.VideoHandler
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
+import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.telegram.TelegramFileSender
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testSourceRegistry
@@ -77,7 +78,7 @@ class DownloadJobProcessorTest {
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
         val handlers = SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk())
         return JobExecutor(
-            DownloadJobProcessor(handlers, cache, sender),
+            DownloadJobProcessor(handlers, cache, sender, testSourceRegistry()),
             mockk(),
             JobLifecycle(jobs, progress),
             WorkDirCleaner(root.toString()),
@@ -242,6 +243,22 @@ class DownloadJobProcessorTest {
         assertFailsWith<CancellationException> { processor().process(job) }
         verify(exactly = 0) { jobs.fail(any(), any()) }
         assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun singleAudioChecksCompatiblePlaylistBeforeDownloading() = runTest {
+        val sources = testSourceRegistry()
+        val base = requireNotNull(sources.resolve("https://youtu.be/clip").audio)
+        val key = "${base.cacheKey}:audio:128K"
+        val request = sources.media(base.platform).select(base, MediaSelection.Audio("128K")).copy(cacheKey = key)
+        val single = job(request)
+        every { cache.findAudio(mapOf("clip" to key), match { it.presetName == "youtube_playlist_audio_128" }) } returns mapOf("clip" to "staged")
+        coEvery { sender.sendCached(DeliveryContext.fromJob(single), OutputType.AUDIO, "staged") } returns "staged"
+
+        processor().process(single)
+
+        verify { jobs.complete(single.id, "staged") }
+        coVerify(exactly = 0) { engine.prepare(any()) }
     }
 
     @Test

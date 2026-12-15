@@ -358,7 +358,7 @@ class SourceBoundaryTest {
             override val post = SourcePost(listOf("first", "second", "first").map { SourcePostItem(PostMediaKind.PHOTO, it) }, "Text")
         }
         override fun supports(url: String): Boolean = url.startsWith("https://fixture.test/")
-        override fun resolve(url: String): PlatformDownloadSpecs = PlatformDownloadSpecs(spec, spec)
+        override fun resolve(url: String): PlatformDownloadSpecs = PlatformDownloadSpecs(spec)
         override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan {
             selections += selection
             return when (selection) {

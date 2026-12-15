@@ -199,8 +199,8 @@ class PlatformIdentityTest {
     ): SinglePlan {
         val specs = resolver.resolve(url)
         return when (outputType) {
-            OutputType.VIDEO -> specs.video
-            OutputType.AUDIO -> specs.audio
+            OutputType.VIDEO -> specs.primary
+            OutputType.AUDIO -> requireNotNull(specs.audio)
             OutputType.COVER, OutputType.IMAGES, OutputType.POST -> error("Derived specs are built from Instagram metadata")
         }
     }

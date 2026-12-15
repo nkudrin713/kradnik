@@ -16,14 +16,14 @@ import org.springframework.stereotype.Component
 class PostChoicePlanner(private val choices: MediaChoiceBuilder, private val messages: Messages) {
     fun options(specs: PlatformDownloadSpecs, prepared: PreparedPostSource, language: BotLanguage): List<DownloadChoiceOptionSnapshot> {
         val metadata = prepared.metadata
-        if (specs.video.platform == DownloadPlatform.THREADS) return StandardMediaChoicePlanner(choices).videosOnly(specs.video, metadata, language, messages)
-        val post = postOption(specs.video, prepared.post.text, language)
-        if (specs.video.platform != DownloadPlatform.INSTAGRAM || metadata.contentType != MediaContentType.VIDEO) return listOf(post)
+        if (specs.primary.platform == DownloadPlatform.THREADS) return StandardMediaChoicePlanner(choices).videosOnly(specs.primary, metadata, language, messages)
+        val post = postOption(specs.primary, prepared.post.text, language)
+        if (specs.primary.platform != DownloadPlatform.INSTAGRAM || metadata.contentType != MediaContentType.VIDEO) return listOf(post)
         return buildList {
             add(post)
-            addAll(choices.videoOptions(specs.video, metadata, language, allowUnknownOriginalSize = true))
+            addAll(choices.videoOptions(specs.primary, metadata, language, allowUnknownOriginalSize = true))
             choices.audioOption(specs.audio, metadata, language)?.let(::add)
-            choices.coverOption(specs.video, metadata, language)?.let(::add)
+            choices.coverOption(specs.primary, metadata, language)?.let(::add)
         }
     }
 

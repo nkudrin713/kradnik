@@ -33,7 +33,7 @@ class ThreadsSourceAdapterTest {
     private val ytDlp = mockk<YtDlpService>()
     private val adapter = ThreadsSourceAdapter(ytDlp)
     private val engine = SourceRegistry(listOf(adapter))
-    private val source = testSourceRegistry().resolve("https://threads.com/t/POST").video.source
+    private val source = testSourceRegistry().resolve("https://threads.com/t/POST").primary.source
     private val metadata = jacksonObjectMapper().readValue<YtDlpMetadataDto>(
         """{"id":"POST","webpage_url":"https://www.threads.com/t/POST/","entries":[{"id":"POST_6"},{"id":"POST_9"}]}""",
     )

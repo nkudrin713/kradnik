@@ -51,7 +51,7 @@ class ThreadsSourceAdapter(
             OutputType.VIDEO,
             DownloadSettings("threads_video", "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/b[height<=1280][ext=mp4]/b[height<=1280]/best", YtDlpPresets.MERGE_MP4_ARGS),
         )
-        return PlatformDownloadSpecs(video, video)
+        return PlatformDownloadSpecs(video)
     }
 
     override suspend fun inspect(request: SourceRequest): ThreadsPreparedSource = post(ytDlp.extractPostMetadata(request, sourceOptions(), formatSelector = null))

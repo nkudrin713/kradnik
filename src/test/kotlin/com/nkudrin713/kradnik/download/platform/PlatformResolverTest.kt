@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.testSourceRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 
 class PlatformResolverTest {
     @Test
@@ -19,11 +20,11 @@ class PlatformResolverTest {
     fun youtubeBuildsVideoAndAudioSpecs() {
         val specs = testSourceRegistry().resolve("https://youtube.com/watch?v=id")
 
-        assertEquals(OutputType.VIDEO, specs.video.outputType)
-        assertEquals("youtube_h264_mobile_2gb", specs.video.source.settings.presetName)
-        assertEquals(OutputType.AUDIO, specs.audio.outputType)
+        assertEquals(OutputType.VIDEO, specs.primary.outputType)
+        assertEquals("youtube_h264_mobile_2gb", specs.primary.source.settings.presetName)
+        assertEquals(OutputType.AUDIO, assertNotNull(specs.audio).outputType)
         assertEquals("youtube_audio", specs.audio.source.settings.presetName)
-        assertEquals(listOf("--merge-output-format", "mp4"), specs.video.source.settings.extraArgs)
+        assertEquals(listOf("--merge-output-format", "mp4"), specs.primary.source.settings.extraArgs)
     }
 
     @Test
@@ -40,11 +41,11 @@ class PlatformResolverTest {
         )
         for (url in urls) {
             val specs = testSourceRegistry().resolve(" $url ")
-            assertEquals(url, specs.video.source.ref.originalUrl)
-            assertEquals(url, specs.audio.source.ref.originalUrl)
-            assertEquals("https://www.youtube.com/watch?v=abc", specs.video.source.ref.normalizedUrl)
-            assertEquals(specs.video.source.ref.normalizedUrl, specs.audio.source.ref.normalizedUrl)
-            assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", specs.video.cacheKey)
+            assertEquals(url, specs.primary.source.ref.originalUrl)
+            assertEquals(url, assertNotNull(specs.audio).source.ref.originalUrl)
+            assertEquals("https://www.youtube.com/watch?v=abc", specs.primary.source.ref.normalizedUrl)
+            assertEquals(specs.primary.source.ref.normalizedUrl, specs.audio.source.ref.normalizedUrl)
+            assertEquals("youtube:video:abc:video:youtube_h264_mobile_2gb", specs.primary.cacheKey)
             assertEquals("youtube:video:abc:audio:youtube_audio", specs.audio.cacheKey)
         }
     }
@@ -71,9 +72,9 @@ class PlatformResolverTest {
             "https://www.instagram.com/reel/abc/?igshid=tracking",
         )
 
-        assertEquals("https://www.instagram.com/reel/abc/", specs.video.source.ref.normalizedUrl)
-        assertEquals(DownloadPlatform.INSTAGRAM, specs.video.source.ref.platform)
-        assertEquals("instagram_mobile_video", specs.video.source.settings.presetName)
-        assertEquals("instagram_audio", specs.audio.source.settings.presetName)
+        assertEquals("https://www.instagram.com/reel/abc/", specs.primary.source.ref.normalizedUrl)
+        assertEquals(DownloadPlatform.INSTAGRAM, specs.primary.source.ref.platform)
+        assertEquals("instagram_mobile_video", specs.primary.source.settings.presetName)
+        assertEquals("instagram_audio", assertNotNull(specs.audio).source.settings.presetName)
     }
 }

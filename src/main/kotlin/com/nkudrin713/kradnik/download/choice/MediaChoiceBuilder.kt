@@ -150,10 +150,11 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
     }
 
     fun audioOption(
-        spec: SinglePlan,
+        spec: SinglePlan?,
         metadata: MediaMetadata,
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot? {
+        if (spec == null) return null
         val plan = audioUploadPlanner.plan(metadata)
         if (plan !is AudioUploadPlan.Allowed) {
             return null

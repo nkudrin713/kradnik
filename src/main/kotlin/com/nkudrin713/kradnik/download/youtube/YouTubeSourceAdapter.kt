@@ -53,7 +53,7 @@ class YouTubeSourceAdapter(
         val ref = SourceRef(platform, media.original, media.normalized)
 
         return PlatformDownloadSpecs(
-            video = ResultKeyFactory.single(
+            primary = ResultKeyFactory.single(
                 ref,
                 "youtube:video:${media.id}",
                 OutputType.VIDEO,

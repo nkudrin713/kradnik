@@ -44,7 +44,7 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
 
         val cacheKeyPrefix = "instagram:${mediaUrl.key}"
         return PlatformDownloadSpecs(
-            video = ResultKeyFactory.single(
+            primary = ResultKeyFactory.single(
                 ref,
                 cacheKeyPrefix,
                 OutputType.VIDEO,

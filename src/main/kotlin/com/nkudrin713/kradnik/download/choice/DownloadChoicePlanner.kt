@@ -32,7 +32,7 @@ class DownloadChoicePlanner(
         availability.requireEnabled(source.platform)
         playlistPlanner.planOrNull(source, url, language)?.let { return it }
         var specs = source.requireMedia().resolve(url)
-        val prepared = extractCatalog(specs.video, language)
+        val prepared = extractCatalog(specs.primary, language)
         val metadata = prepared.metadata
         prepared.canonicalUrl?.let { specs = sources.forUrl(it).requireMedia().resolve(it) }
         val options = if (prepared is PreparedPostSource) posts.options(specs, prepared, language) else standard.options(specs, metadata, language)

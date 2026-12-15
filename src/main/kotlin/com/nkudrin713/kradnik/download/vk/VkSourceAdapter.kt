@@ -52,12 +52,12 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
         val ref = SourceRef(platform, media.original, media.normalized)
         if (media.type == "wall") {
             val spec = ResultKeyFactory.single(ref, "vk:wall:${media.id}", OutputType.POST, DownloadSettings("vk_post", "best"))
-            return PlatformDownloadSpecs(spec, spec)
+            return PlatformDownloadSpecs(spec)
         }
 
         val cacheKeyPrefix = "vk:${media.type}:${media.id}"
         return PlatformDownloadSpecs(
-            video = ResultKeyFactory.single(
+            primary = ResultKeyFactory.single(
                 ref,
                 cacheKeyPrefix,
                 OutputType.VIDEO,
@@ -112,7 +112,7 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
             PostMediaKind.PHOTO -> media.download(URI(item.reference), directory.resolve("photo.jpg"), "image/", 10_000_000L, Duration.ofMinutes(10))
 
             PostMediaKind.VIDEO -> {
-                val video = resolve(item.reference).video
+                val video = resolve(item.reference).primary
                 ytDlp.download(video.source, directory)
             }
         }

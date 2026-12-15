@@ -31,8 +31,8 @@ class StandardMediaChoicePlanner(private val choices: MediaChoiceBuilder) {
     }
 
     fun options(specs: PlatformDownloadSpecs, metadata: MediaMetadata, language: BotLanguage): List<DownloadChoiceOptionSnapshot> = buildList {
-        addAll(choices.videoOptions(specs.video, metadata, language))
+        addAll(choices.videoOptions(specs.primary, metadata, language))
         choices.audioOption(specs.audio, metadata, language)?.let(::add)
-        choices.coverOption(specs.video, metadata, language)?.let(::add)
+        choices.coverOption(specs.primary, metadata, language)?.let(::add)
     }
 }

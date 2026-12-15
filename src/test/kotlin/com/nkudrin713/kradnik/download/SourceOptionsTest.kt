@@ -29,7 +29,7 @@ class SourceOptionsTest {
     @Test
     fun youtubeOwnsProviderSettingsForMetadataPlaylistAndDownload(@TempDir directory: Path) = runTest {
         val adapter = YouTubeSourceAdapter(service, " http://provider:4416/ ")
-        val request = adapter.resolve("https://youtu.be/video").video.source
+        val request = adapter.resolve("https://youtu.be/video").primary.source
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"id":"video","title":"Title","entries":[{"id":"video"}]}""", timedOut = false, exitCode = 0)
@@ -52,7 +52,7 @@ class SourceOptionsTest {
     fun youtubeAudioMetadataAndDownloadsUseDefaultClientsWithProvider(@TempDir directory: Path) = runTest {
         val adapter = YouTubeSourceAdapter(service, " http://provider:4416/ ")
         val url = "https://youtu.be/video"
-        val request = adapter.resolve(url).audio.source
+        val request = requireNotNull(adapter.resolve(url).audio).source
         val legacy = request.copy(
             settings = request.settings.copy(presetName = "default_audio", extraArgs = listOf("-x", "--audio-format", "mp3")),
         )
@@ -78,7 +78,7 @@ class SourceOptionsTest {
     @Test
     fun youtubeAudioFailureReportsDefaultClientWithoutProvider() = runTest {
         val adapter = YouTubeSourceAdapter(service)
-        val request = adapter.resolve("https://youtu.be/video").audio.source
+        val request = requireNotNull(adapter.resolve("https://youtu.be/video").audio).source
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stderr = "ERROR: Requested format is not available.", timedOut = false, exitCode = 1)
@@ -96,14 +96,14 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"title":"Title"}""", timedOut = false, exitCode = 0)
         }
-        adapter.prepare(adapter.resolve("https://youtu.be/video").video.source)
+        adapter.prepare(adapter.resolve("https://youtu.be/video").primary.source)
         assertFalse("--extractor-args" in commands.single().args)
     }
 
     @Test
     fun threadsOwnsPluginSettingsAndSelectsOneAlbumPosition(@TempDir directory: Path) = runTest {
         val adapter = ThreadsSourceAdapter(service, "custom-plugins")
-        val request = adapter.resolve("https://threads.net/t/POST").video.source
+        val request = adapter.resolve("https://threads.net/t/POST").primary.source
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"webpage_url":"https://threads.com/t/POST","entries":[{"id":"first"},{"id":"second"}]}""", timedOut = false, exitCode = 0)

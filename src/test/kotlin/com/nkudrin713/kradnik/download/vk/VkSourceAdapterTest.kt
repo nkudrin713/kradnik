@@ -37,7 +37,7 @@ class VkSourceAdapterTest {
     private val ytDlp = mockk<YtDlpService>()
     private val adapter = VkSourceAdapter(client, media, ytDlp)
     private val mapper = jacksonObjectMapper()
-    private val source = testSourceRegistry().resolve("https://vk.ru/wall-1_2").video.source
+    private val source = testSourceRegistry().resolve("https://vk.ru/wall-1_2").primary.source
     private val photo = """{"type":"photo","photo":{"sizes":[{"url":"https://sun9-1.userapi.com/small.jpg","width":100,"height":100},{"url":"https://sun9-1.userapi.com/full.jpg","width":1200,"height":800}]}}"""
     private val video = """{"type":"video","video":{"owner_id":-7,"id":9,"access_key":"abc123"}}"""
 
@@ -70,7 +70,7 @@ class VkSourceAdapterTest {
         coVerify { media.download(URI("https://sun9-1.userapi.com/full.jpg"), directory.resolve("photo.jpg"), "image/", 10_000_000L, Duration.ofMinutes(10)) }
         coEvery { ytDlp.download(any(), directory) } returns result
         adapter.downloadPostItem(source, post, 1, directory)
-        val videoSource = testSourceRegistry().resolve("https://vk.com/video-7_9?list=abc123").video.source
+        val videoSource = testSourceRegistry().resolve("https://vk.com/video-7_9?list=abc123").primary.source
         coVerify { ytDlp.download(videoSource, directory) }
     }
 
@@ -146,7 +146,7 @@ class VkSourceAdapterTest {
 
     @Test
     fun preparesStandaloneVideoWithoutRequestingWall() = runTest {
-        val request = testSourceRegistry().resolve("https://vk.com/video-1_2").video.source
+        val request = testSourceRegistry().resolve("https://vk.com/video-1_2").primary.source
         val prepared = YtDlpPreparedSource(MediaMetadata())
         coEvery { ytDlp.extractCatalogMetadata(request) } returns mapper.treeToValue(mapper.readTree("{}"), com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto::class.java)
         assertEquals(prepared, adapter.inspect(request))

@@ -135,6 +135,14 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 else -> TelegramDownloadStatus.forFailure((error as? DownloadFailure)?.reason).message
             }
             val address = job.statusAddress ?: return@bestEffort
+            if (plan.deliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && key == MessageKey.PLAYLIST_UPLOAD_FAILED) {
+                val failedJob = jobs.findById(job.id)
+                val remaining = failedJob?.let { PlaylistRetrySelection.entries(it) }.orEmpty()
+                if (remaining.isNotEmpty()) {
+                    sender.editPlaylistReport(address, messages.text(job.recipient.language, key), job.id, job.recipient.language, remaining.size, includeZip = false)
+                    return@bestEffort
+                }
+            }
             sender.editFailure(address, messages.text(job.recipient.language, key), retryToken(job, address), job.recipient.language, job.id)
         }
     }

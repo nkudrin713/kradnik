@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
+import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
@@ -13,9 +14,11 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.JobRecipient
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
+import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
@@ -46,10 +49,16 @@ class PlaylistJobProcessorTest {
         every { find(any()) } returns null
         every { findAudio(any(), any()) } returns emptyMap()
     }
-    private val jobs = mockk<JobStore> { every { statusOf(1) } returns DownloadJobStatus.PROCESSING }
+    private val jobs = mockk<JobStore> {
+        every { statusOf(1) } returns DownloadJobStatus.PROCESSING
+        every { confirmPlaylistBatch(1, any()) } returns true
+    }
     private val ytDlp = mockk<YtDlpService>()
     private val audioOptions = listOf("--extractor-args", "youtube:player_client=default")
-    private val fileSender = mockk<TelegramPlaylistSender> { coEvery { checkStorage() } returns Unit }
+    private val fileSender = mockk<TelegramPlaylistSender> {
+        coEvery { checkStorage() } returns Unit
+        every { playlistReceipt(any()) } answers { "playlist:${firstArg<Int>()}" }
+    }
     private val telegram = mockk<TelegramSender>(relaxed = true)
 
     @Test
@@ -76,15 +85,14 @@ class PlaylistJobProcessorTest {
         }
         every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
         every { jobs.complete(job.id, "playlist:2") } returns true
-        coEvery { fileSender.sendPlaylistAudios(any(), any(), any()) } returns "playlist:2"
+        coEvery { fileSender.sendAudioBatch(any(), any()) } returns listOf("first", "second")
 
         processor().process(job)
 
         coVerify {
-            fileSender.sendPlaylistAudios(
+            fileSender.sendAudioBatch(
                 DeliveryContext.fromJob(job),
-                job.playlistPlan().entries,
-                match { it.sortedBy(PlaylistAudioResult::position).map(PlaylistAudioResult::fileId) == listOf("file-one", "file-two") },
+                match { it.map(PlaylistTrack::fileId) == listOf("file-one", "file-two") },
             )
         }
         coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
@@ -92,6 +100,24 @@ class PlaylistJobProcessorTest {
         verify { jobs.complete(job.id, "playlist:2") }
         verify { telegram.editFinalMessage(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(20, 22), "✅ Sent 2 of 2") }
         assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun restartSkipsConfirmedPositionsAndCountsAllSuccessfulTracks() = runTest {
+        val entries = listOf(2, 7, 12).map { PlaylistAudioEntry(it, "same", "url", "Title", null) }
+        val plan = PlaylistPlan(testSpec().source, "key", entries)
+        val saved = listOf(
+            PlaylistAudioResult(12, "last"),
+            PlaylistAudioResult(2, "first", state = PlaylistItemState.DELIVERED),
+            PlaylistAudioResult(7, error = "unavailable"),
+        )
+        val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, cache, WorkDirCleaner(root.toString()))
+        coEvery { fileSender.sendAudioBatch(any(), any()) } returns listOf("last")
+        val result = workflow.run(1, plan, saved, DeliveryContext(20), root, JobProgress {})
+        assertEquals(PlaylistDeliveryResult(2, 1, "playlist:2", listOf(saved.last())), result)
+        coVerify(exactly = 1) { fileSender.sendAudioBatch(any(), listOf(PlaylistTrack(12, "last", "Title"))) }
+        verify(exactly = 1) { jobs.confirmPlaylistBatch(1, setOf(12)) }
+        coVerify(exactly = 0) { fileSender.checkStorage() }
     }
 
     @Test
@@ -105,7 +131,7 @@ class PlaylistJobProcessorTest {
         kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
             workflow.run(1, plan, emptyList(), DeliveryContext(20), root, com.nkudrin713.kradnik.download.progress.JobProgress {})
         }
-        coVerify(exactly = 0) { fileSender.sendPlaylistAudios(any(), any(), any()) }
+        coVerify(exactly = 0) { fileSender.sendAudioBatch(any(), any()) }
     }
 
     @Test
@@ -165,7 +191,7 @@ class PlaylistJobProcessorTest {
             DownloadedFile(Files.write(secondArg<Path>().resolve("track.mp3"), byteArrayOf(1)), 1)
         }
         coEvery { fileSender.stagePlaylistAudio(any(), any()) } returns "saved"
-        coEvery { fileSender.sendPlaylistAudios(any(), any(), any()) } returns "playlist:1"
+        coEvery { fileSender.sendAudioBatch(any(), any()) } returns listOf("first")
 
         processor().process(job)
 
@@ -191,7 +217,7 @@ class PlaylistJobProcessorTest {
             }
         }
         assertEquals(if (hasSuccess) 1 else 2, job.playlistResults.count { it.fileId == null })
-        coVerify(exactly = if (hasSuccess) 1 else 0) { fileSender.sendPlaylistAudios(any(), any(), any()) }
+        coVerify(exactly = if (hasSuccess) 1 else 0) { fileSender.sendAudioBatch(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -258,15 +284,15 @@ class PlaylistJobProcessorTest {
             assertTrue(firstArg<DownloadedFile>().file.exists())
             "new-file"
         }
-        coEvery { fileSender.sendPlaylistAudios(any(), any(), any()) } answers {
+        coEvery { fileSender.sendAudioBatch(any(), any()) } answers {
             assertFalse(Files.exists(root.resolve("1/2")))
-            "playlist:2"
+            listOf("first", "second")
         }
 
         processor().process(job)
 
         coVerify(exactly = 1) { ytDlp.download(match { it.ref.originalUrl == "https://youtu.be/two" }, any(), audioOptions) }
-        coVerify { fileSender.sendPlaylistAudios(DeliveryContext.fromJob(job), job.playlistPlan().entries, match { it.map(PlaylistAudioResult::fileId) == listOf("saved-file", "new-file") }) }
+        coVerify { fileSender.sendAudioBatch(DeliveryContext.fromJob(job), match { it.map(PlaylistTrack::fileId) == listOf("saved-file", "new-file") }) }
         verify { jobs.complete(job.id, "playlist:2") }
         assertFalse(root.resolve("1").exists())
     }

@@ -2,15 +2,32 @@ package com.nkudrin713.kradnik.download.playlist
 
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
+import com.nkudrin713.kradnik.download.domain.DownloadJob
+import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.localization.MessageKey
 
 object PlaylistRetrySelection {
-    fun entries(entries: List<PlaylistAudioEntry>, results: List<PlaylistAudioResult>): List<PlaylistAudioEntry> {
-        val failedByPosition = results.filter { it.fileId == null }.associateBy { it.position }
-        return entries.filter { entry -> failedByPosition[entry.position]?.let { (it.failure ?: PlaylistItemFailure.UNKNOWN).retryable } == true }
+    fun entries(job: DownloadJob): List<PlaylistAudioEntry> {
+        val plan = job.playlistPlan()
+        val resume = plan.deliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && job.status == DownloadJobStatus.FAILED
+        return entries(plan.entries, job.playlistResults, resume)
+    }
+
+    fun entries(entries: List<PlaylistAudioEntry>, results: List<PlaylistAudioResult>, resume: Boolean = false): List<PlaylistAudioEntry> {
+        val byPosition = results.associateBy { it.position }
+        return entries.filter { entry ->
+            val result = byPosition[entry.position]
+            when (result?.state) {
+                PlaylistItemState.FAILED -> (result.failure ?: PlaylistItemFailure.UNKNOWN).retryable
+                PlaylistItemState.STAGED -> resume
+                PlaylistItemState.DELIVERED, null -> false
+            }
+        }
     }
 }
 

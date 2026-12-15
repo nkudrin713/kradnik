@@ -5,11 +5,13 @@ import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
+import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
@@ -17,6 +19,9 @@ import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.localization.MessageKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -62,15 +67,22 @@ class AudioMessagesPlaylistWorkflow(
             val cachedId = cached[entry.sourceId]
             if (cachedId == null) tracker.downloading(missing)
             val result = processEntry(jobId, entry, root, request, cachedId)
-            tracker.finished(entry, result.takeIf { it.fileId == null })
-            result.takeIf { it.fileId != null }
+            val failure = result.takeIf { it.state == PlaylistItemState.FAILED }
+            tracker.finished(entry, failure)
+            result.takeIf { failure == null }
         }
         if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
         val successful = (tracker.ready + staged).sortedBy { it.position }
         if (successful.isEmpty()) throw PlaylistEmptyException(tracker.failures)
         progress.update(DownloadPhase.UPLOADING)
+        val byPosition = request.entries.associateBy { it.position }
+        val tracks = successful.filter { it.state == PlaylistItemState.STAGED }.map { result ->
+            val entry = byPosition.getValue(result.position)
+            PlaylistTrack(entry.position, requireNotNull(result.fileId), entry.title, durationSeconds = entry.durationSeconds)
+        }
         val receipt = try {
-            telegramFileSender.sendPlaylistAudios(context, request.entries, successful)
+            PlaylistBatches(jobs, telegramFileSender).send(jobId, context, tracks)
+            telegramFileSender.playlistReceipt(successful.size)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -106,5 +118,22 @@ class AudioMessagesPlaylistWorkflow(
     private fun save(jobId: Long, result: PlaylistAudioResult): PlaylistAudioResult {
         if (!jobs.savePlaylistResult(jobId, result)) throw CancellationException("Playlist is no longer processing")
         return result
+    }
+}
+
+/** A confirmed batch is checkpointed before another request can start. */
+internal class PlaylistBatches(private val jobs: JobStore, private val delivery: PlaylistDelivery) {
+    suspend fun send(jobId: Long, context: DeliveryContext, tracks: List<PlaylistTrack>): List<String> {
+        return tracks.chunked(PlaylistTrack.MAX_BATCH_SIZE).flatMapIndexed { index, batch ->
+            if (index > 0) delay(1000)
+            currentCoroutineContext().ensureActive()
+            val destination = if (index == 0) context else context.copy(replyToMessageId = null)
+            val sent = delivery.sendAudioBatch(destination, batch)
+            check(sent.size == batch.size) { "Incomplete playlist delivery" }
+            val positions = batch.mapTo(mutableSetOf()) { it.position }
+            val saved = jobs.confirmPlaylistBatch(jobId, positions)
+            if (!saved) throw CancellationException("Playlist is no longer processing")
+            sent
+        }
     }
 }

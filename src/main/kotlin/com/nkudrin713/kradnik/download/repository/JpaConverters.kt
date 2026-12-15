@@ -8,6 +8,8 @@ import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import jakarta.persistence.AttributeConverter
 import jakarta.persistence.Converter
@@ -62,7 +64,21 @@ class PlaylistAudioEntriesJsonConverter : AttributeConverter<List<PlaylistAudioE
 class PlaylistAudioResultsJsonConverter : AttributeConverter<List<PlaylistAudioResult>, String> {
     private val objectMapper = jacksonObjectMapper()
 
-    override fun convertToDatabaseColumn(attribute: List<PlaylistAudioResult>?): String = objectMapper.writeValueAsString(attribute.orEmpty())
+    override fun convertToDatabaseColumn(attribute: List<PlaylistAudioResult>?): String = objectMapper.writeValueAsString(
+        attribute.orEmpty().map { SavedResult(it.position, it.fileId, it.error, it.failure, it.state == PlaylistItemState.DELIVERED) },
+    )
 
-    override fun convertToEntityAttribute(dbData: String?): List<PlaylistAudioResult> = dbData?.takeIf { it.isNotBlank() }?.let { objectMapper.readValue<List<PlaylistAudioResult>>(it).map(PlaylistFailureDiagnostics::normalizeSavedResult) } ?: emptyList()
+    override fun convertToEntityAttribute(dbData: String?): List<PlaylistAudioResult> {
+        if (dbData.isNullOrBlank()) return emptyList()
+        return objectMapper.readValue<List<SavedResult>>(dbData).map { saved ->
+            val result = PlaylistAudioResult(saved.position, saved.fileId, saved.error, saved.failure)
+            if (saved.fileId != null && saved.delivered) {
+                result.copy(state = PlaylistItemState.DELIVERED)
+            } else {
+                PlaylistFailureDiagnostics.normalizeSavedResult(result)
+            }
+        }
+    }
+
+    private data class SavedResult(val position: Int, val fileId: String? = null, val error: String? = null, val failure: PlaylistItemFailure? = null, val delivered: Boolean = false)
 }

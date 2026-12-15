@@ -1,5 +1,9 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.delivery.DeliveryContext
+import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
+import com.nkudrin713.kradnik.download.playlist.PlaylistBatches
+import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
 import com.nkudrin713.kradnik.download.video.VideoMetadata
 import com.nkudrin713.kradnik.download.video.VideoMetadataProbe
@@ -46,7 +50,10 @@ class TelegramMediaSenderTest {
         properties = TelegramBotProperties(token = "test-token"),
     )
 
+    private val jobs = mockk<JobStore> { every { confirmPlaylistBatch(1, any()) } returns true }
     private val playlistSender = TelegramPlaylistSender(sender, TelegramBotProperties(token = "test-token"))
+
+    private val batches = PlaylistBatches(jobs, playlistSender)
 
     @Test
     fun sendsVideoWithMetadata(@TempDir tempDir: Path) = runTest {
@@ -143,10 +150,10 @@ class TelegramMediaSenderTest {
         val requests = mutableListOf<SendMediaGroup>()
         coEvery { apiClient.executeIo(capture(requests), any()) } returnsMany
             (0 until 10).map { audioGroupResponse(it * 10 + 1..it * 10 + 10) }
-        val result = playlistSender.sendCachedAudios(
-            chatId = 100,
-            audios = (1..100).map { TelegramAudio("cached-$it", "Episode $it", "Artist", it * 60) },
-            replyToMessageId = 200,
+        val result = batches.send(
+            1,
+            DeliveryContext(100, 200),
+            (1..100).map { PlaylistTrack(it, "cached-$it", "Episode $it", "Artist", it * 60) },
         )
         requests.size shouldBe 10
         result shouldBe (1..100).map { "audio-$it" }
@@ -179,7 +186,7 @@ class TelegramMediaSenderTest {
             returnedCount++
             sendResponse(audio = audio("audio-$returnedCount", 100))
         }
-        playlistSender.sendCachedAudios(100, (1..count).map { TelegramAudio("id-$it", "Track $it", "Artist", 60) }, 200) shouldBe
+        batches.send(1, DeliveryContext(100, 200), (1..count).map { PlaylistTrack(it, "id-$it", "Track $it", "Artist", 60) }) shouldBe
             (1..count).map { "audio-$it" }
         groupRequests.size shouldBe count / 10 + if (count % 10 >= 2) 1 else 0
         audioRequests.size shouldBe if (count % 10 == 1) 1 else 0
@@ -193,11 +200,40 @@ class TelegramMediaSenderTest {
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun checkpointsExactPositionsBeforeSendingTheFinalSingleton() = runTest {
+        val tracks = (1..11).map { PlaylistTrack(it * 4, "cached-$it", "Track") }
+        val checkpoints = mutableListOf<Set<Int>>()
+        every { jobs.confirmPlaylistBatch(1, any()) } answers {
+            checkpoints.add(secondArg<Set<Int>>())
+        }
+        coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..10)
+        coEvery { apiClient.executeIo(capture(slot<SendAudio>()), any()) } answers {
+            checkpoints shouldBe listOf((1..10).map { it * 4 }.toSet())
+            sendResponse(audio = audio("last", 100))
+        }
+        val before = testScheduler.currentTime
+        batches.send(1, DeliveryContext(100, 200), tracks)
+        (testScheduler.currentTime - before) shouldBe 1000L
+        checkpoints.last() shouldBe setOf(44)
+    }
+
+    @Test
+    fun checkpointFailureNeverResendsOrContinuesTheBatch() = runTest {
+        every { jobs.confirmPlaylistBatch(1, any()) } throws IllegalStateException("database unavailable")
+        coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..10)
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            batches.send(1, DeliveryContext(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track") })
+        }
+        coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }
+    }
+
     @Test
     fun stopsSendingAfterAnIncompleteAlbumResponse() = runTest {
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..9)
         kotlin.test.assertFailsWith<TelegramSendException> {
-            playlistSender.sendCachedAudios(100, (1..20).map { TelegramAudio("id-$it", "Track $it") })
+            batches.send(1, DeliveryContext(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track $it") })
         }
         coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }
     }
@@ -206,7 +242,7 @@ class TelegramMediaSenderTest {
     @Test
     fun cancellationBetweenAlbumsPreventsTheNextRequest() = runTest {
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..10)
-        val job = launch { playlistSender.sendCachedAudios(100, (1..20).map { TelegramAudio("id-$it", "Track $it") }) }
+        val job = launch { batches.send(1, DeliveryContext(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track $it") }) }
         runCurrent()
         job.cancelAndJoin()
         coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }

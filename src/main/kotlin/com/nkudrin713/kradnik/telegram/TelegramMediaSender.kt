@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.video.VideoMetadataProbe
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
 import com.pengrad.telegrambot.model.request.InputMediaAudio
@@ -148,8 +149,8 @@ class TelegramMediaSender(
         return audio.fileId ?: throw TelegramSendException("Telegram audio file_id is empty")
     }
 
-    internal suspend fun sendCachedAudioBatch(chatId: Long, chunk: List<TelegramAudio>, replyId: Int?): List<String> {
-        require(chunk.size in 1..MAX_MEDIA_GROUP_SIZE)
+    internal suspend fun sendCachedAudioBatch(chatId: Long, chunk: List<PlaylistTrack>, replyId: Int?): List<String> {
+        require(chunk.size in 1..PlaylistTrack.MAX_BATCH_SIZE)
         if (chunk.size == 1) {
             val audio = chunk.single()
             return listOf(sendCachedAudio(chatId, audio.fileId, audio.title, audio.performer, audio.durationSeconds, replyId))
@@ -386,10 +387,3 @@ class TelegramMediaSender(
         const val MAX_MEDIA_GROUP_SIZE = 10
     }
 }
-
-data class TelegramAudio(
-    val fileId: String,
-    val title: String,
-    val performer: String? = null,
-    val durationSeconds: Int? = null,
-)

@@ -23,5 +23,6 @@ interface JobStore {
     fun fail(jobId: Long, error: String): Boolean
     fun cancelByUser(jobId: Long, userId: Long): Boolean
     fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean
+    fun confirmPlaylistBatch(jobId: Long, positions: Set<Int>): Boolean
     fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean
 }

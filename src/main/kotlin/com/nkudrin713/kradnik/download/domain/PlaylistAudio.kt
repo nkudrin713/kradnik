@@ -12,12 +12,20 @@ data class PlaylistAudioEntry(
     val platform: DownloadPlatform = DownloadPlatform.YOUTUBE,
 )
 
+/** An absent position has not finished staging yet. */
+enum class PlaylistItemState { STAGED, DELIVERED, FAILED }
+
 data class PlaylistAudioResult(
     val position: Int,
     val fileId: String? = null,
     val error: String? = null,
     val failure: PlaylistItemFailure? = null,
-)
+    val state: PlaylistItemState = if (fileId == null) PlaylistItemState.FAILED else PlaylistItemState.STAGED,
+) {
+    init {
+        require((state == PlaylistItemState.FAILED) == (fileId == null))
+    }
+}
 
 /** Delivery does not change the downloaded media or the playlist queue. */
 enum class PlaylistDeliveryMode {

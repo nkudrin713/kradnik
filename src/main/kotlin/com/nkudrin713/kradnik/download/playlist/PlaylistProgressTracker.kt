@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.playlist
 import com.nkudrin713.kradnik.download.delivery.PlaylistDeliveryResult
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.progress.PlaylistProgress
 
@@ -16,8 +17,8 @@ class PlaylistProgressTracker(
     private val recorded = completed.associateBy { it.position }
     val pending = entries.filterNot { it.position in recorded }
     private val restored = entries.mapNotNull { recorded[it.position] }
-    val ready = restored.filter { it.fileId != null }
-    private val failed = restored.filterTo(mutableListOf()) { it.fileId == null }
+    val ready = restored.filter { it.state != PlaylistItemState.FAILED }
+    private val failed = restored.filterTo(mutableListOf()) { it.state == PlaylistItemState.FAILED }
     private var successful = ready.size
     val failures: List<PlaylistAudioResult> get() = failed.sortedBy { it.position }
     private var warned = false

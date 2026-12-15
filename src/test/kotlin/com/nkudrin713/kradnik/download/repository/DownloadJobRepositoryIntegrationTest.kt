@@ -288,6 +288,31 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun retryAfterRestartKeepsOnlyStagedTracksAndTemporaryFailures() {
+        val positions = listOf(2, 5, 8, 11, 14)
+        val source = persistJob(
+            job("partial") { PlaylistPlan(source, cacheKey, positions.map { PlaylistAudioEntry(it, "same", "url", "Track", null) }) }.apply {
+                status = DownloadJobStatus.PROCESSING
+                playlistResults = listOf(
+                    PlaylistAudioResult(2, "first"),
+                    PlaylistAudioResult(5, "pending"),
+                    PlaylistAudioResult(8, "last"),
+                    PlaylistAudioResult(11, failure = PlaylistItemFailure.NETWORK),
+                    PlaylistAudioResult(14, failure = PlaylistItemFailure.PRIVATE),
+                )
+            },
+        )
+        assertTrue(jobStore.confirmPlaylistBatch(source.id, setOf(2, 8)))
+        assertTrue(jobStore.confirmPlaylistBatch(source.id, setOf(2, 8)))
+        assertTrue(jobStore.fail(source.id, "send failed"))
+        assertTrue(!jobStore.confirmPlaylistBatch(source.id, setOf(5)))
+        val retry = requireNotNull(downloadJobService.createRetryJob(source.id, source.recipient.userId, source.recipient.chatId, 905, 51, PlaylistDeliveryMode.AUDIO_MESSAGES))
+        val restored = requireNotNull(jobStore.findById(retry.id))
+        assertEquals(listOf(5, 11), restored.playlistPlan().entries.map { it.position })
+        assertEquals(listOf(PlaylistAudioResult(5, "pending")), restored.playlistResults)
+    }
+
+    @Test
     fun playlistCacheMatchesSavedEncodingAndOnlySuccessfulCompletedItems() {
         val entries = listOf(PlaylistAudioEntry(1, "video", "url", "Title", 60))
         val saved = persistJob(

@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadJob
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.domain.PlaylistItemState
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.JobStore
@@ -89,7 +90,14 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
 
     @Transactional
     override fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean = updatePlaylist(jobId) {
-        failures.filter { it.fileId == null }
+        failures.filter { it.state == PlaylistItemState.FAILED }
+    }
+
+    @Transactional
+    override fun confirmPlaylistBatch(jobId: Long, positions: Set<Int>): Boolean = updatePlaylist(jobId) { saved ->
+        val batch = saved.filter { it.position in positions }
+        check(batch.size == positions.size && batch.none { it.state == PlaylistItemState.FAILED }) { "Missing staged playlist track" }
+        saved.map { if (it.position in positions) it.copy(state = PlaylistItemState.DELIVERED) else it }
     }
 
     private fun updatePlaylist(jobId: Long, update: (List<PlaylistAudioResult>) -> List<PlaylistAudioResult>): Boolean {

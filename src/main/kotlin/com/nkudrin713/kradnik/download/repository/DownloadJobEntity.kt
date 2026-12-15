@@ -183,6 +183,7 @@ class DownloadJobEntity(
                 playlistDeliveryMode = saved.playlistDeliveryMode,
                 playlistTitle = saved.playlistTitle,
                 playlistEntries = saved.playlistEntries,
+                playlistResults = value.stagedTracks,
                 downloadPreset = saved.presetName,
                 selectedFormat = saved.formatSelector,
                 downloadExtraArgs = saved.extraArgs,

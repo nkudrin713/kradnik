@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MediaDelivery
 import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
+import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.delivery.ResultCache
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
@@ -140,16 +141,18 @@ class SourceBoundaryTest {
             true
         }
         every { store.savePlaylistFailures(42, any()) } returns true
+        every { store.confirmPlaylistBatch(42, setOf(1, 2)) } returns true
         every { store.complete(42, "custom-playlist-receipt") } returns true
         val notifications = mockk<JobNotifications>(relaxed = true)
         every { notifications.forJob(job) } returns JobProgress {}
         val delivery = mockk<PlaylistDelivery>()
         coEvery { delivery.checkStorage() } returns Unit
         coEvery { delivery.stagePlaylistAudio(any(), any()) } answers { "staged-${secondArg<PlaylistAudioEntry>().position}" }
-        coEvery { delivery.sendPlaylistAudios(any(), any(), any()) } answers {
-            assertEquals(listOf(1, 2), thirdArg<List<PlaylistAudioResult>>().sortedBy { it.position }.map { it.position })
-            "custom-playlist-receipt"
+        coEvery { delivery.sendAudioBatch(any(), any()) } answers {
+            assertEquals(listOf(1, 2), secondArg<List<PlaylistTrack>>().map { it.position })
+            listOf("first", "second")
         }
+        every { delivery.playlistReceipt(2) } returns "custom-playlist-receipt"
         coEvery { delivery.sendArchive(any(), any()) } answers {
             assertTrue(Files.isRegularFile(secondArg<Path>()))
             "custom-playlist-receipt"
@@ -170,7 +173,7 @@ class SourceBoundaryTest {
 
         assertTrue(source.downloaded)
         verify(exactly = 1) { store.complete(42, "custom-playlist-receipt") }
-        coVerify(exactly = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES) 1 else 0) { delivery.sendPlaylistAudios(any(), any(), any()) }
+        coVerify(exactly = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES) 1 else 0) { delivery.sendAudioBatch(any(), any()) }
         coVerify(exactly = if (mode == PlaylistDeliveryMode.ZIP) 1 else 0) { delivery.sendArchive(any(), any()) }
         assertTrue(!Files.exists(directory.resolve("42")))
     }

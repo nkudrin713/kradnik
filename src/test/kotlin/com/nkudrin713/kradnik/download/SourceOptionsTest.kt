@@ -4,7 +4,6 @@ import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.playlist.PlaylistEntryDownloader
 import com.nkudrin713.kradnik.download.source.MediaSelection
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.threads.ThreadsSourceAdapter
 import com.nkudrin713.kradnik.download.youtube.YouTubeSourceAdapter
 import com.nkudrin713.kradnik.process.Command
@@ -32,12 +31,12 @@ class SourceOptionsTest {
     @Test
     fun youtubeOwnsProviderSettingsForMetadataPlaylistAndDownload(@TempDir directory: Path) = runTest {
         val adapter = YouTubeSourceAdapter(service, " http://provider:4416/ ")
-        val request = adapter.resolve("https://youtu.be/video").primary.source
+        val request = adapter.resolve("https://youtu.be/video").primary
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"id":"video","title":"Title","entries":[{"id":"video"}]}""", timedOut = false, exitCode = 0)
         }
-        adapter.inspect(request)
+        adapter.inspect(request.source)
         val prepared = adapter.prepare(request)
         adapter.playlist("https://youtube.com/playlist?list=PL", "320K")
         val file = directory.resolve("video.mp4").apply { writeText("video") }
@@ -45,12 +44,12 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = "KRADNIK_FILEPATH:\"$file\"", timedOut = false, exitCode = 0)
         }
-        adapter.download(request, SourceMediaType.VIDEO, prepared, directory)
+        adapter.download(request, prepared, directory)
         assertEquals(4, commands.size)
         assertFalse("-f" in commands.first().args)
         assertTrue("--flat-playlist" in commands[2].args)
         for (command in listOf(commands[1], commands.last())) {
-            assertEquals(request.settings.formatSelector, command.args[command.args.indexOf("-f") + 1])
+            assertEquals(request.source.settings.formatSelector, command.args[command.args.indexOf("-f") + 1])
         }
         assertTrue(commands.all { "youtube:player_client=default" in it.args && "youtubepot-bgutilhttp:base_url=http://provider:4416" in it.args })
         assertTrue(commands.none { "--plugin-dirs" in it.args })
@@ -72,7 +71,7 @@ class SourceOptionsTest {
             ProcessExecutionResult(stderr = "ERROR: Requested format is not available.", timedOut = false, exitCode = 1)
         }
 
-        val failure = assertFailsWith<YtDlpException> { adapter.prepare(selected.source) }
+        val failure = assertFailsWith<YtDlpException> { adapter.prepare(selected) }
         assertEquals(DownloadFailureReason.FORMAT_UNAVAILABLE, failure.reason)
         assertEquals(2, commands.size)
         assertFalse("-f" in commands.first().args)
@@ -105,9 +104,9 @@ class SourceOptionsTest {
     fun youtubeAudioMetadataAndDownloadsUseDefaultClientsWithProvider(@TempDir directory: Path) = runTest {
         val adapter = YouTubeSourceAdapter(service, " http://provider:4416/ ")
         val url = "https://youtu.be/video"
-        val request = requireNotNull(adapter.resolve(url).audio).source
+        val request = requireNotNull(adapter.resolve(url).audio)
         val legacy = request.copy(
-            settings = request.settings.copy(presetName = "default_audio", extraArgs = listOf("-x", "--audio-format", "mp3")),
+            source = request.source.copy(settings = request.source.settings.copy(presetName = "default_audio", extraArgs = listOf("-x", "--audio-format", "mp3"))),
         )
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
@@ -120,7 +119,7 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = "KRADNIK_FILEPATH:\"$file\"", timedOut = false, exitCode = 0)
         }
-        adapter.download(request, SourceMediaType.AUDIO, prepared, directory)
+        adapter.download(request, prepared, directory)
         adapter.downloadPlaylistItem(PlaylistAudioEntry(1, "video", url, "Title", 120), directory, null)
 
         assertEquals(listOf("ba/bestaudio", "ba/bestaudio", "ba/bestaudio", "ba/bestaudio/best"), commands.map { it.args[it.args.indexOf("-f") + 1] })
@@ -131,13 +130,14 @@ class SourceOptionsTest {
     @Test
     fun youtubeAudioFailureReportsDefaultClientWithoutProvider() = runTest {
         val adapter = YouTubeSourceAdapter(service)
-        val request = requireNotNull(adapter.resolve("https://youtu.be/video").audio).source
+        val request = requireNotNull(adapter.resolve("https://youtu.be/video").audio)
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stderr = "ERROR: Requested format is not available.", timedOut = false, exitCode = 1)
         }
 
-        val failure = assertFailsWith<YtDlpException> { adapter.prepare(request) }
+        val withoutExtractFlag = request.copy(source = request.source.copy(settings = request.source.settings.copy(extraArgs = emptyList())))
+        val failure = assertFailsWith<YtDlpException> { adapter.prepare(withoutExtractFlag) }
         assertTrue(failure.message.orEmpty().contains("client=default"))
         assertTrue(commands.single().args.none { it.startsWith("youtubepot-bgutilhttp:") })
     }
@@ -149,30 +149,30 @@ class SourceOptionsTest {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"title":"Title"}""", timedOut = false, exitCode = 0)
         }
-        adapter.prepare(adapter.resolve("https://youtu.be/video").primary.source)
+        adapter.prepare(adapter.resolve("https://youtu.be/video").primary)
         assertFalse("--extractor-args" in commands.single().args)
     }
 
     @Test
     fun threadsOwnsPluginSettingsAndSelectsOneAlbumPosition(@TempDir directory: Path) = runTest {
         val adapter = ThreadsSourceAdapter(service, "custom-plugins")
-        val request = adapter.resolve("https://threads.net/t/POST").primary.source
+        val request = adapter.resolve("https://threads.net/t/POST").primary
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = """{"webpage_url":"https://threads.com/t/POST","entries":[{"id":"first"},{"id":"second"}]}""", timedOut = false, exitCode = 0)
         }
-        val catalog = adapter.inspect(request)
+        val catalog = adapter.inspect(request.source)
         assertFalse("-f" in commands.single().args)
         val prepared = adapter.prepare(request)
         assertEquals(2, commands.size)
-        assertEquals(request.settings.formatSelector, commands.last().args[commands.last().args.indexOf("-f") + 1])
+        assertEquals(request.source.settings.formatSelector, commands.last().args[commands.last().args.indexOf("-f") + 1])
         assertEquals(catalog.post, prepared.post)
         val file = directory.resolve("video.mp4").apply { writeText("video") }
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
             ProcessExecutionResult(stdout = "KRADNIK_FILEPATH:\"$file\"", timedOut = false, exitCode = 0)
         }
-        adapter.downloadPostItem(request, prepared, 1, directory)
+        adapter.downloadPostItem(request.source, prepared, 1, directory)
         assertTrue(commands.all { it.args[it.args.indexOf("--plugin-dirs") + 1] == Path.of("custom-plugins").toAbsolutePath().toString() })
         assertTrue(commands.all { it.args[it.args.indexOf("--concat-playlist") + 1] == "never" })
         assertEquals("2", commands.last().args[commands.last().args.indexOf("--playlist-items") + 1])

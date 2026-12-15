@@ -18,12 +18,12 @@ interface SourceAdapter {
 interface MediaSourceAdapter : SourceAdapter {
     fun resolve(url: String): PlatformDownloadSpecs
     fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan
-    suspend fun inspect(request: SourceRequest): PreparedSource = prepare(request)
-    suspend fun prepare(request: SourceRequest): PreparedSource
+    suspend fun inspect(request: SourceRequest): PreparedSource
+    suspend fun prepare(plan: SinglePlan): PreparedSource = inspect(plan.source)
 }
 
 interface SingleSourceAdapter : MediaSourceAdapter {
-    suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile
+    suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile
 }
 
 interface PreparedSource {

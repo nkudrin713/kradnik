@@ -18,7 +18,6 @@ import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -56,7 +55,7 @@ class ThreadsSourceAdapter(
 
     override suspend fun inspect(request: SourceRequest): ThreadsPreparedSource = post(ytDlp.extractPostMetadata(request, sourceOptions(), formatSelector = null))
 
-    override suspend fun prepare(request: SourceRequest): ThreadsPreparedSource = post(ytDlp.extractPostMetadata(request, sourceOptions()))
+    override suspend fun prepare(plan: SinglePlan): ThreadsPreparedSource = post(ytDlp.extractPostMetadata(plan.source, sourceOptions()))
 
     private fun post(metadata: YtDlpMetadataDto): ThreadsPreparedSource {
         val canonical = metadata.webpageUrl?.let(::parseThreadsMediaUrl)?.takeUnless { it.shared }
@@ -72,9 +71,9 @@ class ThreadsSourceAdapter(
         )
     }
 
-    override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile {
-        require(prepared is ThreadsPreparedSource && type == SourceMediaType.VIDEO && prepared.post.items.size == 1)
-        return downloadPostItem(request, prepared, 0, directory)
+    override suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
+        require(prepared is ThreadsPreparedSource && plan.outputType == OutputType.VIDEO && prepared.post.items.size == 1)
+        return downloadPostItem(plan.source, prepared, 0, directory)
     }
 
     override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {

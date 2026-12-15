@@ -58,7 +58,6 @@ import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -280,12 +279,13 @@ class SourceBoundaryTest {
         val request = SourceRequest(SourceRef(platform, "https://fixture.test/video", "https://fixture.test/video"), DownloadSettings("native", "opaque"))
         val prepared = mockk<PreparedSource>()
         val file = DownloadedFile(directory.resolve("video.mp4"), 10)
-        coEvery { source.prepare(request) } returns prepared
-        coEvery { source.download(request, SourceMediaType.VIDEO, prepared, directory) } returns file
+        val plan = SinglePlan(request, OutputType.VIDEO, "key")
+        coEvery { source.prepare(plan) } returns prepared
+        coEvery { source.download(plan, prepared, directory) } returns file
 
         val sources = SourceRegistry(listOf(source))
-        assertEquals(file, sources.download(request, SourceMediaType.VIDEO, sources.prepare(request), directory))
-        coVerify(exactly = 1) { source.prepare(request) }
+        assertEquals(file, sources.download(plan, sources.prepare(plan), directory))
+        coVerify(exactly = 1) { source.prepare(plan) }
     }
 
     @Test
@@ -293,7 +293,7 @@ class SourceBoundaryTest {
         val source = FixturePostSource()
         val sources = SourceRegistry(listOf(source))
         val failure = assertFailsWith<DownloadFailure> {
-            sources.download(source.spec.source, SourceMediaType.VIDEO, source.prepared, directory)
+            sources.download(source.spec, source.prepared, directory)
         }
         assertEquals(DownloadFailureReason.METADATA_UNAVAILABLE, failure.reason)
         assertTrue(source.downloadedReferences.isEmpty())
@@ -375,7 +375,7 @@ class SourceBoundaryTest {
                 else -> error("Unsupported fixture selection")
             }
         }
-        override suspend fun prepare(request: SourceRequest): PreparedSource = prepared
+        override suspend fun inspect(request: SourceRequest): PreparedSource = prepared
         override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
             val reference = prepared.post.items[index].reference
             downloadedReferences += reference

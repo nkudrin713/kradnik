@@ -20,5 +20,3 @@ data class SourceRequest(
     val settings: DownloadSettings,
     val audioQuality: String? = null,
 )
-
-enum class SourceMediaType { VIDEO, AUDIO, IMAGES }

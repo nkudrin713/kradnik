@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.platform.UnsupportedPlatformException
@@ -14,7 +15,6 @@ import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
 import com.nkudrin713.kradnik.download.source.SourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import org.springframework.stereotype.Component
 import java.nio.file.Path
@@ -41,15 +41,15 @@ class SourceRegistry(adapters: List<SourceAdapter>) {
 
     suspend fun inspect(request: SourceRequest): PreparedSource = media(request.ref.platform).inspect(request)
 
-    suspend fun prepare(request: SourceRequest): PreparedSource = media(request.ref.platform).prepare(request)
+    suspend fun prepare(plan: SinglePlan): PreparedSource = media(plan.platform).prepare(plan)
 
-    suspend fun preparePost(request: SourceRequest): PreparedPostSource = prepare(request) as? PreparedPostSource
+    suspend fun preparePost(plan: SinglePlan): PreparedPostSource = prepare(plan) as? PreparedPostSource
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a post")
 
-    suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile {
-        val source = adapters.getValue(request.ref.platform) as? SingleSourceAdapter
+    suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
+        val source = adapters.getValue(plan.platform) as? SingleSourceAdapter
             ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide standalone downloads")
-        return source.download(request, type, prepared, directory)
+        return source.download(plan, prepared, directory)
     }
 
     suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {

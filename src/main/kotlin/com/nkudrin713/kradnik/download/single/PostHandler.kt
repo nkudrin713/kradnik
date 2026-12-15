@@ -20,7 +20,7 @@ class PostHandler(
     private val videoPreparer: TelegramVideoPreparer,
 ) : SingleMediaHandler {
     override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
-        val prepared = source.preparePost(request.source)
+        val prepared = source.preparePost(request)
         progress.update(DownloadPhase.DOWNLOADING)
         var totalBytes = 0L
         val items = prepared.post.items.mapIndexed { index, item ->

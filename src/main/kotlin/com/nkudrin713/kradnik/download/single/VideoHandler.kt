@@ -6,7 +6,6 @@ import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import org.springframework.stereotype.Component
 import java.nio.file.Path
@@ -14,10 +13,10 @@ import java.nio.file.Path
 @Component
 class VideoHandler(private val engine: SourceRegistry, private val preflight: DownloadPreflightService, private val videoPreparer: TelegramVideoPreparer) : SingleMediaHandler {
     override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
-        val prepared = engine.prepare(request.source)
+        val prepared = engine.prepare(request)
         val allowed = preflight.requireAllowed(request, prepared.metadata)
         progress.update(DownloadPhase.DOWNLOADING)
-        val downloaded = engine.download(allowed.source, SourceMediaType.VIDEO, prepared, directory)
+        val downloaded = engine.download(allowed, prepared, directory)
         val video = videoPreparer.prepare(downloaded, directory, jobId)
         preflight.validateFile(video)
         return MediaArtifact.Video(video.file)

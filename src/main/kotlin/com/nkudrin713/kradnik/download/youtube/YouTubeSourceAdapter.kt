@@ -15,7 +15,6 @@ import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpPreparedSource
@@ -75,14 +74,14 @@ class YouTubeSourceAdapter(
     }
     override suspend fun inspect(request: SourceRequest): PreparedSource = YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request, sourceOptions()).toMediaMetadata())
 
-    override suspend fun prepare(request: SourceRequest): PreparedSource {
-        val options = sourceOptions(audio = "-x" in request.settings.extraArgs)
-        return YtDlpPreparedSource(ytDlp.extractMetadata(request, options).toMediaMetadata())
+    override suspend fun prepare(plan: SinglePlan): PreparedSource {
+        val options = sourceOptions(audio = plan.outputType == OutputType.AUDIO)
+        return YtDlpPreparedSource(ytDlp.extractMetadata(plan.source, options).toMediaMetadata())
     }
 
-    override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile {
+    override suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
         require(prepared is YtDlpPreparedSource)
-        return ytDlp.download(request, directory, sourceOptions(audio = type == SourceMediaType.AUDIO))
+        return ytDlp.download(plan.source, directory, sourceOptions(audio = plan.outputType == OutputType.AUDIO))
     }
 
     override suspend fun playlist(url: String, audioQuality: String): PlaylistPlan? {

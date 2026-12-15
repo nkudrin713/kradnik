@@ -19,7 +19,6 @@ import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -81,8 +80,8 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
     override suspend fun inspect(request: SourceRequest): PreparedSource = preparePostOrNull(request)
         ?: YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request).toMediaMetadata())
 
-    override suspend fun prepare(request: SourceRequest): PreparedSource = preparePostOrNull(request)
-        ?: YtDlpPreparedSource(ytDlp.extractMetadata(request).toMediaMetadata())
+    override suspend fun prepare(plan: SinglePlan): PreparedSource = preparePostOrNull(plan.source)
+        ?: YtDlpPreparedSource(ytDlp.extractMetadata(plan.source).toMediaMetadata())
 
     private suspend fun preparePostOrNull(request: SourceRequest): VkPreparedSource? {
         val url = parseVkPostUrl(request.ref.normalizedUrl) ?: return null
@@ -100,9 +99,9 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
         )
     }
 
-    override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile {
+    override suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
         require(prepared is YtDlpPreparedSource)
-        return ytDlp.download(request, directory)
+        return ytDlp.download(plan.source, directory)
     }
 
     override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {

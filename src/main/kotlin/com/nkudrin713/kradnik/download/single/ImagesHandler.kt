@@ -6,17 +6,16 @@ import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 
 @Component
 class ImagesHandler(private val engine: SourceRegistry, private val preflight: DownloadPreflightService) : SingleMediaHandler {
     override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
-        val prepared = engine.prepare(request.source)
+        val prepared = engine.prepare(request)
         val allowed = preflight.requireAllowed(request, prepared.metadata)
         progress.update(DownloadPhase.DOWNLOADING)
-        val images = engine.download(allowed.source, SourceMediaType.IMAGES, prepared, directory)
+        val images = engine.download(allowed, prepared, directory)
         // The source enforces the photo limit per file; the album is not one Telegram upload.
         return MediaArtifact.Photos(images.files)
     }

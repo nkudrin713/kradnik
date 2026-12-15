@@ -16,7 +16,6 @@ import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.source.SingleSourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourcePost
 import com.nkudrin713.kradnik.download.source.SourcePostItem
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -65,7 +64,7 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
         )
     }
 
-    override suspend fun prepare(request: SourceRequest): InstagramPreparedSource {
+    override suspend fun inspect(request: SourceRequest): InstagramPreparedSource {
         val prepared = try {
             instagram.prepare(request)
         } catch (embedError: InstagramEmbedException) {
@@ -94,12 +93,12 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
         }
     }
 
-    override suspend fun download(request: SourceRequest, type: SourceMediaType, prepared: PreparedSource, directory: Path): DownloadedFile {
+    override suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
         require(prepared is InstagramPreparedSource)
         return when {
-            type == SourceMediaType.IMAGES -> instagram.downloadImages(prepared.content, directory)
-            type == SourceMediaType.VIDEO && prepared.content.mediaUri != null -> instagram.download(prepared.content, directory)
-            else -> ytDlp.download(request, directory)
+            plan.outputType == OutputType.IMAGES -> instagram.downloadImages(prepared.content, directory)
+            plan.outputType == OutputType.VIDEO && prepared.content.mediaUri != null -> instagram.download(prepared.content, directory)
+            else -> ytDlp.download(plan.source, directory)
         }
     }
 }

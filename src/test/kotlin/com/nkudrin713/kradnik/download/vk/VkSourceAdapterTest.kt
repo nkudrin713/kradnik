@@ -115,7 +115,7 @@ class VkSourceAdapterTest {
     @Test
     fun includesRepostedTextAndMediaWithoutFollowingLinks() = runTest {
         coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"Comment","attachments":[{"type":"link","link":{"url":"https://example.org"}}],"copy_history":[{"text":"Original<br>post","attachments":[$photo,$video]}]}""")
-        val prepared = adapter.prepare(source) as VkPreparedSource
+        val prepared = adapter.prepare(SinglePlan(source, OutputType.POST, "key")) as VkPreparedSource
         assertEquals("Comment\n\nOriginal\npost", prepared.post.text)
         assertEquals(listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO), prepared.mediaKinds)
     }
@@ -140,7 +140,7 @@ class VkSourceAdapterTest {
         )
         for (json in invalid) {
             coEvery { client.fetch(any()) } returns mapper.readTree(json)
-            assertFailsWith<DownloadFailure> { adapter.prepare(source) }
+            assertFailsWith<DownloadFailure> { adapter.prepare(SinglePlan(source, OutputType.POST, "key")) }
         }
     }
 

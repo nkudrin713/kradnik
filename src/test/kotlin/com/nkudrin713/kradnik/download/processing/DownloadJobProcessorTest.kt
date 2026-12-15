@@ -90,10 +90,10 @@ class DownloadJobProcessorTest {
         every { jobs.fail(any(), any()) } returns true
         every { jobs.statusOf(any()) } returns DownloadJobStatus.PROCESSING
         every { cache.find(any()) } returns null
-        coEvery { engine.prepare(spec.source) } returns prepared
+        coEvery { engine.prepare(spec) } returns prepared
         every { preflight.check(spec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(spec)
-        coEvery { engine.download(spec.source, any(), prepared, any()) } answers {
-            val file = arg<Path>(3).resolve("audio.mp3")
+        coEvery { engine.download(spec, prepared, any()) } answers {
+            val file = arg<Path>(2).resolve("audio.mp3")
             file.writeText("audio")
             DownloadedFile(file, 5)
         }
@@ -110,7 +110,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun downloaderFailureMarksFailedAndCleans() = runTest {
-        coEvery { engine.download(any(), any(), any(), any()) } throws IllegalStateException("download failed")
+        coEvery { engine.download(any(), any(), any()) } throws IllegalStateException("download failed")
         processor().process(job)
         verify { jobs.fail(job.id, "download failed") }
         coVerify(exactly = 0) { sender.send(any(), any()) }
@@ -128,7 +128,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun rejectsOversizeFileBeforeSending() = runTest {
-        coEvery { engine.download(any(), any(), any(), any()) } returns DownloadedFile(root.resolve("large"), 101)
+        coEvery { engine.download(any(), any(), any()) } returns DownloadedFile(root.resolve("large"), 101)
         processor().process(job)
         verify { jobs.fail(job.id, any()) }
         verify { telegram.editFailure(com.nkudrin713.kradnik.download.delivery.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, TelegramDownloadStatus.REJECTED_TOO_LARGE.message), any(), job.recipient.language, 1) }
@@ -141,7 +141,7 @@ class DownloadJobProcessorTest {
         every { preflight.check(any(), any()) } returns DownloadPreflightDecision.Rejected("too large")
         processor().process(job)
         verify { jobs.fail(job.id, "too large") }
-        coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { engine.download(any(), any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -197,7 +197,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun recordsOriginalFailureWhenTheDatabaseReturns() = runTest {
-        coEvery { engine.download(any(), any(), any(), any()) } throws IllegalStateException("source failed")
+        coEvery { engine.download(any(), any(), any()) } throws IllegalStateException("source failed")
         var attempts = 0
         every { jobs.fail(job.id, "source failed") } answers {
             if (++attempts <= 3) throw TransientDataAccessResourceException("offline")
@@ -205,7 +205,7 @@ class DownloadJobProcessorTest {
         }
         processor().process(job)
         assertEquals(4, attempts)
-        coVerify(exactly = 1) { engine.download(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { engine.download(any(), any(), any()) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
     }
 
@@ -237,7 +237,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun cancellationCleansAndLeavesProcessingForRestart() = runTest {
-        coEvery { engine.download(any(), any(), any(), any()) } throws CancellationException("stopping")
+        coEvery { engine.download(any(), any(), any()) } throws CancellationException("stopping")
         assertFailsWith<CancellationException> { processor().process(job) }
         verify(exactly = 0) { jobs.fail(any(), any()) }
         assertFalse(root.resolve("1").exists())
@@ -269,7 +269,7 @@ class DownloadJobProcessorTest {
         every { cache.find(any()) } returns "stale"
         coEvery { sender.sendCached(DeliveryContext.fromJob(job), OutputType.AUDIO, "stale") } returns null
         processor().process(job)
-        coVerify(exactly = 1) { engine.download(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { engine.download(any(), any(), any()) }
         verify { jobs.complete(job.id, "file") }
     }
 
@@ -282,18 +282,18 @@ class DownloadJobProcessorTest {
         )
         processor().process(job)
         verify { jobs.fail(job.id, any()) }
-        coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { engine.download(any(), any(), any()) }
     }
 
     @Test
     fun videoPassesThroughCompatibilityCheckBeforeUpload() = runTest {
         val job = job(audioSelection.copy(outputType = OutputType.VIDEO))
         val videoSpec = job.singlePlan()
-        coEvery { engine.prepare(videoSpec.source) } returns prepared
+        coEvery { engine.prepare(videoSpec) } returns prepared
         every { preflight.check(videoSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(videoSpec)
         val raw = DownloadedFile(root.resolve("raw"), 10)
         val compatible = DownloadedFile(root.resolve("compatible"), 9)
-        coEvery { engine.download(videoSpec.source, any(), prepared, any()) } returns raw
+        coEvery { engine.download(videoSpec, prepared, any()) } returns raw
         coEvery { video.prepare(raw, any(), 1) } returns compatible
         processor().process(job)
         coVerify { sender.send(DeliveryContext.fromJob(job), MediaArtifact.Video(compatible.file)) }
@@ -314,13 +314,13 @@ class DownloadJobProcessorTest {
         val metadata = mockk<MediaMetadata>(relaxed = true)
         every { metadata.duration } returns null
         every { metadata.filesize } returns 101
-        coEvery { engine.prepare(spec.source) } returns YtDlpPreparedSource(metadata)
+        coEvery { engine.prepare(spec) } returns YtDlpPreparedSource(metadata)
         val limits = TelegramUploadLimits(100)
 
         processor(DownloadPreflightService(AudioUploadPlanner(limits), limits)).process(job)
 
         verify { jobs.fail(job.id, any()) }
-        coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { engine.download(any(), any(), any()) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -330,7 +330,7 @@ class DownloadJobProcessorTest {
         val job = job(audioSelection.copy(outputType = OutputType.IMAGES))
         coEvery { engine.prepare(any()) } returns prepared
         every { preflight.check(any(), any()) } answers { DownloadPreflightDecision.Allowed(firstArg()) }
-        coEvery { engine.download(any(), any(), any(), any()) } returns
+        coEvery { engine.download(any(), any(), any()) } returns
             DownloadedFile(root.resolve("first.jpg"), 150, listOf(root.resolve("second.jpg")))
 
         processor().process(job)
@@ -354,7 +354,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun userCancellationCleansWithoutCompletionOrFailure() = runTest {
-        coEvery { engine.download(any(), any(), any(), any()) } throws CancellationException("cancelled")
+        coEvery { engine.download(any(), any(), any()) } throws CancellationException("cancelled")
         every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING andThen DownloadJobStatus.CANCELLED_BY_USER
 
         processor().process(job)
@@ -379,13 +379,13 @@ class DownloadJobProcessorTest {
             ),
         )
         val savedSpec = job.singlePlan()
-        coEvery { engine.prepare(savedSpec.source) } returns prepared
+        coEvery { engine.prepare(savedSpec) } returns prepared
         every { preflight.check(savedSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(savedSpec)
-        coEvery { engine.download(savedSpec.source, any(), prepared, any()) } returns DownloadedFile(root.resolve("legacy.mp3"), 10)
+        coEvery { engine.download(savedSpec, prepared, any()) } returns DownloadedFile(root.resolve("legacy.mp3"), 10)
 
         processor().process(job)
 
-        coVerify { engine.download(savedSpec.source, any(), prepared, any()) }
+        coVerify { engine.download(savedSpec, prepared, any()) }
         verify { jobs.complete(job.id, "file") }
         assertEquals("existing:telegram-video-h264-v1", job.spec.cacheKey)
         assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.settings.extraArgs)
@@ -398,9 +398,9 @@ class DownloadJobProcessorTest {
         every { prepared.metadata.duration } returns BigDecimal("120.9")
         val job = job(audioSelection.copy(postText = "Saved text"))
         val postSpec = job.singlePlan()
-        coEvery { engine.prepare(postSpec.source) } returns prepared
+        coEvery { engine.prepare(postSpec) } returns prepared
         every { preflight.check(postSpec, prepared.metadata) } returns DownloadPreflightDecision.Allowed(postSpec)
-        coEvery { engine.download(postSpec.source, any(), prepared, any()) } returns DownloadedFile(root.resolve("audio.mp3"), 5)
+        coEvery { engine.download(postSpec, prepared, any()) } returns DownloadedFile(root.resolve("audio.mp3"), 5)
 
         processor().process(job)
 
@@ -414,9 +414,9 @@ class DownloadJobProcessorTest {
             )
         }
         coVerifyOrder {
-            engine.prepare(postSpec.source)
+            engine.prepare(postSpec)
             preflight.check(postSpec, prepared.metadata)
-            engine.download(postSpec.source, any(), prepared, any())
+            engine.download(postSpec, prepared, any())
             sender.send(any(), any())
             jobs.complete(job.id, "file")
         }

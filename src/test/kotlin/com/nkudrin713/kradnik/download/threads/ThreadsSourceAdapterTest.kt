@@ -13,7 +13,6 @@ import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.PostHandler
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
@@ -60,8 +59,9 @@ class ThreadsSourceAdapterTest {
     @Test
     fun singleVideoPathRejectsCarouselInsteadOfReturningItsLastFile(@TempDir directory: Path) = runTest {
         coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
-        val prepared = engine.prepare(source)
-        assertFailsWith<IllegalArgumentException> { engine.download(source, SourceMediaType.VIDEO, prepared, directory) }
+        val plan = SinglePlan(source, OutputType.VIDEO, "key")
+        val prepared = engine.prepare(plan)
+        assertFailsWith<IllegalArgumentException> { engine.download(plan, prepared, directory) }
         coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
     }
 

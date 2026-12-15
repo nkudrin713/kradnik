@@ -20,7 +20,6 @@ import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.CoverHandler
 import com.nkudrin713.kradnik.download.source.DownloadSettings
-import com.nkudrin713.kradnik.download.source.SourceMediaType
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.vk.VkSourceAdapter
@@ -53,25 +52,25 @@ class SourceRegistryTest {
         val metadata: YtDlpMetadataDto = mockk(relaxed = true)
         val outputDir = Path.of("/tmp/vk-output")
         val downloadedFile = DownloadedFile(outputDir.resolve("video.mp4"), 100)
-        coEvery { ytDlpService.extractMetadata(spec) } returns metadata
-        coEvery { ytDlpService.download(spec, outputDir) } returns downloadedFile
+        coEvery { ytDlpService.extractMetadata(spec.source) } returns metadata
+        coEvery { ytDlpService.download(spec.source, outputDir) } returns downloadedFile
 
         val preparation = engine.prepare(spec)
 
         assertEquals(metadata.toMediaMetadata(), preparation.metadata)
-        assertEquals(downloadedFile, engine.download(spec, SourceMediaType.VIDEO, preparation, outputDir))
+        assertEquals(downloadedFile, engine.download(spec, preparation, outputDir))
     }
 
     @Test
     fun extractsCatalogMetadataForChoices() = runTest {
         val spec = spec(DownloadPlatform.YOUTUBE)
         val metadata: YtDlpMetadataDto = mockk(relaxed = true)
-        coEvery { ytDlpService.extractCatalogMetadata(spec) } returns metadata
+        coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns metadata
 
-        val preparation = engine.inspect(spec)
+        val preparation = engine.inspect(spec.source)
 
         assertEquals(metadata.toMediaMetadata(), preparation.metadata)
-        coVerify(exactly = 0) { ytDlpService.extractMetadata(spec) }
+        coVerify(exactly = 0) { ytDlpService.extractMetadata(spec.source) }
     }
 
     @Test
@@ -82,28 +81,28 @@ class SourceRegistryTest {
             every { thumbnail } returns thumbnailUrl
         }
         val file = DownloadedFile(outputDir.resolve("cover.jpg"), 100)
-        coEvery { ytDlpService.extractCatalogMetadata(spec) } returns metadata
+        coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns metadata
         coEvery { coverDownloader.download(thumbnailUrl, outputDir) } returns file
 
-        assertEquals(MediaArtifact.Document(file.file), coverHandler().produce(SinglePlan(spec, OutputType.COVER, "key"), outputDir, 1, JobProgress {}))
+        assertEquals(MediaArtifact.Document(file.file), coverHandler().produce(spec, outputDir, 1, JobProgress {}))
     }
 
     @Test
     fun rejectsCoverWithoutThumbnail() = runTest {
         val spec = spec(DownloadPlatform.YOUTUBE, OutputType.COVER)
-        coEvery { ytDlpService.extractCatalogMetadata(spec) } returns mockk(relaxed = true) {
+        coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns mockk(relaxed = true) {
             every { thumbnail } returns null
         }
 
         assertFailsWith<IllegalArgumentException> {
-            coverHandler().produce(SinglePlan(spec, OutputType.COVER, "key"), Path.of("/tmp/cover"), 1, JobProgress {})
+            coverHandler().produce(spec, Path.of("/tmp/cover"), 1, JobProgress {})
         }
     }
 
     @Test
     fun propagatesYtDlpFailure() = runTest {
         val spec = spec(DownloadPlatform.VK)
-        coEvery { ytDlpService.extractMetadata(spec) } throws YtDlpException("VK failed")
+        coEvery { ytDlpService.extractMetadata(spec.source) } throws YtDlpException("VK failed")
 
         assertFailsWith<YtDlpException> {
             engine.prepare(spec)
@@ -123,11 +122,11 @@ class SourceRegistryTest {
         coEvery { instagramDownloader.prepare(any()) } returns prepared
         coEvery { instagramDownloader.download(prepared, dir) } returns file
         coEvery { ytDlpService.download(any(), dir) } returns file
-        assertEquals(file, engine.download(video, SourceMediaType.VIDEO, engine.prepare(video), dir))
-        val audio = video
-        assertEquals(file, engine.download(audio, SourceMediaType.AUDIO, engine.prepare(audio), dir))
+        assertEquals(file, engine.download(video, engine.prepare(video), dir))
+        val audio = video.copy(outputType = OutputType.AUDIO)
+        assertEquals(file, engine.download(audio, engine.prepare(audio), dir))
         coVerify(exactly = 1) { instagramDownloader.download(prepared, dir) }
-        coVerify(exactly = 1) { ytDlpService.download(audio, dir) }
+        coVerify(exactly = 1) { ytDlpService.download(audio.source, dir) }
     }
 
     @Test
@@ -140,15 +139,15 @@ class SourceRegistryTest {
         }
         val dir = Path.of("/tmp/instagram")
         val file = DownloadedFile(dir.resolve("media"), 10)
-        coEvery { instagramDownloader.prepare(spec) } returns prepared
-        coEvery { ytDlpService.download(spec, dir) } returns file
-        assertEquals(file, engine.download(spec, SourceMediaType.VIDEO, engine.prepare(spec), dir))
+        coEvery { instagramDownloader.prepare(spec.source) } returns prepared
+        coEvery { ytDlpService.download(spec.source, dir) } returns file
+        assertEquals(file, engine.download(spec, engine.prepare(spec), dir))
     }
 
     @Test
     fun fallsBackToStaticInstagramImagesAndDownloadsTheGroup() = runTest {
         val videoSpec = spec(DownloadPlatform.INSTAGRAM)
-        val imageSpec = videoSpec
+        val imageSpec = videoSpec.copy(outputType = OutputType.IMAGES)
         val metadata: YtDlpMetadataDto = mockk(relaxed = true)
         val prepared = mockk<InstagramPreparedDownload>(relaxed = true) {
             every { items } returns listOf(InstagramMedia(PostMediaKind.PHOTO, null))
@@ -161,15 +160,15 @@ class SourceRegistryTest {
             sizeBytes = 20,
             additionalFiles = listOf(outputDir.resolve("02.jpg")),
         )
-        coEvery { instagramDownloader.prepare(videoSpec) } throws InstagramContentUnavailableException()
-        coEvery { ytDlpService.extractImageMetadata(videoSpec) } returns metadata
-        every { instagramDownloader.prepareFromMetadata(videoSpec, metadata) } returns prepared
+        coEvery { instagramDownloader.prepare(videoSpec.source) } throws InstagramContentUnavailableException()
+        coEvery { ytDlpService.extractImageMetadata(videoSpec.source) } returns metadata
+        every { instagramDownloader.prepareFromMetadata(videoSpec.source, metadata) } returns prepared
         coEvery { instagramDownloader.downloadImages(prepared, outputDir) } returns downloaded
 
-        assertEquals(preparation, engine.prepare(videoSpec))
-        assertEquals(downloaded, engine.download(imageSpec, SourceMediaType.IMAGES, preparation, outputDir))
+        assertEquals(preparation, engine.prepare(imageSpec))
+        assertEquals(downloaded, engine.download(imageSpec, preparation, outputDir))
         coVerify(exactly = 1) { instagramDownloader.downloadImages(prepared, outputDir) }
-        coVerify(exactly = 0) { ytDlpService.download(imageSpec, outputDir) }
+        coVerify(exactly = 0) { ytDlpService.download(imageSpec.source, outputDir) }
     }
 
     @Test
@@ -177,8 +176,8 @@ class SourceRegistryTest {
         val request = spec(DownloadPlatform.INSTAGRAM)
         val embedError = InstagramEmbedException("Embed failed")
         val fallbackError = YtDlpException("Fallback failed")
-        coEvery { instagramDownloader.prepare(request) } throws embedError
-        coEvery { ytDlpService.extractImageMetadata(request) } throws fallbackError
+        coEvery { instagramDownloader.prepare(request.source) } throws embedError
+        coEvery { ytDlpService.extractImageMetadata(request.source) } throws fallbackError
         val error = assertFailsWith<InstagramEmbedException> { engine.prepare(request) }
         assertSame(embedError, error)
         assertSame(fallbackError, error.suppressed.single())
@@ -192,10 +191,11 @@ class SourceRegistryTest {
     private fun spec(
         platform: DownloadPlatform,
         outputType: OutputType = OutputType.VIDEO,
-    ): SourceRequest {
-        return SourceRequest(
+    ): SinglePlan {
+        val source = SourceRequest(
             SourceRef(platform, "https://example.com/video", "https://example.com/video"),
             DownloadSettings("preset", "format"),
         )
+        return SinglePlan(source, outputType, "key")
     }
 }

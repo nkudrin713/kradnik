@@ -22,6 +22,7 @@ import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
 import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
+import com.nkudrin713.kradnik.telegram.TelegramInput
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramSender
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
@@ -74,7 +75,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws YtDlpException("Unavailable")
         coEvery { sender.sendDocument(20, any(), 21) } answers {
-            val path = secondArg<Path>()
+            val path = secondArg<TelegramInput.Local>().path
             assertEquals("2 – Плейлист.zip", path.fileName.toString())
             ZipFile(path.toFile()).use { zip ->
                 assertEquals(listOf("001 – Track 1.mp3", "003 – Track 3.mp3"), zip.entries().toList().map { it.name })

@@ -65,7 +65,7 @@ class TelegramMediaSenderTest {
 
         val result = sender.sendVideo(
             chatId = 100,
-            file = file,
+            file = TelegramInput.Local(file),
             replyToMessageId = 200,
         )
 
@@ -81,9 +81,9 @@ class TelegramMediaSenderTest {
         val request = slot<SendVideo>()
         coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = video("video-id", 456))
 
-        val result = sender.sendCachedVideo(
+        val result = sender.sendVideo(
             chatId = 100,
-            fileId = "cached-id",
+            file = TelegramInput.Stored("cached-id"),
             replyToMessageId = 200,
         )
 
@@ -113,7 +113,7 @@ class TelegramMediaSenderTest {
 
         val result = sender.sendAudio(
             chatId = 100,
-            file = file,
+            file = TelegramInput.Local(file),
             title = "title",
             performer = "artist",
             durationSeconds = 120,
@@ -133,9 +133,9 @@ class TelegramMediaSenderTest {
         val request = slot<SendAudio>()
         coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(audio = audio("audio-id", 456))
 
-        val result = sender.sendCachedAudio(
+        val result = sender.sendAudio(
             chatId = 100,
-            fileId = "cached-id",
+            file = TelegramInput.Stored("cached-id"),
             replyToMessageId = 200,
         )
 
@@ -271,7 +271,7 @@ class TelegramMediaSenderTest {
         val request = slot<SendDocument>()
         coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(document = document("cover-id", 456))
 
-        val result = sender.sendDocument(100, file, replyToMessageId = 200)
+        val result = sender.sendDocument(100, TelegramInput.Local(file), replyToMessageId = 200)
 
         (request.captured as SendDocument).getParameters()["reply_parameters"]
             .shouldBeInstanceOf<ReplyParameters>()
@@ -283,7 +283,7 @@ class TelegramMediaSenderTest {
         val request = slot<SendDocument>()
         coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(document = document("cover-id", 456))
 
-        val result = sender.sendCachedDocument(100, "cached-id", replyToMessageId = 200)
+        val result = sender.sendDocument(100, TelegramInput.Stored("cached-id"), replyToMessageId = 200)
 
         val actual = request.captured as SendDocument
         actual.getParameters()["document"] shouldBe "cached-id"
@@ -296,7 +296,7 @@ class TelegramMediaSenderTest {
         coEvery { apiClient.executeIo(ofType<SendMediaGroup>(), any()) } returns messagesResponse(*ids.take(10).toTypedArray())
         coEvery { apiClient.executeIo(ofType<com.pengrad.telegrambot.request.SendPhoto>(), any()) } throws TelegramSendException(400, "wrong file identifier")
 
-        val error = kotlin.test.assertFailsWith<TelegramSendException> { sender.sendCachedPhotos(100, ids) }
+        val error = kotlin.test.assertFailsWith<TelegramSendException> { sender.sendPhotos(100, ids.map(TelegramInput::Stored)) }
         error.kind shouldBe TelegramSendFailureKind.PARTIAL_DELIVERY
         coVerify(exactly = 1) { apiClient.executeIo(ofType<SendMediaGroup>(), any()) }
     }
@@ -304,7 +304,7 @@ class TelegramMediaSenderTest {
     @Test
     fun incompletePhotoResponseCannotBecomeACachedAlbum() = runTest {
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns messagesResponse("only-one")
-        val error = kotlin.test.assertFailsWith<TelegramSendException> { sender.sendCachedPhotos(100, listOf("first", "second")) }
+        val error = kotlin.test.assertFailsWith<TelegramSendException> { sender.sendPhotos(100, listOf("first", "second").map(TelegramInput::Stored)) }
         error.isInvalidCachedFile() shouldBe false
     }
 
@@ -315,7 +315,7 @@ class TelegramMediaSenderTest {
         val request = slot<SendMediaGroup>()
         coEvery { apiClient.executeIo(capture(request), any()) } returns messagesResponse("photo-1", "photo-2")
 
-        val result = sender.sendPhotos(100, listOf(first, second), replyToMessageId = 200)
+        val result = sender.sendPhotos(100, listOf(first, second).map(TelegramInput::Local), replyToMessageId = 200)
 
         request.captured.getParameters()["reply_parameters"].shouldBeInstanceOf<ReplyParameters>()
         result shouldBe listOf("photo-1", "photo-2")
@@ -361,7 +361,7 @@ class TelegramMediaSenderTest {
             ),
         )
 
-        localSender.sendVideo(chatId = 100, file = file)
+        localSender.sendVideo(chatId = 100, file = TelegramInput.Local(file))
 
         val actual = request.captured as SendVideo
         actual.isMultipart shouldBe false
@@ -386,7 +386,7 @@ class TelegramMediaSenderTest {
 
         localSender.sendAudio(
             chatId = 100,
-            file = file,
+            file = TelegramInput.Local(file),
             title = null,
             performer = null,
             durationSeconds = null,

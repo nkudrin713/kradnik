@@ -11,6 +11,7 @@ import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMedia
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
 import com.nkudrin713.kradnik.download.domain.testSpec
+import com.nkudrin713.kradnik.telegram.TelegramInput
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramPostSender
 import com.nkudrin713.kradnik.telegram.TelegramSendException
@@ -57,7 +58,7 @@ class TelegramFileSenderTest {
         coEvery {
             telegramMediaSender.sendVideo(
                 chatId = 100,
-                file = file.file,
+                file = TelegramInput.Local(file.file),
                 replyToMessageId = 200,
             )
         } returns "video-id"
@@ -68,7 +69,7 @@ class TelegramFileSenderTest {
         coVerify {
             telegramMediaSender.sendVideo(
                 chatId = 100,
-                file = file.file,
+                file = TelegramInput.Local(file.file),
                 replyToMessageId = 200,
             )
         }
@@ -80,7 +81,7 @@ class TelegramFileSenderTest {
         coEvery {
             telegramMediaSender.sendAudio(
                 chatId = 100,
-                file = file.file,
+                file = TelegramInput.Local(file.file),
                 title = "audio title",
                 performer = "artist",
                 durationSeconds = 120,
@@ -94,7 +95,7 @@ class TelegramFileSenderTest {
         coVerify {
             telegramMediaSender.sendAudio(
                 chatId = 100,
-                file = file.file,
+                file = TelegramInput.Local(file.file),
                 title = "audio title",
                 performer = "artist",
                 durationSeconds = 120,
@@ -107,13 +108,13 @@ class TelegramFileSenderTest {
     fun sendsCoverFileAsDocument(@TempDir tempDir: Path) = runTest {
         val file = DownloadedFile(tempDir.resolve("cover.jpg"), sizeBytes = 123)
         coEvery {
-            telegramMediaSender.sendDocument(100, file.file, replyToMessageId = 200)
+            telegramMediaSender.sendDocument(100, TelegramInput.Local(file.file), replyToMessageId = 200)
         } returns "cover-id"
 
         val actual = sender.send(DeliveryContext(100, 200), MediaArtifact.Document(file.file))
 
         assertEquals("cover-id", actual)
-        coVerify { telegramMediaSender.sendDocument(100, file.file, replyToMessageId = 200) }
+        coVerify { telegramMediaSender.sendDocument(100, TelegramInput.Local(file.file), replyToMessageId = 200) }
     }
 
     @Test
@@ -122,7 +123,7 @@ class TelegramFileSenderTest {
         val second = tempDir.resolve("02.jpg")
         val file = DownloadedFile(first, sizeBytes = 123, additionalFiles = listOf(second))
         coEvery {
-            telegramMediaSender.sendPhotos(100, listOf(first, second), replyToMessageId = 200)
+            telegramMediaSender.sendPhotos(100, listOf(first, second).map(TelegramInput::Local), replyToMessageId = 200)
         } returns listOf("photo-1", "photo-2")
 
         val actual = sender.send(DeliveryContext(100, 200), MediaArtifact.Photos(file.files))
@@ -133,9 +134,9 @@ class TelegramFileSenderTest {
     @Test
     fun sendsCachedVideo() = runTest {
         coEvery {
-            telegramMediaSender.sendCachedVideo(
+            telegramMediaSender.sendVideo(
                 chatId = 100,
-                fileId = "cached-id",
+                file = TelegramInput.Stored("cached-id"),
                 replyToMessageId = 200,
             )
         } returns "video-id"
@@ -144,9 +145,9 @@ class TelegramFileSenderTest {
 
         assertEquals("video-id", actual)
         coVerify {
-            telegramMediaSender.sendCachedVideo(
+            telegramMediaSender.sendVideo(
                 chatId = 100,
-                fileId = "cached-id",
+                file = TelegramInput.Stored("cached-id"),
                 replyToMessageId = 200,
             )
         }
@@ -160,15 +161,15 @@ class TelegramFileSenderTest {
         val actual = sender.sendCached(context, OutputType.VIDEO, "cached-id")
         assertEquals(TelegramReceiptCodec.post(items), actual)
         coVerify(exactly = 0) { telegramMediaSender.sendMonospaceText(any(), any(), any()) }
-        coVerify(exactly = 0) { telegramMediaSender.sendCachedVideo(any(), any(), any()) }
+        coVerify(exactly = 0) { telegramMediaSender.sendVideo(any(), any(), any()) }
     }
 
     @Test
     fun sendsCachedAudio() = runTest {
         coEvery {
-            telegramMediaSender.sendCachedAudio(
+            telegramMediaSender.sendAudio(
                 chatId = 100,
-                fileId = "cached-id",
+                file = TelegramInput.Stored("cached-id"),
                 replyToMessageId = 200,
             )
         } returns "audio-id"
@@ -177,9 +178,9 @@ class TelegramFileSenderTest {
 
         assertEquals("audio-id", actual)
         coVerify {
-            telegramMediaSender.sendCachedAudio(
+            telegramMediaSender.sendAudio(
                 chatId = 100,
-                fileId = "cached-id",
+                file = TelegramInput.Stored("cached-id"),
                 replyToMessageId = 200,
             )
         }
@@ -188,15 +189,15 @@ class TelegramFileSenderTest {
     @Test
     fun onlyAnInvalidCachedReferenceRequestsAFreshDownload() = runTest {
         val context = DeliveryContext(100, 200)
-        coEvery { telegramMediaSender.sendCachedAudio(100, "stale", replyToMessageId = 200) } throws TelegramSendException(400, "wrong file identifier")
+        coEvery { telegramMediaSender.sendAudio(100, TelegramInput.Stored("stale"), replyToMessageId = 200) } throws TelegramSendException(400, "wrong file identifier")
         assertNull(sender.sendCached(context, OutputType.AUDIO, "stale"))
 
         val timeout = java.net.SocketTimeoutException("unknown delivery outcome")
-        coEvery { telegramMediaSender.sendCachedAudio(100, "cached", replyToMessageId = 200) } throws timeout
+        coEvery { telegramMediaSender.sendAudio(100, TelegramInput.Stored("cached"), replyToMessageId = 200) } throws timeout
         assertEquals(timeout, assertFailsWith<java.net.SocketTimeoutException> { sender.sendCached(context, OutputType.AUDIO, "cached") })
 
         for (error in listOf(TelegramSendException(500, "server unavailable"), TelegramSendException(400, "chat not found"))) {
-            coEvery { telegramMediaSender.sendCachedAudio(100, "cached", replyToMessageId = 200) } throws error
+            coEvery { telegramMediaSender.sendAudio(100, TelegramInput.Stored("cached"), replyToMessageId = 200) } throws error
             assertEquals(error, assertFailsWith<TelegramSendException> { sender.sendCached(context, OutputType.AUDIO, "cached") })
         }
     }
@@ -204,21 +205,21 @@ class TelegramFileSenderTest {
     @Test
     fun sendsCachedCoverDocument() = runTest {
         coEvery {
-            telegramMediaSender.sendCachedDocument(100, "cached-id", replyToMessageId = 200)
+            telegramMediaSender.sendDocument(100, TelegramInput.Stored("cached-id"), replyToMessageId = 200)
         } returns "cover-id"
 
         val actual = sender.sendCached(DeliveryContext(100, 200), OutputType.COVER, "cached-id")
 
         assertEquals("cover-id", actual)
-        coVerify { telegramMediaSender.sendCachedDocument(100, "cached-id", replyToMessageId = 200) }
+        coVerify { telegramMediaSender.sendDocument(100, TelegramInput.Stored("cached-id"), replyToMessageId = 200) }
     }
 
     @Test
     fun sendsCachedImageGroup() = runTest {
         coEvery {
-            telegramMediaSender.sendCachedPhotos(
+            telegramMediaSender.sendPhotos(
                 chatId = 100,
-                fileIds = listOf("cached-1", "cached-2"),
+                files = listOf("cached-1", "cached-2").map(TelegramInput::Stored),
                 replyToMessageId = 200,
             )
         } returns listOf("photo-1", "photo-2")
@@ -245,13 +246,13 @@ class TelegramFileSenderTest {
     fun uploadsFreshInlineVideoToStorageAndEditsGuestMessage(@TempDir tempDir: Path) = runTest {
         val file = DownloadedFile(tempDir.resolve("video.mp4"), sizeBytes = 123)
         val job = job(OutputType.VIDEO, MessageAddress.Inline("inline-message"))
-        coEvery { telegramMediaSender.sendVideo(chatId = 900, file = file.file) } returns "stored-id"
+        coEvery { telegramMediaSender.sendVideo(chatId = 900, file = TelegramInput.Local(file.file)) } returns "stored-id"
         coEvery { telegramMediaSender.editInlineVideo("inline-message", "stored-id") } returns "stored-id"
 
         val actual = sender.send(DeliveryContext.fromJob(job), MediaArtifact.Video(file.file))
 
         assertEquals("stored-id", actual)
-        coVerify { telegramMediaSender.sendVideo(chatId = 900, file = file.file) }
+        coVerify { telegramMediaSender.sendVideo(chatId = 900, file = TelegramInput.Local(file.file)) }
         coVerify { telegramMediaSender.editInlineVideo("inline-message", "stored-id") }
     }
 
@@ -292,14 +293,14 @@ class TelegramFileSenderTest {
     @Test
     fun uploadsFreshInlineAudioWithMetadataBeforeEditing(@TempDir tempDir: Path) = runTest {
         val artifact = MediaArtifact.Audio(tempDir.resolve("audio.mp3"), AudioMetadata("Title", "Artist", 120))
-        coEvery { telegramMediaSender.sendAudio(900, artifact.file, "Title", "Artist", 120) } returns "stored-audio"
+        coEvery { telegramMediaSender.sendAudio(900, TelegramInput.Local(artifact.file), "Title", "Artist", 120) } returns "stored-audio"
         coEvery { telegramMediaSender.editInlineAudio("inline", "stored-audio", "Title", "Artist", 120) } returns "stored-audio"
 
         val receipt = sender.send(DeliveryContext(100, 200, "inline"), artifact)
 
         assertEquals("stored-audio", receipt)
         coVerifyOrder {
-            telegramMediaSender.sendAudio(900, artifact.file, "Title", "Artist", 120)
+            telegramMediaSender.sendAudio(900, TelegramInput.Local(artifact.file), "Title", "Artist", 120)
             telegramMediaSender.editInlineAudio("inline", "stored-audio", "Title", "Artist", 120)
         }
     }
@@ -307,13 +308,13 @@ class TelegramFileSenderTest {
     @Test
     fun uploadsFreshInlineDocumentWithoutSendingPostText(@TempDir tempDir: Path) = runTest {
         val artifact = MediaArtifact.Document(tempDir.resolve("cover.jpg"))
-        coEvery { telegramMediaSender.sendDocument(900, artifact.file) } returns "stored-document"
+        coEvery { telegramMediaSender.sendDocument(900, TelegramInput.Local(artifact.file)) } returns "stored-document"
         coEvery { telegramMediaSender.editInlineDocument("inline", "stored-document") } returns "stored-document"
 
         sender.send(DeliveryContext(100, 200, "inline", "Saved text"), artifact)
 
         coVerifyOrder {
-            telegramMediaSender.sendDocument(900, artifact.file)
+            telegramMediaSender.sendDocument(900, TelegramInput.Local(artifact.file))
             telegramMediaSender.editInlineDocument("inline", "stored-document")
         }
         coVerify(exactly = 0) { telegramMediaSender.sendMonospaceText(any(), any(), any()) }

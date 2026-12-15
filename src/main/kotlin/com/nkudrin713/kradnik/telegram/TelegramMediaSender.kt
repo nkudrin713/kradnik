@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.video.VideoMetadataProbe
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
+import com.pengrad.telegrambot.model.Message
 import com.pengrad.telegrambot.model.request.InputMediaAudio
 import com.pengrad.telegrambot.model.request.InputMediaDocument
 import com.pengrad.telegrambot.model.request.InputMediaPhoto
@@ -21,7 +22,6 @@ import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.Locale
 
 /**
@@ -41,59 +41,36 @@ class TelegramMediaSender(
         apiClient.executeIo(com.pengrad.telegrambot.request.GetChat(chatId))
     }
 
-    suspend fun sendVideo(
-        chatId: Long,
-        file: Path,
-        replyToMessageId: Int? = null,
-    ): String {
-        val fileSize = fileSize(file)
-        val metadata = videoMetadataProbe.probe(file)
-        logger.info(
-            "Telegram video upload metadata: fileName={}, container={}, width={}, height={}, sar={}, dar={}, " +
-                "videoCodec={}, audioCodec={}, codecTag={}, profile={}, level={}, pixelFormat={}, " +
-                "frameRate={}, colorSpace={}, colorTransfer={}, colorPrimaries={}",
-            file.fileName,
-            metadata.containerFormat,
-            metadata.width,
-            metadata.height,
-            metadata.sampleAspectRatio,
-            metadata.displayAspectRatio,
-            metadata.videoCodec,
-            metadata.audioCodec,
-            metadata.codecTag,
-            metadata.codecProfile,
-            metadata.codecLevel,
-            metadata.pixelFormat,
-            metadata.frameRate,
-            metadata.colorSpace,
-            metadata.colorTransfer,
-            metadata.colorPrimaries,
-        )
-        val request = videoRequest(chatId, file)
-            .width(metadata.width)
-            .height(metadata.height)
-            .supportsStreaming(true)
+    suspend fun sendVideo(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null): String {
+        val request = file.attach(properties.localApi, { SendVideo(chatId, it) }, { SendVideo(chatId, it) }).supportsStreaming(true)
+        if (file is TelegramInput.Local) {
+            val metadata = videoMetadataProbe.probe(file.path)
+            logger.info(
+                "Telegram video upload metadata: fileName={}, container={}, width={}, height={}, sar={}, dar={}, " +
+                    "videoCodec={}, audioCodec={}, codecTag={}, profile={}, level={}, pixelFormat={}, " +
+                    "frameRate={}, colorSpace={}, colorTransfer={}, colorPrimaries={}",
+                file.path.fileName,
+                metadata.containerFormat,
+                metadata.width,
+                metadata.height,
+                metadata.sampleAspectRatio,
+                metadata.displayAspectRatio,
+                metadata.videoCodec,
+                metadata.audioCodec,
+                metadata.codecTag,
+                metadata.codecProfile,
+                metadata.codecLevel,
+                metadata.pixelFormat,
+                metadata.frameRate,
+                metadata.colorSpace,
+                metadata.colorTransfer,
+                metadata.colorPrimaries,
+            )
+            request.width(metadata.width).height(metadata.height)
+        }
         addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(
-            request,
-            errorContext = "(sizeMb=${formatMegabytes(fileSize)})",
-        )
-        val video = response.message()?.video()
+        return apiClient.executeIo(request, uploadContext(file)).message()?.video()?.fileId
             ?: throw TelegramSendException("Telegram response does not contain video")
-        return video.fileId
-    }
-
-    suspend fun sendCachedVideo(
-        chatId: Long,
-        fileId: String,
-        replyToMessageId: Int? = null,
-    ): String {
-        val request = SendVideo(chatId, fileId).supportsStreaming(true)
-        addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(request)
-        val video = response.message()?.video()
-            ?: throw TelegramSendException("Telegram response does not contain video")
-        return video.fileId
     }
 
     suspend fun editInlineVideo(inlineMessageId: String, fileId: String): String {
@@ -108,43 +85,18 @@ class TelegramMediaSender(
 
     suspend fun sendAudio(
         chatId: Long,
-        file: Path,
-        title: String?,
-        performer: String?,
-        durationSeconds: Int?,
-        replyToMessageId: Int? = null,
-    ): String {
-        val fileSize = fileSize(file)
-        val request = audioRequest(chatId, file)
-        title?.let(request::title)
-        performer?.let(request::performer)
-        durationSeconds?.let(request::duration)
-        addReplyParameters(request, replyToMessageId)
-
-        val response = apiClient.executeIo(
-            request,
-            errorContext = "(sizeMb=${formatMegabytes(fileSize)})",
-        )
-        val audio = response.message()?.audio()
-            ?: throw TelegramSendException("Telegram response does not contain audio")
-        return audio.fileId ?: throw TelegramSendException("Telegram audio file_id is empty")
-    }
-
-    suspend fun sendCachedAudio(
-        chatId: Long,
-        fileId: String,
+        file: TelegramInput,
         title: String? = null,
         performer: String? = null,
         durationSeconds: Int? = null,
         replyToMessageId: Int? = null,
     ): String {
-        val request = SendAudio(chatId, fileId)
+        val request = file.attach(properties.localApi, { SendAudio(chatId, it) }, { SendAudio(chatId, it) })
         title?.let(request::title)
         performer?.let(request::performer)
         durationSeconds?.let(request::duration)
         addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(request)
-        val audio = response.message()?.audio()
+        val audio = apiClient.executeIo(request, uploadContext(file)).message()?.audio()
             ?: throw TelegramSendException("Telegram response does not contain audio")
         return audio.fileId ?: throw TelegramSendException("Telegram audio file_id is empty")
     }
@@ -153,7 +105,7 @@ class TelegramMediaSender(
         require(chunk.size in 1..PlaylistTrack.MAX_BATCH_SIZE)
         if (chunk.size == 1) {
             val audio = chunk.single()
-            return listOf(sendCachedAudio(chatId, audio.fileId, audio.title, audio.performer, audio.durationSeconds, replyId))
+            return listOf(sendAudio(chatId, TelegramInput.Stored(audio.fileId), audio.title, audio.performer, audio.durationSeconds, replyId))
         }
         val media = chunk.map { audio ->
             InputMediaAudio(audio.fileId).title(audio.title).also {
@@ -187,34 +139,11 @@ class TelegramMediaSender(
         return fileId
     }
 
-    suspend fun sendDocument(
-        chatId: Long,
-        file: Path,
-        replyToMessageId: Int? = null,
-    ): String {
-        val fileSize = fileSize(file)
-        val request = documentRequest(chatId, file)
+    suspend fun sendDocument(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null): String {
+        val request = file.attach(properties.localApi, { SendDocument(chatId, it) }, { SendDocument(chatId, it) })
         addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(
-            request,
-            errorContext = "(sizeMb=${formatMegabytes(fileSize)})",
-        )
-        val document = response.message()?.document()
+        return apiClient.executeIo(request, uploadContext(file)).message()?.document()?.fileId()
             ?: throw TelegramSendException("Telegram response does not contain document")
-        return document.fileId()
-    }
-
-    suspend fun sendCachedDocument(
-        chatId: Long,
-        fileId: String,
-        replyToMessageId: Int? = null,
-    ): String {
-        val request = SendDocument(chatId, fileId)
-        addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(request)
-        val document = response.message()?.document()
-            ?: throw TelegramSendException("Telegram response does not contain document")
-        return document.fileId()
     }
 
     suspend fun editInlineDocument(inlineMessageId: String, fileId: String): String {
@@ -222,39 +151,29 @@ class TelegramMediaSender(
         return fileId
     }
 
-    suspend fun sendPhotos(
-        chatId: Long,
-        files: List<Path>,
-        replyToMessageId: Int? = null,
-    ): List<String> {
+    suspend fun sendPhotos(chatId: Long, files: List<TelegramInput>, replyToMessageId: Int? = null): List<String> {
         require(files.isNotEmpty()) { "At least one photo is required" }
         return files.chunked(MAX_MEDIA_GROUP_SIZE).flatMapIndexed { index, chunk ->
-            val replyId = replyToMessageId.takeIf { index == 0 }
-            if (chunk.size == 1) {
-                listOf(sendPhoto(chatId, chunk.single(), replyId))
-            } else {
-                sendPhotoGroup(chatId, chunk, replyId)
-            }
+            sendPart(index > 0) { sendPhotoBatch(chatId, chunk, replyToMessageId.takeIf { index == 0 }) }
         }
     }
 
-    suspend fun sendCachedPhotos(
-        chatId: Long,
-        fileIds: List<String>,
-        replyToMessageId: Int? = null,
-    ): List<String> {
-        require(fileIds.isNotEmpty()) { "At least one photo file ID is required" }
-        return fileIds.chunked(MAX_MEDIA_GROUP_SIZE).flatMapIndexed { index, chunk ->
-            val replyId = replyToMessageId.takeIf { index == 0 }
-            sendPart(index > 0) {
-                if (chunk.size == 1) {
-                    listOf(sendCachedPhoto(chatId, chunk.single(), replyId))
-                } else {
-                    sendCachedPhotoGroup(chatId, chunk, replyId)
-                }
-            }
+    private suspend fun sendPhotoBatch(chatId: Long, files: List<TelegramInput>, replyId: Int?): List<String> {
+        if (files.size == 1) {
+            val file = files.single()
+            val request = file.attach(properties.localApi, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
+            addReplyParameters(request, replyId)
+            return listOf(photoId(apiClient.executeIo(request, uploadContext(file)).message()))
         }
+        val media = files.map { it.attach(properties.localApi, ::InputMediaPhoto, ::InputMediaPhoto) }
+        val request = SendMediaGroup(chatId, *media.toTypedArray())
+        addReplyParameters(request, replyId)
+        val messages = apiClient.executeIo(request).messages()
+        if (messages == null || messages.size != files.size) throw TelegramSendException("Telegram photo count does not match the upload")
+        return messages.map(::photoId)
     }
+
+    private fun photoId(message: Message?): String = message?.photo()?.lastOrNull()?.fileId() ?: throw TelegramSendException("Telegram response does not contain photo")
 
     suspend fun sendMonospaceText(
         chatId: Long,
@@ -267,93 +186,10 @@ class TelegramMediaSender(
         apiClient.executeIo(request)
     }
 
-    private suspend fun sendPhoto(chatId: Long, file: Path, replyToMessageId: Int?): String {
-        val request = if (properties.localApi) {
-            SendPhoto(chatId, localFileUri(file))
-        } else {
-            SendPhoto(chatId, file.toFile())
-        }
-        addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(
-            request,
-            errorContext = "(sizeMb=${formatMegabytes(fileSize(file))})",
-        )
-        return response.message()?.photo()?.lastOrNull()?.fileId()
-            ?: throw TelegramSendException("Telegram response does not contain photo")
-    }
-
-    private suspend fun sendCachedPhoto(chatId: Long, fileId: String, replyToMessageId: Int?): String {
-        val request = SendPhoto(chatId, fileId)
-        addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(request)
-        return response.message()?.photo()?.lastOrNull()?.fileId()
-            ?: throw TelegramSendException("Telegram response does not contain photo")
-    }
-
-    private suspend fun sendPhotoGroup(
-        chatId: Long,
-        files: List<Path>,
-        replyToMessageId: Int?,
-    ): List<String> {
-        val media = files.map { file ->
-            if (properties.localApi) InputMediaPhoto(localFileUri(file)) else InputMediaPhoto(file.toFile())
-        }
-        val request = SendMediaGroup(chatId, *media.toTypedArray())
-        addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(request)
-        return photoIds(response.messages(), files.size)
-    }
-
-    private suspend fun sendCachedPhotoGroup(
-        chatId: Long,
-        fileIds: List<String>,
-        replyToMessageId: Int?,
-    ): List<String> {
-        val request = SendMediaGroup(chatId, *fileIds.map(::InputMediaPhoto).toTypedArray())
-        addReplyParameters(request, replyToMessageId)
-        val response = apiClient.executeIo(request)
-        return photoIds(response.messages(), fileIds.size)
-    }
-
-    private fun photoIds(messages: Array<com.pengrad.telegrambot.model.Message>?, expected: Int): List<String> {
-        if (messages == null || messages.size != expected) throw TelegramSendException("Telegram photo count does not match the upload")
-        return messages.map { message ->
-            message.photo()?.lastOrNull()?.fileId() ?: throw TelegramSendException("Telegram media group response does not contain photo")
-        }
-    }
-
-    private suspend fun fileSize(file: Path): Long {
-        return withContext(Dispatchers.IO) {
-            Files.size(file)
-        }
-    }
-
-    private fun videoRequest(chatId: Long, file: Path): SendVideo {
-        return if (properties.localApi) {
-            SendVideo(chatId, localFileUri(file))
-        } else {
-            SendVideo(chatId, file.toFile())
-        }
-    }
-
-    private fun audioRequest(chatId: Long, file: Path): SendAudio {
-        return if (properties.localApi) {
-            SendAudio(chatId, localFileUri(file))
-        } else {
-            SendAudio(chatId, file.toFile())
-        }
-    }
-
-    private fun documentRequest(chatId: Long, file: Path): SendDocument {
-        return if (properties.localApi) {
-            SendDocument(chatId, localFileUri(file))
-        } else {
-            SendDocument(chatId, file.toFile())
-        }
-    }
-
-    private fun localFileUri(file: Path): String {
-        return file.toAbsolutePath().normalize().toUri().toString()
+    private suspend fun uploadContext(file: TelegramInput): String? {
+        if (file !is TelegramInput.Local) return null
+        val bytes = withContext(Dispatchers.IO) { Files.size(file.path) }
+        return "(sizeMb=${formatMegabytes(bytes)})"
     }
 
     private fun formatMegabytes(bytes: Long): String {

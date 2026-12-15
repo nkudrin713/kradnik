@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PostMedia
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
+import com.nkudrin713.kradnik.telegram.TelegramInput
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramPostSender
 import com.nkudrin713.kradnik.telegram.TelegramSendException
@@ -68,13 +69,13 @@ class TelegramFileSender(
 
             is MediaArtifact.Video -> telegramMediaSender.sendVideo(
                 chatId = chatId,
-                file = artifact.file,
+                file = TelegramInput.Local(artifact.file),
                 replyToMessageId = replyToMessageId,
             )
 
             is MediaArtifact.Audio -> telegramMediaSender.sendAudio(
                 chatId = chatId,
-                file = artifact.file,
+                file = TelegramInput.Local(artifact.file),
                 title = artifact.metadata.title,
                 performer = artifact.metadata.performer,
                 durationSeconds = artifact.metadata.durationSeconds,
@@ -83,14 +84,14 @@ class TelegramFileSender(
 
             is MediaArtifact.Document -> telegramMediaSender.sendDocument(
                 chatId = chatId,
-                file = artifact.file,
+                file = TelegramInput.Local(artifact.file),
                 replyToMessageId = replyToMessageId,
             )
 
             is MediaArtifact.Photos -> TelegramReceiptCodec.photos(
                 telegramMediaSender.sendPhotos(
                     chatId = chatId,
-                    files = artifact.files,
+                    files = artifact.files.map(TelegramInput::Local),
                     replyToMessageId = replyToMessageId,
                 ),
             )
@@ -131,12 +132,12 @@ class TelegramFileSender(
             is CachedMedia.Post -> error("Posts require full delivery context")
 
             is CachedMedia.Single -> when (media.kind) {
-                TelegramMediaKind.VIDEO -> telegramMediaSender.sendCachedVideo(context.chatId, media.fileId, context.replyToMessageId)
-                TelegramMediaKind.AUDIO -> telegramMediaSender.sendCachedAudio(context.chatId, media.fileId, replyToMessageId = context.replyToMessageId)
-                TelegramMediaKind.DOCUMENT -> telegramMediaSender.sendCachedDocument(context.chatId, media.fileId, context.replyToMessageId)
+                TelegramMediaKind.VIDEO -> telegramMediaSender.sendVideo(context.chatId, TelegramInput.Stored(media.fileId), context.replyToMessageId)
+                TelegramMediaKind.AUDIO -> telegramMediaSender.sendAudio(context.chatId, TelegramInput.Stored(media.fileId), replyToMessageId = context.replyToMessageId)
+                TelegramMediaKind.DOCUMENT -> telegramMediaSender.sendDocument(context.chatId, TelegramInput.Stored(media.fileId), context.replyToMessageId)
             }
 
-            is CachedMedia.Photos -> TelegramReceiptCodec.photos(telegramMediaSender.sendCachedPhotos(context.chatId, media.fileIds, context.replyToMessageId))
+            is CachedMedia.Photos -> TelegramReceiptCodec.photos(telegramMediaSender.sendPhotos(context.chatId, media.fileIds.map(TelegramInput::Stored), context.replyToMessageId))
         }
     }
 }

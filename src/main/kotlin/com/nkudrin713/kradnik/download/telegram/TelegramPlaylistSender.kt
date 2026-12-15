@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
 import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.telegram.TelegramInput
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramSendException
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
@@ -25,7 +26,7 @@ class TelegramPlaylistSender(private val telegramMediaSender: TelegramMediaSende
         )
         return telegramMediaSender.sendAudio(
             chatId = storageChatId,
-            file = file.file,
+            file = TelegramInput.Local(file.file),
             title = entry.title,
             performer = null,
             durationSeconds = entry.durationSeconds,
@@ -36,5 +37,5 @@ class TelegramPlaylistSender(private val telegramMediaSender: TelegramMediaSende
 
     override fun playlistReceipt(count: Int): String = TelegramReceiptCodec.playlist(count)
 
-    override suspend fun sendArchive(context: DeliveryContext, path: Path): String = telegramMediaSender.sendDocument(context.chatId, path, context.replyToMessageId)
+    override suspend fun sendArchive(context: DeliveryContext, path: Path): String = telegramMediaSender.sendDocument(context.chatId, TelegramInput.Local(path), context.replyToMessageId)
 }

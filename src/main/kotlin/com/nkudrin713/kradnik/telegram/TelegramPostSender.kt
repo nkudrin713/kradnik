@@ -19,7 +19,6 @@ import com.pengrad.telegrambot.request.SendPhoto
 import com.pengrad.telegrambot.request.SendVideo
 import kotlinx.coroutines.delay
 import org.springframework.stereotype.Component
-import java.io.File
 
 /** Sends ordinary photo/video albums and returns ordered, typed file references for repeat delivery. */
 @Component
@@ -28,7 +27,7 @@ class TelegramPostSender(
     private val probe: VideoMetadataProbe,
     private val properties: TelegramBotProperties,
 ) {
-    private data class Item(val kind: PostMediaKind, val file: File? = null, val reference: String? = null, val metadata: VideoMetadata? = null)
+    private data class Item(val kind: PostMediaKind, val file: TelegramInput, val metadata: VideoMetadata? = null)
 
     suspend fun send(context: DeliveryContext, items: List<PostMedia>, text: String? = context.postText): List<CachedPostItem> {
         validate(context, items.size, text)
@@ -37,8 +36,7 @@ class TelegramPostSender(
             items.map { item ->
                 Item(
                     item.kind,
-                    file = item.file.toFile().takeUnless { properties.localApi },
-                    reference = item.file.toAbsolutePath().normalize().toUri().toString().takeIf { properties.localApi },
+                    file = TelegramInput.Local(item.file),
                     metadata = if (item.kind == PostMediaKind.VIDEO) probe.probe(item.file) else null,
                 )
             },
@@ -48,7 +46,7 @@ class TelegramPostSender(
 
     suspend fun sendCached(context: DeliveryContext, items: List<CachedPostItem>, text: String? = context.postText): List<CachedPostItem> {
         validate(context, items.size, text)
-        return sendItems(context, items.map { Item(it.kind, reference = it.fileId) }, text)
+        return sendItems(context, items.map { Item(it.kind, TelegramInput.Stored(it.fileId)) }, text)
     }
 
     private fun validate(context: DeliveryContext, count: Int, text: String?) {
@@ -103,10 +101,10 @@ class TelegramPostSender(
     }
 
     private fun media(item: Item): InputMedia<*> = when (item.kind) {
-        PostMediaKind.PHOTO -> if (item.file != null) InputMediaPhoto(item.file) else InputMediaPhoto(requireNotNull(item.reference))
+        PostMediaKind.PHOTO -> item.file.attach(properties.localApi, ::InputMediaPhoto, ::InputMediaPhoto)
 
         PostMediaKind.VIDEO -> {
-            val video = if (item.file != null) InputMediaVideo(item.file) else InputMediaVideo(requireNotNull(item.reference))
+            val video = item.file.attach(properties.localApi, ::InputMediaVideo, ::InputMediaVideo)
             video.supportsStreaming(true)
             item.metadata?.let { metadata ->
                 video.width(metadata.width).height(metadata.height)
@@ -119,14 +117,14 @@ class TelegramPostSender(
     private suspend fun sendSingle(chatId: Long, item: Item, caption: String?, reply: ReplyParameters?): Message {
         val response = when (item.kind) {
             PostMediaKind.PHOTO -> {
-                val request = if (item.file != null) SendPhoto(chatId, item.file) else SendPhoto(chatId, requireNotNull(item.reference))
+                val request = item.file.attach(properties.localApi, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
                 caption?.let(request::caption)
                 reply?.let(request::replyParameters)
                 api.executeIo(request)
             }
 
             PostMediaKind.VIDEO -> {
-                val request = if (item.file != null) SendVideo(chatId, item.file) else SendVideo(chatId, requireNotNull(item.reference))
+                val request = item.file.attach(properties.localApi, { SendVideo(chatId, it) }, { SendVideo(chatId, it) })
                 request.supportsStreaming(true)
                 item.metadata?.let { metadata ->
                     request.width(metadata.width).height(metadata.height)

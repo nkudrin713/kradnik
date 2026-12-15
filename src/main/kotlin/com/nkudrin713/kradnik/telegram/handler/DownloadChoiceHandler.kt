@@ -7,9 +7,6 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
 import com.nkudrin713.kradnik.download.choice.SelectDownloadChoiceCommand
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
-import com.nkudrin713.kradnik.download.domain.OutputType
-import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
@@ -170,42 +167,6 @@ class DownloadChoiceHandler(
         callback: DownloadChoiceCallback,
         selection: DownloadChoiceSelection.Ready,
     ) {
-        if (address is MessageAddress.Inline &&
-            selection.option.spec.workloadType == DownloadWorkloadType.PLAYLIST_AUDIO
-        ) {
-            sessionService.release(callback.sessionToken)
-            answer(
-                callbackQueryId,
-                selection.session.language,
-                MessageKey.ERROR_PLAYLIST_DIRECT_CHAT_ONLY,
-                showAlert = true,
-            )
-            return
-        }
-        if (address is MessageAddress.Inline && selection.option.spec.outputType in setOf(OutputType.IMAGES, OutputType.POST)) {
-            sessionService.release(callback.sessionToken)
-            answer(
-                callbackQueryId = callbackQueryId,
-                language = selection.session.language,
-                message = if (selection.option.key == POST_OPTION_KEY) {
-                    MessageKey.ERROR_POST_DIRECT_CHAT_ONLY
-                } else {
-                    MessageKey.ERROR_IMAGES_DIRECT_CHAT_ONLY
-                },
-                showAlert = true,
-            )
-            return
-        }
-        if (address is MessageAddress.Inline && !(selection.option.spec as? SinglePlan)?.postText.isNullOrBlank()) {
-            sessionService.release(callback.sessionToken)
-            answer(
-                callbackQueryId = callbackQueryId,
-                language = selection.session.language,
-                message = MessageKey.ERROR_POST_DIRECT_CHAT_ONLY,
-                showAlert = true,
-            )
-            return
-        }
         try {
             telegramDownloadStarter.start(
                 telegramUserId = selection.session.telegramUserId,
@@ -262,9 +223,5 @@ class DownloadChoiceHandler(
                 it,
             )
         }
-    }
-
-    private companion object {
-        private const val POST_OPTION_KEY = "post"
     }
 }

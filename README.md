@@ -27,7 +27,7 @@ VK post links are converted to plain text with their full URLs. Descriptive link
 
 ## Download architecture
 
-TelegramUpdateHandler routes language, job and menu callbacks by prefix. It decodes each supported command once and passes the callback ID, user, update ID and chat or inline address to one handler. Unknown and malformed commands are ignored.
+TelegramUpdateHandler routes language, job and menu callbacks by prefix. It decodes each supported command once and passes the callback ID, user, update ID and chat or inline address to one handler. Unknown and malformed commands are ignored. Inline eligibility is checked against the saved plan before the menu is consumed. Playlists, image groups, posts and selections with post text require a direct chat, regardless of the button key.
 
 Source adapters extract metadata and download media. `SourcePost` contains text, author, and ordered media references; it carries no menu policy. Each adapter describes the actions supported by a prepared post. FormatSelector ranks streams by audio language, codec compatibility and quality, and estimates the combined size. MediaChoiceBuilder turns the selections into localized options and applies upload limits. PlaylistChoicePlanner owns playlist ranges and delivery modes. Shared handlers produce the files; job processing owns cache lookup, delivery, and cleanup.
 

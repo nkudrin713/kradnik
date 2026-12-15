@@ -161,62 +161,15 @@ class DownloadChoiceHandlerTest {
     }
 
     @Test
-    fun rejectsImageGroupInInlineModeAndReleasesSelection() {
-        val base = readySelection()
-        val selection = base.copy(
-            option = base.option.copy(
-                key = "images",
-                label = "Все изображения",
-                spec = (base.option.spec as SinglePlan).copy(outputType = OutputType.IMAGES),
-            ),
-        ).apply {
-            session.telegramMenuMessageId = null
-            session.telegramInlineMessageId = "inline-message"
-        }
+    fun showsInlineRejectionWithoutStartingOrReleasingTheMenu() {
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
-        every { sessionService.select(any()) } returns selection
-        every { sessionService.release(token) } just runs
-        every {
-            telegramSender.answerCallback(
-                "callback-id",
-                telegramMessages().text(BotLanguage.RU, MessageKey.ERROR_IMAGES_DIRECT_CHAT_ONLY),
-                true,
-            )
-        } just runs
-
-        choose(300, "images", "inline-message")
-
-        verify { sessionService.release(token) }
-        verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
-    }
-
-    @Test
-    fun rejectsPostWithoutTextInInlineModeAndReleasesSelection() {
-        val base = readySelection()
-        val selection = base.copy(
-            option = base.option.copy(
-                key = "post",
-                label = "Пост целиком",
-                spec = (base.option.spec as SinglePlan).copy(outputType = OutputType.POST, postText = null),
-            ),
-        ).apply {
-            session.telegramMenuMessageId = null
-            session.telegramInlineMessageId = "inline-message"
-        }
-        every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
-        every { sessionService.select(any()) } returns selection
-        every { sessionService.release(token) } just runs
-        every {
-            telegramSender.answerCallback(
-                "callback-id",
-                telegramMessages().text(BotLanguage.RU, MessageKey.ERROR_POST_DIRECT_CHAT_ONLY),
-                true,
-            )
-        } just runs
+        val reason = telegramMessages().text(BotLanguage.RU, MessageKey.ERROR_POST_DIRECT_CHAT_ONLY)
+        every { sessionService.select(any()) } returns DownloadChoiceSelection.Unavailable(reason)
+        every { telegramSender.answerCallback("callback-id", reason, true) } just runs
 
         choose(300, "post", "inline-message")
 
-        verify { sessionService.release(token) }
+        verify(exactly = 0) { sessionService.release(any()) }
         verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
     }
 

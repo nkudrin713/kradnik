@@ -1,12 +1,14 @@
 package com.nkudrin713.kradnik.download.choice
 
 import com.nkudrin713.kradnik.download.domain.OutputType
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
+import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
 import io.mockk.every
 import io.mockk.mockk
@@ -220,6 +222,29 @@ class DownloadChoiceSessionServiceTest {
         FOREIGN_AND_SELECTED,
         WRONG_MESSAGE_AND_SELECTED,
         SELECTED_AND_EXPIRED,
+    }
+
+    @Test
+    fun directOnlyPlansDoNotConsumeInlineMenusEvenWithLegacyButtonKeys() {
+        val video = option().spec as SinglePlan
+        val plans = listOf(
+            video.copy(outputType = OutputType.IMAGES) to MessageKey.ERROR_IMAGES_DIRECT_CHAT_ONLY,
+            video.copy(outputType = OutputType.POST) to MessageKey.ERROR_POST_DIRECT_CHAT_ONLY,
+            video.copy(postText = "Caption") to MessageKey.ERROR_POST_DIRECT_CHAT_ONLY,
+            PlaylistPlan(video.source, "playlist", emptyList()) to MessageKey.ERROR_PLAYLIST_DIRECT_CHAT_ONLY,
+        )
+        for ((plan, message) in plans) {
+            val session = session(option().copy(spec = plan)).apply {
+                telegramMenuMessageId = null
+                telegramInlineMessageId = "inline-message"
+            }
+            every { repository.findForUpdate(session.token) } returns session
+            val command = selectCommand(session.token).copy(telegramChatId = null, telegramMenuMessageId = null, telegramInlineMessageId = "inline-message")
+            val result = service.select(command)
+            assertEquals(DownloadChoiceSelection.Unavailable(telegramMessages().text(session.language, message)), result)
+            assertNull(session.selectedAt)
+        }
+        verify(exactly = 0) { repository.save(any()) }
     }
 
     @Test

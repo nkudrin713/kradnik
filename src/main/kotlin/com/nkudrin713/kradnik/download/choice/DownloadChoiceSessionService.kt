@@ -1,5 +1,9 @@
 package com.nkudrin713.kradnik.download.choice
 
+import com.nkudrin713.kradnik.download.domain.DownloadPlan
+import com.nkudrin713.kradnik.download.domain.OutputType
+import com.nkudrin713.kradnik.download.domain.PlaylistPlan
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
@@ -102,6 +106,9 @@ class DownloadChoiceSessionService(
             )
         }
 
+        if (command.telegramInlineMessageId != null) {
+            option.spec.inlineRejection()?.let { return DownloadChoiceSelection.Unavailable(messages.text(session.language, it)) }
+        }
         session.consume(now)
         return DownloadChoiceSelection.Ready(
             session = session,
@@ -126,6 +133,16 @@ class DownloadChoiceSessionService(
         }
         session.consume(now)
         return DownloadChoiceCancellation.Cancelled(session.language)
+    }
+
+    private fun DownloadPlan.inlineRejection(): MessageKey? = when (this) {
+        is PlaylistPlan -> MessageKey.ERROR_PLAYLIST_DIRECT_CHAT_ONLY
+
+        is SinglePlan -> when {
+            outputType == OutputType.IMAGES -> MessageKey.ERROR_IMAGES_DIRECT_CHAT_ONLY
+            outputType == OutputType.POST || !postText.isNullOrBlank() -> MessageKey.ERROR_POST_DIRECT_CHAT_ONLY
+            else -> null
+        }
     }
 
     private fun DownloadChoiceSession.rejectionFor(userId: Long, chatId: Long?, messageId: Int?, inlineMessageId: String?, now: Instant): SessionRejection? {

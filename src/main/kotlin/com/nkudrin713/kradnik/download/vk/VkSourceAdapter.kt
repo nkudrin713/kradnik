@@ -109,7 +109,7 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
         require(prepared is VkPreparedSource)
         val item = prepared.items[index]
         return when (item.kind) {
-            PostMediaKind.PHOTO -> media.download(URI(item.reference), directory.resolve("photo.jpg"), "image/", 10_000_000L, Duration.ofMinutes(10))
+            PostMediaKind.PHOTO -> media.downloadPhoto(URI(item.reference), directory.resolve("photo.jpg"), Duration.ofMinutes(10))
 
             PostMediaKind.VIDEO -> {
                 val video = resolve(item.reference).primary

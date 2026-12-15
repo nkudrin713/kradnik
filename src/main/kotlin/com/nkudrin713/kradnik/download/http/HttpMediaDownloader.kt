@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runInterruptible
@@ -25,6 +26,8 @@ import kotlin.time.Duration.Companion.milliseconds
 @Component
 class HttpMediaDownloader {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+
+    suspend fun downloadPhoto(uri: URI, file: Path, timeout: Duration): DownloadedFile = download(uri, file, "image/", TelegramUploadLimits.MAX_PHOTO_BYTES, timeout)
 
     suspend fun download(uri: URI, file: Path, contentType: String, maxBytes: Long?, timeout: Duration): DownloadedFile = try {
         withContext(Dispatchers.IO) {

@@ -1,5 +1,7 @@
 package com.nkudrin713.kradnik.download.limit
 
+import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
+import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
@@ -9,8 +11,10 @@ import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import java.math.BigDecimal
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class DownloadPreflightServiceTest {
@@ -19,6 +23,15 @@ class DownloadPreflightServiceTest {
         audioUploadPlanner = AudioUploadPlanner(uploadLimits),
         uploadLimits = uploadLimits,
     )
+
+    @Test
+    fun photoAndCoverLimitsAreIndependent() {
+        val photo = DownloadedFile(Path.of("photo.jpg"), 10_000_000)
+        service.validatePhoto(photo)
+        assertFailsWith<DownloadRejectedException> { service.validatePhoto(photo.copy(sizeBytes = 10_000_001)) }
+        assertEquals(20_000_000L, uploadLimits.maxCoverBytes)
+        assertEquals(500L, TelegramUploadLimits(500).maxCoverBytes)
+    }
 
     @Test
     fun allowsUnknownSize() {

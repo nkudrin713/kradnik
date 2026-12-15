@@ -24,7 +24,7 @@ import java.time.Duration
 class CoverDownloader(
     uploadLimits: TelegramUploadLimits,
 ) {
-    private val maxCoverBytes = minOf(uploadLimits.maxUploadBytes, MAX_COVER_BYTES)
+    private val maxCoverBytes = uploadLimits.maxCoverBytes
     private val httpClient = HttpClient.newBuilder()
         .connectTimeout(CONNECT_TIMEOUT)
         .followRedirects(HttpClient.Redirect.NORMAL)
@@ -95,7 +95,6 @@ class CoverDownloader(
         private val CONNECT_TIMEOUT = Duration.ofSeconds(10)
         private val REQUEST_TIMEOUT = Duration.ofMinutes(2)
         private val SUCCESS_STATUS_CODES = 200..299
-        private const val MAX_COVER_BYTES = 20_000_000L
         private const val BUFFER_BYTES = 64 * 1024
         private val EXTENSIONS = mapOf(
             "image/jpeg" to "jpg",

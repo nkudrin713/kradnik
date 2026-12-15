@@ -129,38 +129,16 @@ class JdkInstagramHttpClient(
             .takeIf { it >= 0L }
     }
 
-    override suspend fun download(
-        uri: URI,
-        outputFile: Path,
-    ): DownloadedFile = downloadContent(
-        uri = uri,
-        outputFile = outputFile,
-        expectedContentType = "video/",
-        maxBytes = uploadLimits.maxUploadBytes.takeIf { uploadLimits.localMode },
-    )
+    override suspend fun download(uri: URI, outputFile: Path): DownloadedFile = downloadContent {
+        media.download(uri, outputFile, "video/", uploadLimits.maxUploadBytes.takeIf { uploadLimits.localMode }, downloadTimeout)
+    }
 
-    override suspend fun downloadImage(
-        uri: URI,
-        outputFile: Path,
-    ): DownloadedFile = downloadContent(
-        uri = uri,
-        outputFile = outputFile,
-        expectedContentType = "image/",
-        maxBytes = MAX_PHOTO_BYTES,
-    )
+    override suspend fun downloadImage(uri: URI, outputFile: Path): DownloadedFile = downloadContent {
+        media.downloadPhoto(uri, outputFile, downloadTimeout)
+    }
 
-    /**
-     * Checks status, content type, and any declared size before opening the output file, then enforces
-     * [maxBytes] while copying the body. A null limit disables both size checks.
-     * Only a streaming size-limit failure deletes [outputFile] here; other I/O failures propagate as-is.
-     */
-    private suspend fun downloadContent(
-        uri: URI,
-        outputFile: Path,
-        expectedContentType: String,
-        maxBytes: Long?,
-    ): DownloadedFile = try {
-        media.download(uri, outputFile, expectedContentType, maxBytes, downloadTimeout)
+    private inline fun downloadContent(transfer: () -> DownloadedFile): DownloadedFile = try {
+        transfer()
     } catch (error: MediaHttpException) {
         throw InstagramHttpException(InstagramRequestStage.MEDIA, error.statusCode)
     } catch (error: DownloadRejectedException) {
@@ -172,7 +150,6 @@ class JdkInstagramHttpClient(
     private companion object {
         private val CONNECT_TIMEOUT = Duration.ofSeconds(10)
         private val SUCCESS_STATUS_CODES = 200..299
-        private const val MAX_PHOTO_BYTES = 10_000_000L
         private const val USER_AGENT = "Mozilla/5.0"
     }
 }

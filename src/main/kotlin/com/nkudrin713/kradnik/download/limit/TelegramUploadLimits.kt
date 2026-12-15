@@ -23,9 +23,12 @@ data class TelegramUploadLimits(
         }
     }
 
+    val maxCoverBytes: Long get() = minOf(maxUploadBytes, 20_000_000L)
+
     fun allows(bytes: Long): Boolean = bytes <= maxUploadBytes
 
     companion object {
+        const val MAX_PHOTO_BYTES = 10_000_000L
         const val CLOUD_MAX_UPLOAD_BYTES = 45L * 1024L * 1024L
         const val LOCAL_MAX_UPLOAD_BYTES = 2_000_000_000L
     }

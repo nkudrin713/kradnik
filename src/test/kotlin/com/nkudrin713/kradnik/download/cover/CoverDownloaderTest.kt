@@ -6,11 +6,13 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
 import java.nio.file.Path
+import kotlin.io.path.exists
 import kotlin.io.path.readBytes
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class CoverDownloaderTest {
     private val server = HttpServer.create(InetSocketAddress(0), 0).apply { start() }
@@ -33,6 +35,20 @@ class CoverDownloaderTest {
         val actual = downloader.download(url("/cover"), tempDir)
 
         assertContentEquals(body, actual.file.readBytes())
+    }
+
+    @Test
+    fun rejectsChunkedCoverBeyondConfiguredLimitAndCleansPartialFile(@TempDir tempDir: Path) = runTest {
+        server.createContext("/chunked") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "image/png")
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write(ByteArray(11)) }
+        }
+
+        assertFailsWith<CoverTooLargeException> {
+            CoverDownloader(TelegramUploadLimits(10)).download(url("/chunked"), tempDir)
+        }
+        assertFalse(tempDir.resolve("cover.png").exists())
     }
 
     @Test

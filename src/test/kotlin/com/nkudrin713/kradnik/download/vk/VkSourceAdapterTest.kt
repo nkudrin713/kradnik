@@ -52,7 +52,7 @@ class VkSourceAdapterTest {
         )
         val artifact = handler.produce(SinglePlan(source, OutputType.POST, "key", "Stale menu text"), directory, 1, JobProgress {})
         assertEquals(MediaArtifact.Post(emptyList(), "Fresh post text"), artifact)
-        coVerify(exactly = 0) { media.download(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.downloadPhoto(any(), any(), any()) }
         coVerify(exactly = 0) { ytDlp.download(any(), any()) }
     }
 
@@ -65,9 +65,9 @@ class VkSourceAdapterTest {
         assertEquals(post.items[0], post.items[2])
         assertEquals("https://vk.com/wall-1_2", post.canonicalUrl)
         val result = DownloadedFile(directory.resolve("photo.jpg"), 100)
-        coEvery { media.download(any(), any(), any(), any(), any()) } returns result
+        coEvery { media.downloadPhoto(any(), any(), any()) } returns result
         assertEquals(result, adapter.downloadPostItem(source, post, 0, directory))
-        coVerify { media.download(URI("https://sun9-1.userapi.com/full.jpg"), directory.resolve("photo.jpg"), "image/", 10_000_000L, Duration.ofMinutes(10)) }
+        coVerify { media.downloadPhoto(URI("https://sun9-1.userapi.com/full.jpg"), directory.resolve("photo.jpg"), Duration.ofMinutes(10)) }
         coEvery { ytDlp.download(any(), directory) } returns result
         adapter.downloadPostItem(source, post, 1, directory)
         val videoSource = testSourceRegistry().resolve("https://vk.com/video-7_9?list=abc123").primary.source

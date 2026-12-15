@@ -66,7 +66,7 @@ class DownloadPreflightService(
     }
 
     fun validatePhoto(file: DownloadedFile) {
-        if (file.sizeBytes > 10_000_000L) throw DownloadRejectedException("Photo exceeds Telegram upload limit")
+        if (file.sizeBytes > TelegramUploadLimits.MAX_PHOTO_BYTES) throw DownloadRejectedException("Photo exceeds Telegram upload limit")
     }
 
     /** Preserve the existing aggregate post budget independently of album splitting. */

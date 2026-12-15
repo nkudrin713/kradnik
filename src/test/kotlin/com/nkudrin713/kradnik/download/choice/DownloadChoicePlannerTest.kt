@@ -338,6 +338,24 @@ class DownloadChoicePlannerTest {
     }
 
     @Test
+    fun missingOriginalSizeDoesNotPromoteALowerResolutionOrHideIt() = runTest {
+        val video = resolved(OutputType.VIDEO)
+        every { adapter.resolve(URL) } returns PlatformDownloadSpecs(video)
+        val formats = listOf(
+            videoFormat("unknown", 1440, null),
+            videoFormat("known", 720, 5_000),
+            audioFormat("sound", 100),
+        )
+        coEvery { sources.inspect(video.source) } returns prepared(metadata(formats).copy(duration = null, thumbnail = null))
+
+        val option = planner.plan(URL).options.single()
+        assertEquals("video_720", option.key)
+        assertEquals("known+sound", option.spec.source.requireExtractor().formatSelector)
+        assertEquals(5_100L, option.sizeBytes)
+        assertFalse(option.approximateSize)
+    }
+
+    @Test
     fun usesApproximateBitrateSizeWhenFormatSizeIsMissing() = runTest {
         val video = resolved(OutputType.VIDEO)
         every { adapter.resolve(URL) } returns PlatformDownloadSpecs(video, resolved(OutputType.AUDIO))

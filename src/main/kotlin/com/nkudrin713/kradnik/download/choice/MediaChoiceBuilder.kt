@@ -1,14 +1,12 @@
 package com.nkudrin713.kradnik.download.choice
 
 import com.nkudrin713.kradnik.download.SourceRegistry
-import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.limit.estimatedBytes
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostOptions
@@ -18,7 +16,6 @@ import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 import org.springframework.stereotype.Component
-import java.math.BigDecimal
 
 @Component
 class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: SourceRegistry) {
@@ -71,8 +68,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         language: BotLanguage,
         allowUnknownOriginalSize: Boolean,
     ): List<DownloadChoiceOptionSnapshot> {
-        val formats = metadata.formats.orEmpty()
-        if (formats.isEmpty()) {
+        if (metadata.formats.isNullOrEmpty()) {
             return fallbackOriginalOption(
                 spec = spec,
                 metadata = metadata,
@@ -81,92 +77,17 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
             )?.let(::listOf).orEmpty()
         }
 
-        return buildList {
-            val original = selectVideo(formats, metadata, targetHeight = null)
-            original?.let {
-                add(
-                    videoOption(
-                        spec = spec,
-                        key = VIDEO_ORIGINAL_KEY,
-                        label = originalLabel(language, it.height),
-                        selected = it,
-                        language = language,
-                    ),
-                )
-            }
-            TARGET_HEIGHTS.forEach { height ->
-                selectVideo(formats, metadata, targetHeight = height)?.let { selected ->
-                    if (selected != original) {
-                        add(
-                            videoOption(
-                                spec = spec,
-                                key = "video_$height",
-                                label = "${height}p",
-                                selected = selected,
-                                language = language,
-                            ),
-                        )
-                    }
-                }
-            }
+        return FormatSelector.select(metadata).map { selected ->
+            val key = if (selected.original) VIDEO_ORIGINAL_KEY else "video_${selected.height}"
+            option(
+                spec = select(spec, MediaSelection.Video(selected.videoId, selected.audioId, key)),
+                key = key,
+                label = if (selected.original) originalLabel(language, selected.height) else "${selected.height}p",
+                sizeBytes = selected.sizeBytes,
+                approximateSize = selected.approximateSize,
+                language = language,
+            )
         }
-    }
-
-    private fun selectVideo(
-        formats: List<MediaFormat>,
-        metadata: MediaMetadata,
-        targetHeight: Int?,
-    ): SelectedMedia? {
-        val videoFormats = formats.filter { it.isVideo() }
-        val matching = if (targetHeight == null) {
-            val maxHeight = videoFormats.maxOfOrNull { requireNotNull(it.height) } ?: return null
-            videoFormats.filter { it.height == maxHeight }
-        } else {
-            videoFormats.filter { it.height == targetHeight }
-        }
-        val bestAudio = formats.filter { it.isAudioOnly() }.maxWithOrNull(audioComparator)
-        val videoWithAudioComparator = compareBy<MediaFormat> {
-            val audioFormat = if (it.hasAudio()) it else bestAudio
-            audioFormat?.audioLanguagePreference ?: DEFAULT_AUDIO_LANGUAGE_PREFERENCE
-        }.then(videoComparator)
-        val video = matching.maxWithOrNull(videoWithAudioComparator) ?: return null
-        val audio = bestAudio.takeUnless { video.hasAudio() }
-
-        val videoSize = sizeOf(video, metadata.duration) ?: return null
-        val audioSize = audio?.let { sizeOf(it, metadata.duration) }
-        if (audio != null && audioSize == null) {
-            return null
-        }
-        val totalSize = runCatching {
-            Math.addExact(videoSize.bytes, audioSize?.bytes ?: 0L)
-        }.getOrNull() ?: return null
-        val videoId = requireNotNull(video.formatId)
-
-        return SelectedMedia(
-            videoId = videoId,
-            audioId = audio?.formatId,
-            height = requireNotNull(video.height),
-            sizeBytes = totalSize,
-            approximateSize = videoSize.approximate || audioSize?.approximate == true,
-        )
-    }
-
-    private fun videoOption(
-        spec: SinglePlan,
-        key: String,
-        label: String,
-        selected: SelectedMedia,
-        language: BotLanguage,
-    ): DownloadChoiceOptionSnapshot {
-        val selectedSpec = select(spec, MediaSelection.Video(selected.videoId, selected.audioId, key))
-        return option(
-            spec = selectedSpec,
-            key = key,
-            label = label,
-            sizeBytes = selected.sizeBytes,
-            approximateSize = selected.approximateSize,
-            language = language,
-        )
     }
 
     private fun fallbackOriginalOption(
@@ -259,67 +180,9 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         )
     }
 
-    private fun sizeOf(format: MediaFormat, duration: BigDecimal?): FormatSize? {
-        format.filesize?.let { return FormatSize(it, approximate = false) }
-        format.filesizeApprox?.let { return FormatSize(it, approximate = true) }
-        val seconds = duration?.takeIf { it > BigDecimal.ZERO } ?: return null
-        val bitrate = format.tbr ?: format.vbr ?: format.abr ?: return null
-        return FormatSize(estimatedBytes(seconds, bitrate), approximate = true)
-    }
-
     private companion object {
         private const val VIDEO_ORIGINAL_KEY = "video_original"
         private const val AUDIO_KEY = "audio"
         private const val COVER_KEY = "cover"
-        private const val DEFAULT_AUDIO_LANGUAGE_PREFERENCE = -1
-        private val TARGET_HEIGHTS = listOf(1080, 720, 480, 360)
-        private val videoComparator = compareBy<MediaFormat>(
-            { it.telegramVideoScore() },
-            { it.fps ?: BigDecimal.ZERO },
-            { it.vbr ?: it.tbr ?: BigDecimal.ZERO },
-        )
-        private val audioComparator = compareBy<MediaFormat>(
-            { it.audioLanguagePreference ?: DEFAULT_AUDIO_LANGUAGE_PREFERENCE },
-            { it.telegramAudioScore() },
-            { it.abr ?: it.tbr ?: BigDecimal.ZERO },
-        )
-
-        private fun MediaFormat.isVideo(): Boolean {
-            return !formatId.isNullOrBlank() && height != null && vcodec.isPresentCodec()
-        }
-
-        private fun MediaFormat.isAudioOnly(): Boolean {
-            return !formatId.isNullOrBlank() && !vcodec.isPresentCodec() && acodec.isPresentCodec()
-        }
-
-        private fun MediaFormat.hasAudio(): Boolean = acodec.isPresentCodec()
-
-        private fun String?.isPresentCodec(): Boolean {
-            return !isNullOrBlank() && !equals("none", ignoreCase = true)
-        }
-
-        private fun MediaFormat.telegramVideoScore(): Int {
-            return (if (ext == "mp4") 2 else 0) +
-                (if (vcodec?.startsWith("avc1") == true || vcodec == "h264") 2 else 0) +
-                (if (hasAudio()) 1 else 0)
-        }
-
-        private fun MediaFormat.telegramAudioScore(): Int {
-            return (if (ext == "m4a" || ext == "mp4") 1 else 0) +
-                (if (acodec?.startsWith("mp4a") == true || acodec == "aac") 1 else 0)
-        }
     }
 }
-
-private data class SelectedMedia(
-    val videoId: String,
-    val audioId: String?,
-    val height: Int,
-    val sizeBytes: Long,
-    val approximateSize: Boolean,
-)
-
-private data class FormatSize(
-    val bytes: Long,
-    val approximate: Boolean,
-)

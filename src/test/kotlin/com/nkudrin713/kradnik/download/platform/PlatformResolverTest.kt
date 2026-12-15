@@ -21,10 +21,10 @@ class PlatformResolverTest {
         val specs = testSourceRegistry().resolve("https://youtube.com/watch?v=id")
 
         assertEquals(OutputType.VIDEO, specs.primary.outputType)
-        assertEquals("youtube_h264_mobile_2gb", specs.primary.source.settings.presetName)
+        assertEquals("youtube_h264_mobile_2gb", specs.primary.source.presetName)
         assertEquals(OutputType.AUDIO, assertNotNull(specs.audio).outputType)
-        assertEquals("youtube_audio", specs.audio.source.settings.presetName)
-        assertEquals(listOf("--merge-output-format", "mp4"), specs.primary.source.settings.extraArgs)
+        assertEquals("youtube_audio", specs.audio.source.presetName)
+        assertEquals(listOf("--merge-output-format", "mp4"), specs.primary.source.requireExtractor().extraArgs)
     }
 
     @Test
@@ -74,7 +74,7 @@ class PlatformResolverTest {
 
         assertEquals("https://www.instagram.com/reel/abc/", specs.primary.source.ref.normalizedUrl)
         assertEquals(DownloadPlatform.INSTAGRAM, specs.primary.source.ref.platform)
-        assertEquals("instagram_mobile_video", specs.primary.source.settings.presetName)
-        assertEquals("instagram_audio", assertNotNull(specs.audio).source.settings.presetName)
+        assertEquals("instagram_mobile_video", specs.primary.source.presetName)
+        assertEquals("instagram_audio", assertNotNull(specs.audio).source.presetName)
     }
 }

@@ -10,7 +10,7 @@ import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
@@ -47,8 +47,8 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
                 ref,
                 cacheKeyPrefix,
                 OutputType.VIDEO,
-                DownloadSettings(
-                    presetName = "instagram_mobile_video",
+                presetName = "instagram_mobile_video",
+                extractor = ExtractorSettings(
                     formatSelector = "bv*[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
                         "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                         "b[height<=1280]/best",
@@ -59,7 +59,8 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
                 ref,
                 cacheKeyPrefix,
                 OutputType.AUDIO,
-                DownloadSettings("instagram_audio", YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
+                "instagram_audio",
+                ExtractorSettings(YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
             ),
         )
     }

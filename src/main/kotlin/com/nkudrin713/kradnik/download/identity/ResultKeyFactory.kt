@@ -2,14 +2,14 @@ package com.nkudrin713.kradnik.download.identity
 
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.video.TelegramVideoPolicy
 
 /** Existing cache identities. Menu identities are finalized only when creating a new job. */
 object ResultKeyFactory {
-    fun single(ref: SourceRef, identity: String, output: OutputType, settings: DownloadSettings): SinglePlan = SinglePlan(SourceRequest(ref, settings), output, source(identity, output, settings.presetName))
+    fun single(ref: SourceRef, identity: String, output: OutputType, presetName: String, extractor: ExtractorSettings? = null): SinglePlan = SinglePlan(SourceRequest(ref, presetName, extractor), output, source(identity, output, presetName))
 
     fun source(identity: String, output: OutputType, preset: String): String = "$identity:${output.dbValue}:$preset"
     fun choice(base: String, suffix: String): String = "$base:$suffix"

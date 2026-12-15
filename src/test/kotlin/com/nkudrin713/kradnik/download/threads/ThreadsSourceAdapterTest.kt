@@ -50,8 +50,8 @@ class ThreadsSourceAdapterTest {
 
         assertEquals(listOf("item-1", "item-2"), result.items.map { it.file.parent.fileName.toString() })
         for (position in 1..2) {
-            val args = source.settings.extraArgs + listOf("--playlist-items", position.toString())
-            val expected = source.copy(settings = source.settings.copy(extraArgs = args))
+            val args = source.requireExtractor().extraArgs + listOf("--playlist-items", position.toString())
+            val expected = source.copy(extractor = source.requireExtractor().copy(extraArgs = args))
             coVerify { ytDlp.download(expected, directory.resolve("item-$position"), any()) }
         }
     }

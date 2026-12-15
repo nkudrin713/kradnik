@@ -13,6 +13,7 @@ import io.mockk.mockk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class SavedSelectionTest {
     private fun enqueue(json: String): DownloadJob {
@@ -26,6 +27,28 @@ class SavedSelectionTest {
             is PlaylistPlan -> assertEquals(plan, job.spec)
         }
         return job
+    }
+
+    @Test
+    fun directPostSurvivesMenuAndJobStorageWithoutExtractorSettings() {
+        val job = enqueue(
+            """[{
+                "key":"post","label":"Post","available":true,"approximateSize":false,
+                "spec":{
+                    "originalUrl":"https://vk.com/wall-1_2","normalizedUrl":"https://vk.com/wall-1_2",
+                    "platform":"VK","outputType":"POST","cacheKey":"vk:wall:-1_2:post:vk_post:choice:post:vk_post",
+                    "presetName":"vk_post","formatSelector":"","extraArgs":[],"postText":"Text"
+                }
+            }]""",
+        )
+        val plan = job.singlePlan()
+        assertNull(plan.source.extractor)
+        assertEquals("Text", plan.postText)
+        assertEquals("vk_post", plan.source.presetName)
+        val saved = SavedPlan.from(plan)
+        assertEquals("", saved.formatSelector)
+        assertEquals(emptyList(), saved.extraArgs)
+        assertEquals(plan, saved.toPlan())
     }
 
     @Test
@@ -45,8 +68,8 @@ class SavedSelectionTest {
         assertEquals("legacy:post:post:v2:telegram-video-h264-v1", request.cacheKey)
         assertEquals("Line one\nLine two", request.postText)
         assertEquals(DownloadPlatform.VK, request.source.ref.platform)
-        assertEquals("saved-format", request.source.settings.formatSelector)
-        assertEquals(listOf("--no-playlist"), request.source.settings.extraArgs)
+        assertEquals("saved-format", request.source.requireExtractor().formatSelector)
+        assertEquals(listOf("--no-playlist"), request.source.requireExtractor().extraArgs)
     }
 
     @Test
@@ -72,6 +95,6 @@ class SavedSelectionTest {
         assertEquals("Saved", request.title)
         assertEquals(listOf(41, 43), request.entries.map { it.position })
         assertEquals(listOf("repeat", "repeat"), request.entries.map { it.sourceId })
-        assertEquals(listOf("-x", "--audio-quality", "96K"), request.source.settings.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "96K"), request.source.requireExtractor().extraArgs)
     }
 }

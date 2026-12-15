@@ -3,7 +3,7 @@ package com.nkudrin713.kradnik.ytdlp
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.process.Command
@@ -31,7 +31,7 @@ class YtDlpServiceTest {
     fun appliesRuntimeAudioQualityWithoutChangingSavedArguments(@TempDir directory: Path) = runTest {
         val initial = testRequest()
         val source = initial.copy(
-            settings = initial.settings.copy(extraArgs = listOf("-x", "--audio-quality", "96K", "--embed-metadata")),
+            extractor = initial.requireExtractor().copy(extraArgs = listOf("-x", "--audio-quality", "96K", "--embed-metadata")),
             audioQuality = "40K",
         )
         val file = directory.resolve("track.mp3").apply { writeText("audio") }
@@ -41,7 +41,7 @@ class YtDlpServiceTest {
         coVerify { processRunner.run(capture(command)) }
         assertEquals("40K", command.captured.args[command.captured.args.indexOf("--audio-quality") + 1])
         assertFalse("96K" in command.captured.args)
-        assertEquals(listOf("-x", "--audio-quality", "96K", "--embed-metadata"), source.settings.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "96K", "--embed-metadata"), source.requireExtractor().extraArgs)
     }
 
     @Test
@@ -656,7 +656,7 @@ class YtDlpServiceTest {
     @Test
     fun downloadFailureKeepsSafeDetailsFromVerboseOutput(@TempDir tempDir: Path) = runTest {
         val initial = youtubeRequest()
-        val request = initial.copy(settings = initial.settings.copy(formatSelector = "ba/bestaudio"))
+        val request = initial.copy(extractor = initial.requireExtractor().copy(formatSelector = "ba/bestaudio"))
         coEvery { processRunner.run(any()) } returns ProcessExecutionResult(
             timedOut = false,
             exitCode = 1,
@@ -746,7 +746,8 @@ class YtDlpServiceTest {
     private fun testRequest(): SourceRequest {
         return SourceRequest(
             SourceRef(DownloadPlatform.VK, "https://example.com", "https://example.com"),
-            DownloadSettings("test", "bv*+ba/b", listOf("--merge-output-format", "mp4")),
+            "test",
+            ExtractorSettings("bv*+ba/b", listOf("--merge-output-format", "mp4")),
         )
     }
 
@@ -758,7 +759,7 @@ class YtDlpServiceTest {
                 originalUrl = "https://youtube.com/watch?v=video-id",
                 normalizedUrl = "https://youtube.com/watch?v=video-id",
             ),
-            settings = initial.settings.copy(presetName = "youtube_h264_mobile_2gb"),
+            presetName = "youtube_h264_mobile_2gb",
         )
     }
 

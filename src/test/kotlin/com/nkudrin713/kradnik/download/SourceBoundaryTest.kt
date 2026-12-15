@@ -51,7 +51,6 @@ import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.single.PostHandler
 import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
-import com.nkudrin713.kradnik.download.source.DownloadSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
@@ -227,7 +226,7 @@ class SourceBoundaryTest {
         val collection = StandardMediaChoicePlanner(choices).videosOnly(source.spec, source.prepared.metadata, BotLanguage.EN, messages).single()
 
         assertEquals(listOf(MediaSelection.OriginalVideo, MediaSelection.Post("Text"), MediaSelection.VideoCollection), source.selections)
-        assertEquals(listOf("native-original", "native-post", "native-collection"), listOf(original, post, collection).map { it.spec.source.settings.presetName })
+        assertEquals(listOf("native-original", "native-post", "native-collection"), listOf(original, post, collection).map { it.spec.source.presetName })
         assertEquals("fixture:choice:post:native-post", post.spec.cacheKey)
         assertEquals("Text", (post.spec as SinglePlan).postText)
     }
@@ -276,7 +275,7 @@ class SourceBoundaryTest {
         val platform = DownloadPlatform.VK
         val source = mockk<SingleSourceAdapter>()
         every { source.platform } returns platform
-        val request = SourceRequest(SourceRef(platform, "https://fixture.test/video", "https://fixture.test/video"), DownloadSettings("native", "opaque"))
+        val request = SourceRequest(SourceRef(platform, "https://fixture.test/video", "https://fixture.test/video"), "native")
         val prepared = mockk<PreparedSource>()
         val file = DownloadedFile(directory.resolve("video.mp4"), 10)
         val plan = SinglePlan(request, OutputType.VIDEO, "key")
@@ -346,7 +345,7 @@ class SourceBoundaryTest {
         val spec = SinglePlan(
             source = SourceRequest(
                 SourceRef(platform, "https://fixture.test/post", "https://fixture.test/post"),
-                DownloadSettings("native", "opaque"),
+                "native",
             ),
             cacheKey = "fixture",
             outputType = OutputType.VIDEO,
@@ -362,15 +361,15 @@ class SourceBoundaryTest {
         override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan {
             selections += selection
             return when (selection) {
-                MediaSelection.OriginalVideo -> spec.copy(source = spec.source.copy(settings = spec.source.settings.copy(presetName = "native-original")))
+                MediaSelection.OriginalVideo -> spec.copy(source = spec.source.copy(presetName = "native-original"))
 
                 is MediaSelection.Post -> spec.copy(
-                    source = spec.source.copy(settings = spec.source.settings.copy(presetName = "native-post")),
+                    source = spec.source.copy(presetName = "native-post"),
                     outputType = OutputType.POST,
                     postText = selection.text,
                 )
 
-                MediaSelection.VideoCollection -> spec.copy(source = spec.source.copy(settings = spec.source.settings.copy(presetName = "native-collection")), outputType = OutputType.POST)
+                MediaSelection.VideoCollection -> spec.copy(source = spec.source.copy(presetName = "native-collection"), outputType = OutputType.POST)
 
                 else -> error("Unsupported fixture selection")
             }
@@ -393,7 +392,7 @@ class SourceBoundaryTest {
         override suspend fun playlist(url: String, audioQuality: String): PlaylistPlan {
             quality = audioQuality
             return PlaylistPlan(
-                source = SourceRequest(SourceRef(platform, url, url), DownloadSettings("fixture", "opaque")),
+                source = SourceRequest(SourceRef(platform, url, url), "fixture"),
                 cacheKey = "fixture-list",
                 entries = listOf(PlaylistAudioEntry(1, "item", "https://fixture.test/item", "Title", 60, platform)),
             )

@@ -195,7 +195,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
         label: String,
         sizeBytes: Long?,
         approximateSize: Boolean,
-        cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.settings.presetName),
+        cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.presetName),
         language: BotLanguage,
     ): DownloadChoiceOptionSnapshot {
         val tooLarge = sizeBytes != null && sizeBytes > uploadLimits.maxUploadBytes

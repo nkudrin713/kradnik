@@ -24,6 +24,7 @@ import com.nkudrin713.kradnik.download.single.CoverHandler
 import com.nkudrin713.kradnik.download.single.ImagesHandler
 import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
 import com.nkudrin713.kradnik.download.single.VideoHandler
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.telegram.TelegramFileSender
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.testSourceRegistry
@@ -369,8 +370,8 @@ class DownloadJobProcessorTest {
         val job = job(
             audioSelection.copy(
                 source = audioSelection.source.copy(
-                    settings = audioSelection.source.settings.copy(
-                        presetName = "legacy-preset",
+                    presetName = "legacy-preset",
+                    extractor = ExtractorSettings(
                         formatSelector = "legacy-format",
                         extraArgs = listOf("-x", "--audio-quality", "40K"),
                     ),
@@ -388,7 +389,7 @@ class DownloadJobProcessorTest {
         coVerify { engine.download(savedSpec, prepared, any()) }
         verify { jobs.complete(job.id, "file") }
         assertEquals("existing:telegram-video-h264-v1", job.spec.cacheKey)
-        assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.settings.extraArgs)
+        assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.requireExtractor().extraArgs)
     }
 
     @Test

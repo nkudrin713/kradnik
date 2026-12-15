@@ -7,7 +7,7 @@ import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -248,7 +248,8 @@ class TelegramSenderTest {
             spec = SinglePlan(
                 source = SourceRequest(
                     SourceRef(DownloadPlatform.YOUTUBE, "https://example.com/video", "https://example.com/video"),
-                    DownloadSettings("video_720", "22"),
+                    "video_720",
+                    ExtractorSettings("22"),
                 ),
                 cacheKey = "cache",
                 outputType = OutputType.VIDEO,

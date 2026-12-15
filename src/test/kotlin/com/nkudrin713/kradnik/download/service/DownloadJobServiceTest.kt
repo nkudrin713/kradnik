@@ -8,7 +8,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import io.mockk.every
@@ -43,9 +43,9 @@ class DownloadJobServiceTest {
         assertEquals("cache-key", actual.spec.cacheKey)
         assertEquals(OutputType.AUDIO, actual.spec.outputType)
         assertEquals(DownloadPlatform.YOUTUBE, actual.spec.source.ref.platform)
-        assertEquals("preset", actual.spec.source.settings.presetName)
-        assertEquals("format", actual.spec.source.settings.formatSelector)
-        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.settings.extraArgs)
+        assertEquals("preset", actual.spec.source.presetName)
+        assertEquals("format", actual.spec.source.requireExtractor().formatSelector)
+        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.spec.source.requireExtractor().extraArgs)
         assertEquals("Post text", created.singlePlan().postText)
         assertEquals(MessageAddress.Chat(2, 10), actual.statusAddress)
     }
@@ -68,8 +68,8 @@ class DownloadJobServiceTest {
             val created = requireNotNull(service.createJob(command))
             assertEquals(key, created.spec.cacheKey)
             assertEquals("cache-key", command.spec.cacheKey)
-            assertEquals(command.spec.source.settings.formatSelector, created.spec.source.settings.formatSelector)
-            assertEquals(command.spec.source.settings.extraArgs, created.spec.source.settings.extraArgs)
+            assertEquals(command.spec.source.requireExtractor().formatSelector, created.spec.source.requireExtractor().formatSelector)
+            assertEquals(command.spec.source.requireExtractor().extraArgs, created.spec.source.requireExtractor().extraArgs)
         }
     }
 
@@ -92,7 +92,8 @@ class DownloadJobServiceTest {
             spec = SinglePlan(
                 source = SourceRequest(
                     SourceRef(DownloadPlatform.YOUTUBE, "https://example.com/raw", "https://example.com/normalized"),
-                    DownloadSettings("preset", "format", listOf("-x", "--audio-format", "mp3")),
+                    "preset",
+                    ExtractorSettings("format", listOf("-x", "--audio-format", "mp3")),
                 ),
                 cacheKey = "cache-key",
                 outputType = OutputType.AUDIO,

@@ -93,12 +93,12 @@ class YtDlpService(
     }
 
     /**
-     * Extracts metadata for [SourceRequest.settings.formatSelector], including selected-format data used by preflight checks.
+     * Extracts metadata for the saved format selector, including selected-format data used by preflight checks.
      * Disables playlist expansion and applies the metadata timeout without downloading media.
      * Process failures and empty or truncated output are rejected before JSON parsing.
      */
     suspend fun extractMetadata(spec: SourceRequest, options: List<String> = emptyList()): YtDlpMetadataDto {
-        return extractMetadata(spec, spec.settings.formatSelector, options)
+        return extractMetadata(spec, spec.requireExtractor().formatSelector, options)
     }
 
     /**
@@ -149,7 +149,7 @@ class YtDlpService(
         )
     }
 
-    suspend fun extractPostMetadata(spec: SourceRequest, options: List<String> = emptyList(), formatSelector: String? = spec.settings.formatSelector): YtDlpMetadataDto {
+    suspend fun extractPostMetadata(spec: SourceRequest, options: List<String> = emptyList(), formatSelector: String? = spec.requireExtractor().formatSelector): YtDlpMetadataDto {
         return readMetadata(
             YtDlpCommand(
                 args = buildList {
@@ -216,11 +216,12 @@ class YtDlpService(
         outputDir: Path,
         options: List<String> = emptyList(),
     ): DownloadedFile {
+        val settings = spec.requireExtractor()
         val args = buildList {
             add(NO_PLAYLIST)
             add(NO_RESTRICT_FILENAMES)
             add(FORMAT)
-            add(spec.settings.formatSelector)
+            add(settings.formatSelector)
             add(OUTPUT)
             add(TITLE_EXT)
             if (uploadLimits.localMode) {
@@ -230,7 +231,7 @@ class YtDlpService(
             add(PRINT)
             add(FINAL_FILEPATH)
             addAll(options)
-            addAll(spec.audioQuality?.let { YtDlpPresets.withAudioQuality(spec.settings.extraArgs, it) } ?: spec.settings.extraArgs)
+            addAll(spec.audioQuality?.let { YtDlpPresets.withAudioQuality(settings.extraArgs, it) } ?: settings.extraArgs)
             add(spec.ref.originalUrl)
         }
 

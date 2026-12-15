@@ -5,7 +5,7 @@ import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import java.math.BigDecimal
@@ -391,7 +391,8 @@ class DownloadPreflightServiceTest {
         return SinglePlan(
             source = SourceRequest(
                 SourceRef(DownloadPlatform.YOUTUBE, "https://example.com", "https://example.com"),
-                DownloadSettings("preset", "format", extraArgs),
+                "preset",
+                ExtractorSettings("format", extraArgs),
             ),
             cacheKey = "video",
             outputType = outputType,

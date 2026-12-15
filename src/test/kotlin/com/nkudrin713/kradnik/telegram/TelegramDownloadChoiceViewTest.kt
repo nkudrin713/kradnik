@@ -7,7 +7,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -152,7 +152,7 @@ class TelegramDownloadChoiceViewTest {
             available = true,
             unavailableReason = null,
             spec = SinglePlan(
-                source = SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, URL, URL), DownloadSettings(key, "best")),
+                source = SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, URL, URL), key, ExtractorSettings("best")),
                 cacheKey = "cache:$key",
                 outputType = when (key) {
                     "audio" -> OutputType.AUDIO

@@ -9,7 +9,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 
@@ -32,7 +32,8 @@ internal data class SavedPlan(
     fun toPlan(): DownloadPlan {
         val source = SourceRequest(
             SourceRef(platform, originalUrl, normalizedUrl),
-            DownloadSettings(presetName, formatSelector, extraArgs),
+            presetName,
+            if (formatSelector.isEmpty() && extraArgs.isEmpty()) null else ExtractorSettings(formatSelector, extraArgs),
         )
         return when (workloadType) {
             DownloadWorkloadType.SINGLE -> SinglePlan(source, outputType, cacheKey, postText)
@@ -57,9 +58,9 @@ internal data class SavedPlan(
                 cacheKey = value.cacheKey,
                 outputType = value.outputType,
                 platform = value.source.ref.platform,
-                formatSelector = value.source.settings.formatSelector,
-                extraArgs = value.source.settings.extraArgs,
-                presetName = value.source.settings.presetName,
+                formatSelector = value.source.extractor?.formatSelector.orEmpty(),
+                extraArgs = value.source.extractor?.extraArgs.orEmpty(),
+                presetName = value.source.presetName,
                 postText = (value as? SinglePlan)?.postText,
                 workloadType = value.workloadType,
                 playlistDeliveryMode = playlist?.deliveryMode ?: PlaylistDeliveryMode.AUDIO_MESSAGES,

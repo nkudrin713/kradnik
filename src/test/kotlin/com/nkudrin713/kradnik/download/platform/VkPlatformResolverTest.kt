@@ -51,13 +51,13 @@ class VkPlatformResolverTest {
         assertEquals("https://vk.com/video-123_456", actual.source.ref.normalizedUrl)
         assertEquals(OutputType.VIDEO, actual.outputType)
         assertEquals(DownloadPlatform.VK, actual.source.ref.platform)
-        assertEquals(VK_VIDEO_PRESET, actual.source.settings.presetName)
-        assertEquals(listOf("--merge-output-format", "mp4"), actual.source.settings.extraArgs)
+        assertEquals(VK_VIDEO_PRESET, actual.source.presetName)
+        assertEquals(listOf("--merge-output-format", "mp4"), actual.source.requireExtractor().extraArgs)
         assertEquals(
             "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/" +
                 "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                 "b[height<=1280]/best",
-            actual.source.settings.formatSelector,
+            actual.source.requireExtractor().formatSelector,
         )
     }
 
@@ -68,9 +68,9 @@ class VkPlatformResolverTest {
         assertEquals("https://vk.com/clip30014565_456240946", actual.source.ref.normalizedUrl)
         assertEquals(OutputType.AUDIO, actual.outputType)
         assertEquals(DownloadPlatform.VK, actual.source.ref.platform)
-        assertEquals(VK_AUDIO_PRESET, actual.source.settings.presetName)
-        assertEquals("ba/bestaudio/best", actual.source.settings.formatSelector)
-        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.source.settings.extraArgs)
+        assertEquals(VK_AUDIO_PRESET, actual.source.presetName)
+        assertEquals("ba/bestaudio/best", actual.source.requireExtractor().formatSelector)
+        assertEquals(listOf("-x", "--audio-format", "mp3"), actual.source.requireExtractor().extraArgs)
     }
 
     @Test

@@ -13,7 +13,7 @@ import com.nkudrin713.kradnik.download.http.HttpMediaDownloader
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PostSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
@@ -50,7 +50,7 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
         val media = parseVkMediaUrl(url)
         val ref = SourceRef(platform, media.original, media.normalized)
         if (media.type == "wall") {
-            val spec = ResultKeyFactory.single(ref, "vk:wall:${media.id}", OutputType.POST, DownloadSettings("vk_post", "best"))
+            val spec = ResultKeyFactory.single(ref, "vk:wall:${media.id}", OutputType.POST, "vk_post")
             return PlatformDownloadSpecs(spec)
         }
 
@@ -60,8 +60,8 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
                 ref,
                 cacheKeyPrefix,
                 OutputType.VIDEO,
-                DownloadSettings(
-                    presetName = VK_VIDEO_PRESET,
+                presetName = VK_VIDEO_PRESET,
+                extractor = ExtractorSettings(
                     formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/" +
                         "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                         "b[height<=1280]/best",
@@ -72,7 +72,8 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
                 ref,
                 cacheKeyPrefix,
                 OutputType.AUDIO,
-                DownloadSettings(VK_AUDIO_PRESET, YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
+                VK_AUDIO_PRESET,
+                ExtractorSettings(YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
             ),
         )
     }

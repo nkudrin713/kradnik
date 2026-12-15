@@ -10,6 +10,7 @@ import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,10 +44,10 @@ class DownloadRequestMapperTest {
         )
         val spec = options.single().spec
         val request = spec as SinglePlan
-        assertEquals("old-video+old-audio", request.source.settings.formatSelector)
-        assertEquals(listOf("--merge-output-format", "mp4"), request.source.settings.extraArgs)
+        assertEquals("old-video+old-audio", request.source.requireExtractor().formatSelector)
+        assertEquals(listOf("--merge-output-format", "mp4"), request.source.requireExtractor().extraArgs)
         assertEquals("https://vk.com/video-1_2?context=old", request.source.ref.originalUrl)
-        assertEquals("old-preset", request.source.settings.presetName)
+        assertEquals("old-preset", request.source.presetName)
         assertEquals("legacy-video", request.cacheKey)
         assertEquals("legacy-video:telegram-video-h264-v1", ResultKeyFactory.forNewJob(spec.cacheKey, spec.outputType))
     }
@@ -58,7 +59,7 @@ class DownloadRequestMapperTest {
             recipient = JobRecipient(0, 0),
             spec = testSpec().copy(
                 source = testSpec().source.copy(
-                    settings = testSpec().source.settings.copy(formatSelector = "old-format", extraArgs = listOf("--audio-quality", "40K", "--embed-metadata")),
+                    extractor = ExtractorSettings(formatSelector = "old-format", extraArgs = listOf("--audio-quality", "40K", "--embed-metadata")),
                 ),
                 cacheKey = "legacy:telegram-video-h264-v1",
                 postText = "Saved description",
@@ -69,10 +70,10 @@ class DownloadRequestMapperTest {
         assertEquals(job.spec.cacheKey, request.cacheKey)
         assertEquals(job.spec.cacheKey, adjusted.cacheKey)
         assertEquals("Saved description", request.postText)
-        assertEquals("old-format", adjusted.source.settings.formatSelector)
+        assertEquals("old-format", adjusted.source.requireExtractor().formatSelector)
         assertEquals("96K", adjusted.source.audioQuality)
-        assertEquals(job.spec.source.settings.extraArgs, adjusted.source.settings.extraArgs)
-        assertEquals(listOf("--audio-quality", "40K", "--embed-metadata"), job.spec.source.settings.extraArgs)
+        assertEquals(job.spec.source.requireExtractor().extraArgs, adjusted.source.requireExtractor().extraArgs)
+        assertEquals(listOf("--audio-quality", "40K", "--embed-metadata"), job.spec.source.requireExtractor().extraArgs)
     }
 
     @Test
@@ -83,8 +84,8 @@ class DownloadRequestMapperTest {
                 recipient = JobRecipient(0, 0),
                 spec = PlaylistPlan(
                     source = testSpec().source.copy(
-                        settings = testSpec().source.settings.copy(
-                            presetName = "saved-preset",
+                        presetName = "saved-preset",
+                        extractor = ExtractorSettings(
                             formatSelector = "saved-format",
                             extraArgs = listOf("-x", "--audio-format", "mp3", "--audio-quality", quality),
                         ),
@@ -94,9 +95,9 @@ class DownloadRequestMapperTest {
                 ),
             )
             val request = job.playlistPlan()
-            assertEquals(job.spec.source.settings.formatSelector, request.itemSource?.settings?.formatSelector)
-            assertEquals(job.spec.source.settings.extraArgs, request.itemSource?.settings?.extraArgs)
-            assertEquals(job.spec.source.settings.presetName, request.itemSource?.settings?.presetName)
+            assertEquals(job.spec.source.requireExtractor().formatSelector, request.itemSource?.extractor?.formatSelector)
+            assertEquals(job.spec.source.requireExtractor().extraArgs, request.itemSource?.extractor?.extraArgs)
+            assertEquals(job.spec.source.presetName, request.itemSource?.presetName)
         }
     }
 

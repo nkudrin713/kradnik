@@ -19,7 +19,7 @@ import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.CoverHandler
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.download.vk.VkSourceAdapter
@@ -194,7 +194,8 @@ class SourceRegistryTest {
     ): SinglePlan {
         val source = SourceRequest(
             SourceRef(platform, "https://example.com/video", "https://example.com/video"),
-            DownloadSettings("preset", "format"),
+            "preset",
+            ExtractorSettings("format"),
         )
         return SinglePlan(source, outputType, "key")
     }

@@ -12,7 +12,7 @@ import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -259,7 +259,7 @@ class DownloadChoiceHandlerTest {
             available = true,
             unavailableReason = null,
             spec = SinglePlan(
-                source = SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, URL, URL), DownloadSettings("video_720", "22")),
+                source = SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, URL, URL), "video_720", ExtractorSettings("22")),
                 cacheKey = "cache:720",
                 outputType = OutputType.VIDEO,
             ),

@@ -237,7 +237,7 @@ class PlaylistJobProcessorTest {
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {
             val spec = firstArg<com.nkudrin713.kradnik.download.source.SourceRequest>()
-            assertEquals(listOf("--audio-quality", "96K"), spec.settings.extraArgs.drop(3).take(2))
+            assertEquals(listOf("--audio-quality", "96K"), spec.requireExtractor().extraArgs.drop(3).take(2))
             val path = Files.write(secondArg<Path>().resolve("track.mp3"), byteArrayOf(1))
             DownloadedFile(path, 1)
         }

@@ -1,7 +1,7 @@
 package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import io.mockk.every
@@ -28,7 +28,8 @@ class JpaJobStoreTest {
     fun playlistCacheUsesTheSavedEncodingWithoutRebuildingSourceSettings() {
         val source = SourceRequest(
             SourceRef(DownloadPlatform.YOUTUBE, "url", "normalized"),
-            DownloadSettings("saved-preset", "saved-format", listOf("--saved-arg", "value")),
+            "saved-preset",
+            ExtractorSettings("saved-format", listOf("--saved-arg", "value")),
         )
         every { repository.findCachedPlaylistFile("entry", "saved-preset", "saved-format", "[\"--saved-arg\",\"value\"]") } returns "cached-audio"
 

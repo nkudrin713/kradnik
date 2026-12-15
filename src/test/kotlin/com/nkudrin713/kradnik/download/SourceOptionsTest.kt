@@ -49,7 +49,7 @@ class SourceOptionsTest {
         assertFalse("-f" in commands.first().args)
         assertTrue("--flat-playlist" in commands[2].args)
         for (command in listOf(commands[1], commands.last())) {
-            assertEquals(request.source.settings.formatSelector, command.args[command.args.indexOf("-f") + 1])
+            assertEquals(request.source.requireExtractor().formatSelector, command.args[command.args.indexOf("-f") + 1])
         }
         assertTrue(commands.all { "youtube:player_client=default" in it.args && "youtubepot-bgutilhttp:base_url=http://provider:4416" in it.args })
         assertTrue(commands.none { "--plugin-dirs" in it.args })
@@ -106,7 +106,7 @@ class SourceOptionsTest {
         val url = "https://youtu.be/video"
         val request = requireNotNull(adapter.resolve(url).audio)
         val legacy = request.copy(
-            source = request.source.copy(settings = request.source.settings.copy(presetName = "default_audio", extraArgs = listOf("-x", "--audio-format", "mp3"))),
+            source = request.source.copy(presetName = "default_audio", extractor = request.source.requireExtractor().copy(extraArgs = listOf("-x", "--audio-format", "mp3"))),
         )
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
@@ -136,7 +136,7 @@ class SourceOptionsTest {
             ProcessExecutionResult(stderr = "ERROR: Requested format is not available.", timedOut = false, exitCode = 1)
         }
 
-        val withoutExtractFlag = request.copy(source = request.source.copy(settings = request.source.settings.copy(extraArgs = emptyList())))
+        val withoutExtractFlag = request.copy(source = request.source.copy(extractor = request.source.requireExtractor().copy(extraArgs = emptyList())))
         val failure = assertFailsWith<YtDlpException> { adapter.prepare(withoutExtractFlag) }
         assertTrue(failure.message.orEmpty().contains("client=default"))
         assertTrue(commands.single().args.none { it.startsWith("youtubepot-bgutilhttp:") })
@@ -165,7 +165,7 @@ class SourceOptionsTest {
         assertFalse("-f" in commands.single().args)
         val prepared = adapter.prepare(request)
         assertEquals(2, commands.size)
-        assertEquals(request.source.settings.formatSelector, commands.last().args[commands.last().args.indexOf("-f") + 1])
+        assertEquals(request.source.requireExtractor().formatSelector, commands.last().args[commands.last().args.indexOf("-f") + 1])
         assertEquals(catalog.post, prepared.post)
         val file = directory.resolve("video.mp4").apply { writeText("video") }
         coEvery { runner.run(any()) } answers {

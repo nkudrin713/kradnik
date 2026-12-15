@@ -5,7 +5,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.repository.DownloadChoiceOptionsJsonConverter
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import kotlin.test.Test
@@ -58,7 +58,8 @@ class PlaylistChoiceCompatibilityTest {
         spec = PlaylistPlan(
             source = SourceRequest(
                 SourceRef(DownloadPlatform.YOUTUBE, "https://youtube.com/playlist?list=PL1", "https://youtube.com/playlist?list=PL1"),
-                DownloadSettings("playlist", "bestaudio"),
+                "playlist",
+                ExtractorSettings("bestaudio"),
             ),
             cacheKey = "playlist:zip",
             deliveryMode = PlaylistDeliveryMode.ZIP,

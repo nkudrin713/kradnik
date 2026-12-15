@@ -16,7 +16,7 @@ import com.nkudrin713.kradnik.download.platform.PlatformAvailability
 import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.SourcePost
@@ -45,6 +45,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -86,6 +87,7 @@ class DownloadChoicePlannerTest {
 
         assertEquals("post", option.key)
         assertEquals("Пост целиком", option.label)
+        assertNull(option.spec.source.extractor)
         assertEquals(specs.primary.copy(postText = "Post text", cacheKey = "vk:wall:-1_2:post:vk_post:choice:post:vk_post"), option.spec)
     }
 
@@ -101,6 +103,7 @@ class DownloadChoicePlannerTest {
         val options = planner.plan(url).options
 
         assertEquals(listOf("video_original", "video_480", "audio", "cover"), options.map { it.key })
+        assertNull(options.single { it.key == "cover" }.spec.source.extractor)
         assertEquals(listOf(OutputType.VIDEO, OutputType.VIDEO, OutputType.AUDIO, OutputType.COVER), options.map { it.spec.outputType })
         assertTrue(options.all { it.spec.source.ref.platform == DownloadPlatform.VK })
     }
@@ -245,10 +248,10 @@ class DownloadChoicePlannerTest {
         )
         val original = actual.options.first()
         assertEquals("Оригинал · 1440p", original.label)
-        assertEquals("v1440+a1", original.spec.source.settings.formatSelector)
+        assertEquals("v1440+a1", original.spec.source.requireExtractor().formatSelector)
         assertEquals(620_000_000, original.sizeBytes)
         assertFalse(original.approximateSize)
-        assertEquals("v720+a1", actual.options.first { it.key == "video_720" }.spec.source.settings.formatSelector)
+        assertEquals("v720+a1", actual.options.first { it.key == "video_720" }.spec.source.requireExtractor().formatSelector)
         assertTrue(actual.options.first { it.key == "audio" }.approximateSize)
         assertEquals(OutputType.COVER, actual.options.last().spec.outputType)
         assertEquals(DownloadPlatform.YOUTUBE, actual.options.last().spec.source.ref.platform)
@@ -283,7 +286,7 @@ class DownloadChoicePlannerTest {
 
         val options = planner.plan(URL, BotLanguage.EN).options.filter { it.spec.outputType == OutputType.VIDEO }
 
-        assertEquals(listOf("399+140-1", "788+140-1"), options.map { it.spec.source.settings.formatSelector })
+        assertEquals(listOf("399+140-1", "788+140-1"), options.map { it.spec.source.requireExtractor().formatSelector })
         assertEquals(5_969_915L, options.last().sizeBytes)
         assertTrue(options.all { ":audio-language:v1:" in it.spec.cacheKey })
     }
@@ -331,7 +334,7 @@ class DownloadChoicePlannerTest {
             actual.options.map { it.key },
         )
         assertEquals("Оригинал · 720p", actual.options.first().label)
-        assertEquals("v720+a1", actual.options.first().spec.source.settings.formatSelector)
+        assertEquals("v720+a1", actual.options.first().spec.source.requireExtractor().formatSelector)
     }
 
     @Test
@@ -427,7 +430,7 @@ class DownloadChoicePlannerTest {
         assertEquals(listOf("post"), actual.options.map { it.key })
         assertEquals("Пост целиком", actual.options.single().label)
         assertEquals(OutputType.POST, actual.options.single().spec.outputType)
-        assertEquals("instagram_post", actual.options.single().spec.source.settings.presetName)
+        assertEquals("instagram_post", actual.options.single().spec.source.presetName)
         assertEquals("Post text", (actual.options.single().spec as SinglePlan).postText)
         assertEquals("owner", actual.mediaInfo.authorUsername)
     }
@@ -495,8 +498,8 @@ class DownloadChoicePlannerTest {
         return SinglePlan(
             source = SourceRequest(
                 SourceRef(DownloadPlatform.YOUTUBE, URL, URL),
-                DownloadSettings(
-                    presetName = preset,
+                presetName = preset,
+                extractor = ExtractorSettings(
                     formatSelector = if (outputType == OutputType.AUDIO) "ba" else "best",
                     extraArgs = if (outputType == OutputType.AUDIO) {
                         listOf("-x", "--audio-format", "mp3")
@@ -514,7 +517,7 @@ class DownloadChoicePlannerTest {
         val preset = if (outputType == OutputType.AUDIO) "instagram_audio" else "instagram_mobile_video"
         val instagram = source.copy(
             ref = source.ref.copy(platform = DownloadPlatform.INSTAGRAM),
-            settings = source.settings.copy(presetName = preset),
+            presetName = preset,
         )
         return copy(source = instagram)
     }

@@ -10,7 +10,7 @@ import com.nkudrin713.kradnik.download.identity.extractQueryParameter
 import com.nkudrin713.kradnik.download.identity.parseUrlOrNull
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
-import com.nkudrin713.kradnik.download.source.DownloadSettings
+import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.download.source.PreparedSource
@@ -56,8 +56,8 @@ class YouTubeSourceAdapter(
                 ref,
                 "youtube:video:${media.id}",
                 OutputType.VIDEO,
-                DownloadSettings(
-                    presetName = "youtube_h264_mobile_2gb",
+                presetName = "youtube_h264_mobile_2gb",
+                extractor = ExtractorSettings(
                     formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/" +
                         "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
                         "b[height<=1280]/best",
@@ -68,7 +68,8 @@ class YouTubeSourceAdapter(
                 ref,
                 "youtube:video:${media.id}",
                 OutputType.AUDIO,
-                DownloadSettings("youtube_audio", YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.TAGGED_MP3_ARGS),
+                "youtube_audio",
+                ExtractorSettings(YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.TAGGED_MP3_ARGS),
             ),
         )
     }
@@ -105,8 +106,8 @@ class YouTubeSourceAdapter(
         return PlaylistPlan(
             source = SourceRequest(
                 SourceRef(platform, original, "https://www.youtube.com/playlist?list=$id"),
-                DownloadSettings(
-                    presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
+                presetName = "youtube_playlist_audio_${audioQuality.removeSuffix("K")}",
+                extractor = ExtractorSettings(
                     formatSelector = YtDlpPresets.AUDIO_FORMAT,
                     extraArgs = YtDlpPresets.playlistAudioArgs(audioQuality),
                 ),
@@ -120,7 +121,7 @@ class YouTubeSourceAdapter(
     override fun playlistItemUrl(entry: PlaylistAudioEntry): String = "https://www.youtube.com/watch?v=" + URLEncoder.encode(entry.sourceId, StandardCharsets.UTF_8)
 
     override fun playlistItemCacheKey(entry: PlaylistAudioEntry, source: SourceRequest?): String {
-        val args = source?.settings?.extraArgs ?: YtDlpPresets.playlistAudioArgs("96K")
+        val args = source?.extractor?.extraArgs ?: YtDlpPresets.playlistAudioArgs("96K")
         val quality = args.getOrNull(args.indexOf("--audio-quality") + 1)?.takeIf { "--audio-quality" in args } ?: "96K"
         return if (quality == "96K") {
             ResultKeyFactory.choice(ResultKeyFactory.source("youtube:video:${entry.sourceId}", OutputType.AUDIO, "youtube_audio"), ResultKeyFactory.audioSuffix("96K"))
@@ -131,12 +132,12 @@ class YouTubeSourceAdapter(
 
     override suspend fun downloadPlaylistItem(entry: PlaylistAudioEntry, directory: Path, source: SourceRequest?): DownloadedFile {
         val ref = SourceRef(platform, entry.url, "https://www.youtube.com/watch?v=${entry.sourceId}")
-        val saved = source?.settings ?: DownloadSettings("youtube_audio", YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"))
+        val saved = source?.extractor ?: ExtractorSettings(YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"))
         val settings = when (saved.formatSelector) {
             YtDlpPresets.AUDIO_FORMAT, "ba", "bestaudio" -> saved.copy(formatSelector = YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK)
             else -> saved
         }
-        return ytDlp.download(SourceRequest(ref, settings, source?.audioQuality), directory, sourceOptions(audio = true))
+        return ytDlp.download(SourceRequest(ref, source?.presetName ?: "youtube_audio", settings, source?.audioQuality), directory, sourceOptions(audio = true))
     }
 
     private fun sourceOptions(audio: Boolean = false): List<String> = buildList {

@@ -34,5 +34,5 @@ data class PlaylistPlan(
     override val outputType get() = OutputType.AUDIO
 
     /** Jobs saved before per-playlist encoding settings use the source's legacy defaults. */
-    val itemSource get() = source.takeIf { it.settings.formatSelector.isNotBlank() }
+    val itemSource get() = source.takeIf { !it.extractor?.formatSelector.isNullOrBlank() }
 }

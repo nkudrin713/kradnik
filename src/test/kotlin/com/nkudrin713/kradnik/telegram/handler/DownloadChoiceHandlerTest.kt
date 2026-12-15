@@ -17,6 +17,7 @@ import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
+import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
 import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
@@ -24,10 +25,6 @@ import com.nkudrin713.kradnik.telegram.TelegramDownloadStarter
 import com.nkudrin713.kradnik.telegram.TelegramSender
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
-import com.pengrad.telegrambot.model.CallbackQuery
-import com.pengrad.telegrambot.model.Chat
-import com.pengrad.telegrambot.model.User
-import com.pengrad.telegrambot.model.message.MaybeInaccessibleMessage
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -61,7 +58,7 @@ class DownloadChoiceHandlerTest {
         every { sessionService.release(token) } just runs
         every { telegramSender.answerCallback("callback-id", telegramMessages().text(BotLanguage.RU, MessageKey.ERROR_PLATFORM_DISABLED, "YouTube"), true) } just runs
 
-        handler.handle(callbackQuery(userId = 300), 1000)
+        choose(userId = 300)
 
         verify { sessionService.release(token) }
         verify(exactly = 0) { telegramSender.deleteMessage(any(), any()) }
@@ -74,7 +71,7 @@ class DownloadChoiceHandlerTest {
         every { sessionService.select(any()) } returns DownloadChoiceSelection.Retry(selection.session, "https://youtu.be/last")
         every { telegramSender.answerCallback("callback-id", null, false) } just runs
 
-        handler.handle(callbackQuery(userId = 300, callbackData = DownloadChoiceCallback.encode(token, REPEAT_LAST_OPTION_KEY)), 1000)
+        choose(userId = 300, key = REPEAT_LAST_OPTION_KEY)
 
         verify {
             coordinator.prepareAgain(
@@ -86,13 +83,6 @@ class DownloadChoiceHandlerTest {
     }
 
     @Test
-    fun ignoresUnrelatedCallbacks() {
-        handler.handle(callbackQuery(userId = 300, callbackData = "mode:video"), 1000)
-
-        verify(exactly = 0) { sessionService.select(any()) }
-    }
-
-    @Test
     fun startsSelectedDownloadAndDeletesMenu() {
         val selection = readySelection()
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
@@ -101,7 +91,7 @@ class DownloadChoiceHandlerTest {
         every { telegramSender.answerCallback("callback-id", "✅ Выбрано: 720p", false) } just runs
         every { telegramSender.deleteMessage(100, 500) } just runs
 
-        handler.handle(callbackQuery(userId = 300), 1000)
+        choose(userId = 300)
 
         verify {
             starter.start(
@@ -124,13 +114,7 @@ class DownloadChoiceHandlerTest {
         every { telegramSender.answerCallback("callback-id", null, false) } just runs
         every { telegramSender.deleteMessage(100, 500) } just runs
 
-        handler.handle(
-            callbackQuery(
-                userId = 300,
-                callbackData = DownloadChoiceCallback.encode(token, CANCEL_OPTION_KEY),
-            ),
-            1000,
-        )
+        choose(300, CANCEL_OPTION_KEY)
 
         verify { telegramSender.deleteMessage(100, 500) }
         verify(exactly = 0) { sessionService.select(any()) }
@@ -143,7 +127,7 @@ class DownloadChoiceHandlerTest {
         every { sessionService.select(any()) } returns DownloadChoiceSelection.NotOwner
         every { telegramSender.answerCallback("callback-id", "🔒 Это меню другого пользователя", true) } just runs
 
-        handler.handle(callbackQuery(userId = 301), 1000)
+        choose(userId = 301)
 
         verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { telegramSender.deleteMessage(any(), any()) }
@@ -160,7 +144,7 @@ class DownloadChoiceHandlerTest {
         every { starter.start(any(), any(), any(), any(), any(), any(), any()) } just runs
         every { telegramSender.answerCallback("callback-id", "✅ Выбрано: 720p", false) } just runs
 
-        handler.handle(callbackQuery(userId = 300, inlineMessageId = "inline-message"), 1000)
+        choose(userId = 300, inlineMessageId = "inline-message")
 
         verify {
             starter.start(
@@ -200,14 +184,7 @@ class DownloadChoiceHandlerTest {
             )
         } just runs
 
-        handler.handle(
-            callbackQuery(
-                userId = 300,
-                callbackData = DownloadChoiceCallback.encode(token, "images"),
-                inlineMessageId = "inline-message",
-            ),
-            1000,
-        )
+        choose(300, "images", "inline-message")
 
         verify { sessionService.release(token) }
         verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
@@ -237,14 +214,7 @@ class DownloadChoiceHandlerTest {
             )
         } just runs
 
-        handler.handle(
-            callbackQuery(
-                userId = 300,
-                callbackData = DownloadChoiceCallback.encode(token, "post"),
-                inlineMessageId = "inline-message",
-            ),
-            1000,
-        )
+        choose(300, "post", "inline-message")
 
         verify { sessionService.release(token) }
         verify(exactly = 0) { starter.start(any(), any(), any(), any(), any(), any(), any()) }
@@ -280,26 +250,10 @@ class DownloadChoiceHandlerTest {
         )
     }
 
-    private fun callbackQuery(
-        userId: Long,
-        callbackData: String = DownloadChoiceCallback.encode(token, "video_720"),
-        inlineMessageId: String? = null,
-    ): CallbackQuery {
-        val message = mockk<MaybeInaccessibleMessage> {
-            every { chat() } returns mockk<Chat> { every { id() } returns 100 }
-            every { messageId() } returns 500
-        }
-        val user = mockk<User> {
-            every { id() } returns userId
-            every { languageCode() } returns "ru"
-        }
-        return mockk {
-            every { id() } returns "callback-id"
-            every { data() } returns callbackData
-            every { from() } returns user
-            every { inlineMessageId() } returns inlineMessageId
-            every { maybeInaccessibleMessage() } returns if (inlineMessageId == null) message else null
-        }
+    private fun choose(userId: Long, key: String = "video_720", inlineMessageId: String? = null) {
+        val address = inlineMessageId?.let(MessageAddress::Inline) ?: MessageAddress.Chat(100, 500)
+        handler.handle(CallbackContext("callback-id", userId, 1000, address), DownloadChoiceCallback(token, key))
+        verify(exactly = 1) { telegramSender.answerCallback("callback-id", any(), any()) }
     }
 
     private companion object {

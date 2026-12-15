@@ -1,15 +1,26 @@
 package com.nkudrin713.kradnik.telegram.handler
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
+import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
+import com.nkudrin713.kradnik.telegram.CallbackContext
+import com.nkudrin713.kradnik.telegram.DOWNLOAD_CALLBACK_PREFIX
+import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
+import com.nkudrin713.kradnik.telegram.DownloadJobAction
+import com.nkudrin713.kradnik.telegram.DownloadJobCallback
+import com.nkudrin713.kradnik.telegram.JOB_CALLBACK_PREFIX
+import com.nkudrin713.kradnik.telegram.LANGUAGE_CALLBACK_PREFIX
 import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
 import com.nkudrin713.kradnik.telegram.TelegramDonationSender
 import com.nkudrin713.kradnik.telegram.TelegramLanguageSelector
 import com.nkudrin713.kradnik.telegram.TelegramSender
 import com.nkudrin713.kradnik.telegram.UserActivity
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
+import com.nkudrin713.kradnik.telegram.parseLanguageCallback
+import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.Message
 import com.pengrad.telegrambot.model.Update
 import org.slf4j.LoggerFactory
@@ -41,7 +52,7 @@ class TelegramUpdateHandler(
 
     /**
      * Routes guest text, pinned-message notices, regular text, and callbacks to the corresponding handler.
-     * Callbacks are offered to language selection, job cancellation, then download choice handling.
+     * Callbacks are decoded once and dispatched to a single handler.
      * Unsupported updates are ignored; handler failures propagate except for best-effort notice deletion.
      */
     fun handle(update: Update) {
@@ -63,14 +74,32 @@ class TelegramUpdateHandler(
                 handleMessage(update, message)
             }
 
-            update.callbackQuery()?.data() != null -> {
-                val callbackQuery = update.callbackQuery()
-                callbackQuery.from()?.id()?.let(userActivity::record)
-                if (!languageSelector.handle(callbackQuery) &&
-                    !playlistRetryHandler.handle(callbackQuery, update.updateId()) &&
-                    !downloadCancellationHandler.handle(callbackQuery, update.updateId())
-                ) {
-                    downloadChoiceHandler.handle(callbackQuery, update.updateId())
+            else -> update.callbackQuery()?.let { handleCallback(it, update.updateId()) }
+        }
+    }
+
+    private fun handleCallback(query: CallbackQuery, updateId: Int) {
+        val data = query.data()?.trim() ?: return
+        val userId = query.from()?.id() ?: return
+        userActivity.record(userId)
+        fun context(): CallbackContext {
+            val address = query.inlineMessageId()?.let(MessageAddress::Inline)
+                ?: query.maybeInaccessibleMessage()?.let { MessageAddress.Chat(it.chat().id(), it.messageId()) }
+            return CallbackContext(query.id(), userId, updateId, address)
+        }
+
+        when (data.substringBefore(':')) {
+            LANGUAGE_CALLBACK_PREFIX -> parseLanguageCallback(data)?.let { languageSelector.handle(context(), it) }
+
+            DOWNLOAD_CALLBACK_PREFIX -> DownloadChoiceCallback.parse(data)?.let { downloadChoiceHandler.handle(context(), it) }
+
+            JOB_CALLBACK_PREFIX -> {
+                val command = DownloadJobCallback.parse(data) ?: return
+                when (command.action) {
+                    DownloadJobAction.CANCEL -> downloadCancellationHandler.cancel(context(), command.jobId)
+                    DownloadJobAction.BACK -> downloadCancellationHandler.back(context(), command.jobId)
+                    DownloadJobAction.RETRY_AUDIO -> playlistRetryHandler.handle(context(), command.jobId, PlaylistDeliveryMode.AUDIO_MESSAGES)
+                    DownloadJobAction.RETRY_ZIP -> playlistRetryHandler.handle(context(), command.jobId, PlaylistDeliveryMode.ZIP)
                 }
             }
         }

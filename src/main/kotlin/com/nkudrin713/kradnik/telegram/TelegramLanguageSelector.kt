@@ -1,16 +1,16 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 import com.nkudrin713.kradnik.telegram.config.TelegramCommandsInitializer
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
-import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.request.InlineKeyboardButton
 import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
 import org.springframework.stereotype.Component
 
-private const val LANGUAGE_CALLBACK_PREFIX = "lang"
+internal const val LANGUAGE_CALLBACK_PREFIX = "lang"
 
 @Component
 class TelegramLanguageSelector(
@@ -29,24 +29,22 @@ class TelegramLanguageSelector(
         )
     }
 
-    fun handle(callbackQuery: CallbackQuery): Boolean {
-        val language = parseLanguageCallback(callbackQuery.data()) ?: return false
-        val userId = callbackQuery.from().id()
+    fun handle(context: CallbackContext, language: BotLanguage) {
+        val userId = context.userId
         preferenceService.selectLanguage(userId, language)
         commands.setChatLanguage(userId, language)
         telegramSender.answerCallback(
-            callbackQueryId = callbackQuery.id(),
+            callbackQueryId = context.id,
             text = messages.text(language, MessageKey.LANGUAGE_NAME),
         )
-        callbackQuery.maybeInaccessibleMessage()?.let { message ->
+        (context.address as? MessageAddress.Chat)?.let { message ->
             telegramSender.editMessage(
-                chatId = message.chat().id(),
-                messageId = message.messageId(),
+                chatId = message.chatId,
+                messageId = message.messageId,
                 text = messages.text(language, MessageKey.LANGUAGE_SELECTED),
                 keyboard = InlineKeyboardMarkup(),
             )
         }
-        return true
     }
 
     private fun keyboard(): InlineKeyboardMarkup {

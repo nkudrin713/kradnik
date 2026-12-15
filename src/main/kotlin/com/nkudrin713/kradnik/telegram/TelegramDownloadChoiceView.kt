@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
-private const val DOWNLOAD_CALLBACK_PREFIX = "dl"
+internal const val DOWNLOAD_CALLBACK_PREFIX = "dl"
 private const val MAX_CALLBACK_BYTES = 64
 
 @Component

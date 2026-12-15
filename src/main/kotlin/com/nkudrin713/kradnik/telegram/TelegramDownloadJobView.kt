@@ -9,7 +9,7 @@ import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
 import org.springframework.stereotype.Component
 import java.util.UUID
 
-private const val JOB_CALLBACK_PREFIX = "job"
+internal const val JOB_CALLBACK_PREFIX = "job"
 
 @Component
 class TelegramDownloadJobView(private val messages: Messages) {

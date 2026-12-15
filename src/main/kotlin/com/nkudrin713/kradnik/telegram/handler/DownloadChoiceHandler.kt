@@ -14,6 +14,7 @@ import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
+import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
 import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
@@ -21,12 +22,11 @@ import com.nkudrin713.kradnik.telegram.TelegramDownloadStarter
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
 import com.nkudrin713.kradnik.telegram.TelegramSender
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
-import com.pengrad.telegrambot.model.CallbackQuery
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
 /**
- * Parses a Telegram callback and asks [DownloadChoiceSessionService] to validate ownership and atomically select it.
+ * Asks [DownloadChoiceSessionService] to validate ownership and atomically select it.
  * A ready choice is passed to [TelegramDownloadStarter]; enqueue failure releases the session, while success answers
  * the callback and removes the direct-chat menu through [TelegramSender].
  */
@@ -41,29 +41,24 @@ class DownloadChoiceHandler(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    fun handle(callbackQuery: CallbackQuery, updateId: Int) {
-        val callback = DownloadChoiceCallback.parse(callbackQuery.data().trim()) ?: return
-        val fallbackLanguage = preferenceService.resolveLanguage(callbackQuery.from().id())
-        val address = callbackQuery.inlineMessageId()
-            ?.let(MessageAddress::Inline)
-            ?: callbackQuery.maybeInaccessibleMessage()?.let {
-                MessageAddress.Chat(it.chat().id(), it.messageId())
-            }
+    fun handle(context: CallbackContext, callback: DownloadChoiceCallback) {
+        val fallbackLanguage = preferenceService.resolveLanguage(context.userId)
+        val address = context.address
             ?: return answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_MENU_INVALID,
                 showAlert = true,
             )
         if (callback.optionKey == CANCEL_OPTION_KEY) {
-            cancelMenu(callbackQuery, callback, address, fallbackLanguage)
+            cancelMenu(context, callback, address, fallbackLanguage)
             return
         }
         val selection = sessionService.select(
             SelectDownloadChoiceCommand(
                 token = callback.sessionToken,
                 optionKey = callback.optionKey,
-                telegramUserId = callbackQuery.from().id(),
+                telegramUserId = context.userId,
                 telegramChatId = (address as? MessageAddress.Chat)?.chatId,
                 telegramMenuMessageId = (address as? MessageAddress.Chat)?.messageId,
                 telegramInlineMessageId = (address as? MessageAddress.Inline)?.inlineMessageId,
@@ -73,12 +68,12 @@ class DownloadChoiceHandler(
         when (selection) {
             is DownloadChoiceSelection.Retry -> {
                 try {
-                    telegramSender.answerCallback(callbackQuery.id())
+                    telegramSender.answerCallback(context.id)
                     choiceCoordinator.prepareAgain(
                         PrepareDownloadChoiceCommand(
                             telegramUserId = selection.session.telegramUserId,
                             telegramChatId = selection.session.telegramChatId,
-                            telegramUpdateId = updateId,
+                            telegramUpdateId = context.updateId,
                             telegramRequestMessageId = selection.session.telegramRequestMessageId,
                             url = selection.url,
                             language = selection.session.language,
@@ -93,28 +88,28 @@ class DownloadChoiceHandler(
 
             is DownloadChoiceSelection.Ready -> startDownload(
                 address = address,
-                callbackQueryId = callbackQuery.id(),
+                callbackQueryId = context.id,
                 callback = callback,
                 selection = selection,
             )
 
-            is DownloadChoiceSelection.Unavailable -> answer(callbackQuery.id(), selection.reason, showAlert = true)
+            is DownloadChoiceSelection.Unavailable -> answer(context.id, selection.reason, showAlert = true)
 
             DownloadChoiceSelection.NotOwner -> answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_NOT_OWNER,
                 showAlert = true,
             )
 
             DownloadChoiceSelection.AlreadySelected -> answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_ALREADY_SELECTED,
             )
 
             DownloadChoiceSelection.Invalid -> answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_MENU_INVALID,
                 showAlert = true,
@@ -123,7 +118,7 @@ class DownloadChoiceHandler(
     }
 
     private fun cancelMenu(
-        callbackQuery: CallbackQuery,
+        context: CallbackContext,
         callback: DownloadChoiceCallback,
         address: MessageAddress,
         fallbackLanguage: BotLanguage,
@@ -131,7 +126,7 @@ class DownloadChoiceHandler(
         val result = sessionService.cancel(
             CancelDownloadChoiceCommand(
                 token = callback.sessionToken,
-                telegramUserId = callbackQuery.from().id(),
+                telegramUserId = context.userId,
                 telegramChatId = (address as? MessageAddress.Chat)?.chatId,
                 telegramMenuMessageId = (address as? MessageAddress.Chat)?.messageId,
                 telegramInlineMessageId = (address as? MessageAddress.Inline)?.inlineMessageId,
@@ -139,7 +134,7 @@ class DownloadChoiceHandler(
         )
         when (result) {
             is DownloadChoiceCancellation.Cancelled -> {
-                telegramSender.answerCallback(callbackQuery.id())
+                telegramSender.answerCallback(context.id)
                 if (address is MessageAddress.Chat) {
                     deleteMenuBestEffort(address.chatId, address.messageId)
                 } else {
@@ -148,20 +143,20 @@ class DownloadChoiceHandler(
             }
 
             DownloadChoiceCancellation.NotOwner -> answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_NOT_OWNER,
                 showAlert = true,
             )
 
             DownloadChoiceCancellation.AlreadySelected -> answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_ALREADY_SELECTED,
             )
 
             DownloadChoiceCancellation.Invalid -> answer(
-                callbackQuery.id(),
+                context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_MENU_INVALID,
                 showAlert = true,

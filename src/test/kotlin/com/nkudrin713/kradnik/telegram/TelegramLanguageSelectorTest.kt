@@ -1,13 +1,10 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.config.TelegramCommandsInitializer
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
-import com.pengrad.telegrambot.model.CallbackQuery
-import com.pengrad.telegrambot.model.Chat
-import com.pengrad.telegrambot.model.User
-import com.pengrad.telegrambot.model.message.MaybeInaccessibleMessage
 import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
 import io.mockk.every
 import io.mockk.just
@@ -17,8 +14,6 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class TelegramLanguageSelectorTest {
     private val preferenceService: TelegramUserPreferenceService = mockk()
@@ -56,8 +51,9 @@ class TelegramLanguageSelectorTest {
         every { telegramSender.answerCallback("callback-id", "Свойский", false) } just runs
         every { telegramSender.editMessage(100, 500, any(), any()) } just runs
 
-        assertTrue(selector.handle(callbackQuery("lang:ru-informal")))
+        selector.handle(context, BotLanguage.RU_INFORMAL)
 
+        verify(exactly = 1) { telegramSender.answerCallback("callback-id", any(), false) }
         verify { preferenceService.selectLanguage(300, BotLanguage.RU_INFORMAL) }
         verify { commands.setChatLanguage(300, BotLanguage.RU_INFORMAL) }
         verify { telegramSender.editMessage(100, 500, "✅ Наш человек. Кидай ссылку", any()) }
@@ -65,36 +61,17 @@ class TelegramLanguageSelectorTest {
 
     @Test
     fun savesSelectedLanguageAndReplacesPicker() {
-        val callbackQuery = callbackQuery("lang:ru")
         every { preferenceService.selectLanguage(300, BotLanguage.RU) } just runs
         every { telegramSender.answerCallback("callback-id", "Русский", false) } just runs
         every { telegramSender.editMessage(100, 500, any(), any()) } just runs
 
-        assertTrue(selector.handle(callbackQuery))
+        selector.handle(context, BotLanguage.RU)
 
+        verify(exactly = 1) { telegramSender.answerCallback("callback-id", any(), false) }
         verify { preferenceService.selectLanguage(300, BotLanguage.RU) }
         verify { commands.setChatLanguage(300, BotLanguage.RU) }
         verify { telegramSender.editMessage(100, 500, "✅ Выбран русский язык. Пришли ссылку на медиа.", any()) }
     }
 
-    @Test
-    fun ignoresUnknownCallback() {
-        assertFalse(selector.handle(callbackQuery("dl:token:option")))
-
-        verify(exactly = 0) { preferenceService.selectLanguage(any(), any()) }
-        verify(exactly = 0) { commands.setChatLanguage(any(), any()) }
-    }
-
-    private fun callbackQuery(data: String): CallbackQuery {
-        val message = mockk<MaybeInaccessibleMessage> {
-            every { chat() } returns mockk<Chat> { every { id() } returns 100 }
-            every { messageId() } returns 500
-        }
-        return mockk {
-            every { id() } returns "callback-id"
-            every { this@mockk.data() } returns data
-            every { from() } returns mockk<User> { every { id() } returns 300 }
-            every { maybeInaccessibleMessage() } returns message
-        }
-    }
+    private val context = CallbackContext("callback-id", 300, 500, MessageAddress.Chat(100, 500))
 }

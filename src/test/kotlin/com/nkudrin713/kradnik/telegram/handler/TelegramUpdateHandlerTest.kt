@@ -1,7 +1,11 @@
 package com.nkudrin713.kradnik.telegram.handler
 
+import com.nkudrin713.kradnik.download.delivery.MessageAddress
+import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
+import com.nkudrin713.kradnik.telegram.CallbackContext
+import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
 import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
 import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
 import com.nkudrin713.kradnik.telegram.TelegramDonationSender
@@ -15,11 +19,13 @@ import com.pengrad.telegrambot.model.Chat
 import com.pengrad.telegrambot.model.Message
 import com.pengrad.telegrambot.model.Update
 import com.pengrad.telegrambot.model.User
+import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
+import java.util.UUID
 import kotlin.test.Test
 
 class TelegramUpdateHandlerTest {
@@ -139,26 +145,66 @@ class TelegramUpdateHandlerTest {
     }
 
     @Test
-    fun delegatesCallbackUpdates() {
-        val callbackQuery = mockk<CallbackQuery> {
-            every { data() } returns "dl:token:option"
+    fun routesEachCallbackOnlyToItsOwner() {
+        val token = UUID.randomUUID()
+        val context = CallbackContext("id", 300, 500, MessageAddress.Inline("inline"))
+        every { languageSelector.handle(any(), any()) } just runs
+        every { choiceHandler.handle(any(), any()) } just runs
+        val handler = handler()
+        for (data in listOf("lang:ru", "dl:$token:video_720", " job:cancel:7 ", "job:back:7", "job:retry_audio:7", "job:retry_zip:7")) {
+            handler.handle(callbackUpdate(data))
+        }
+        verify(exactly = 1) { languageSelector.handle(context, BotLanguage.RU) }
+        verify(exactly = 1) { choiceHandler.handle(context, DownloadChoiceCallback(token, "video_720")) }
+        verify(exactly = 1) { cancellationHandler.cancel(context, 7) }
+        verify(exactly = 1) { cancellationHandler.back(context, 7) }
+        verify(exactly = 1) { retryHandler.handle(context, 7, PlaylistDeliveryMode.AUDIO_MESSAGES) }
+        verify(exactly = 1) { retryHandler.handle(context, 7, PlaylistDeliveryMode.ZIP) }
+        verify(exactly = 6) { userActivity.record(300) }
+        confirmVerified(languageSelector, choiceHandler, cancellationHandler, retryHandler)
+    }
+
+    @Test
+    fun ignoresUnknownMalformedAndRemovedCallbacks() {
+        for (data in listOf("mode:video", "job:queue:1", "job:cancel:0", "lang:unknown", "dl:token:option")) {
+            handler().handle(callbackUpdate(data))
+        }
+        verify(exactly = 0) {
+            languageSelector.handle(any(), any())
+            choiceHandler.handle(any(), any())
+            retryHandler.handle(any(), any(), any())
+            cancellationHandler.cancel(any(), any())
+            cancellationHandler.back(any(), any())
+        }
+    }
+
+    @Test
+    fun routesChatAddressAndReadsCallbackDataOnce() {
+        val update = callbackUpdate("job:cancel:1")
+        val query = update.callbackQuery()
+        every { query.inlineMessageId() } returns null
+        every { query.maybeInaccessibleMessage() } returns mockk {
+            every { chat() } returns mockk<Chat> { every { id() } returns 20 }
+            every { messageId() } returns 30
+        }
+        handler().handle(update)
+        verify(exactly = 1) { query.data() }
+        verify(exactly = 1) { cancellationHandler.cancel(CallbackContext("id", 300, 500, MessageAddress.Chat(20, 30)), 1) }
+    }
+
+    private fun callbackUpdate(value: String): Update {
+        val query = mockk<CallbackQuery> {
+            every { data() } returns value
+            every { id() } returns "id"
+            every { inlineMessageId() } returns "inline"
             every { from() } returns mockk<User> { every { id() } returns 300 }
         }
-        val update = mockk<Update> {
+        return mockk {
             every { updateId() } returns 500
             every { guestMessage() } returns null
             every { message() } returns null
-            every { callbackQuery() } returns callbackQuery
+            every { callbackQuery() } returns query
         }
-        every { languageSelector.handle(callbackQuery) } returns false
-        every { retryHandler.handle(callbackQuery, 500) } returns false
-        every { cancellationHandler.handle(callbackQuery, 500) } returns false
-        every { choiceHandler.handle(callbackQuery, 500) } just runs
-
-        handler().handle(update)
-
-        verify { choiceHandler.handle(callbackQuery, 500) }
-        verify { userActivity.record(300) }
     }
 
     @Test

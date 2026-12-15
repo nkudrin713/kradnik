@@ -41,10 +41,13 @@ import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.springframework.dao.TransientDataAccessResourceException
 import java.math.BigDecimal
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -140,6 +143,70 @@ class DownloadJobProcessorTest {
         verify { jobs.fail(job.id, "too large") }
         coVerify(exactly = 0) { engine.download(any(), any(), any(), any()) }
         assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun prolongedDatabaseOutageReplaysOnlyCompletionAfterCleanup() = runTest {
+        val outage = TransientDataAccessResourceException("offline")
+        var writes = 0
+        var polls = 0
+        every { jobs.complete(job.id, "file") } answers {
+            if (++writes <= 3) throw outage
+            true
+        }
+        every { jobs.statusOf(job.id) } answers {
+            if (writes > 0) {
+                assertFalse(root.resolve("1").exists())
+                if (++polls <= 2) throw outage
+            }
+            DownloadJobStatus.PROCESSING
+        }
+
+        processor().process(job)
+
+        assertEquals(4, writes)
+        coVerify(exactly = 1) { sender.send(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+        verify(exactly = 1) { telegram.deleteMessage(2, 3) }
+    }
+
+    @Test
+    fun recoveryDiscardsTheReceiptIfCancellationWon() = runTest {
+        every { jobs.complete(job.id, "file") } throws TransientDataAccessResourceException("offline")
+        every { jobs.statusOf(job.id) } returns DownloadJobStatus.PROCESSING andThen DownloadJobStatus.CANCELLED_BY_USER
+
+        processor().process(job)
+
+        coVerify(exactly = 1) { sender.send(any(), any()) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+        verify(exactly = 0) { telegram.deleteMessage(any(), any()) }
+    }
+
+    @Test
+    fun shutdownCancelsRecoveryWithoutFailingOrResending() = runTest {
+        every { jobs.complete(job.id, "file") } throws TransientDataAccessResourceException("offline")
+        val execution = launch { processor().process(job) }
+        kotlinx.coroutines.delay(4_000)
+        execution.cancelAndJoin()
+
+        coVerify(exactly = 1) { sender.send(any(), any()) }
+        verify(exactly = 1) { jobs.statusOf(job.id) }
+        verify(exactly = 0) { jobs.fail(any(), any()) }
+        assertFalse(root.resolve("1").exists())
+    }
+
+    @Test
+    fun recordsOriginalFailureWhenTheDatabaseReturns() = runTest {
+        coEvery { engine.download(any(), any(), any(), any()) } throws IllegalStateException("source failed")
+        var attempts = 0
+        every { jobs.fail(job.id, "source failed") } answers {
+            if (++attempts <= 3) throw TransientDataAccessResourceException("offline")
+            true
+        }
+        processor().process(job)
+        assertEquals(4, attempts)
+        coVerify(exactly = 1) { engine.download(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { sender.send(any(), any()) }
     }
 
     @Test

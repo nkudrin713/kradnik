@@ -649,6 +649,23 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun cancellationDuringProcessingWinsOverLateWritesAndRecovery() {
+        val queued = persistJob(job("cancel-active"))
+        val active = claimNextJob()
+        assertEquals(queued.id, active.id)
+        assertEquals(DownloadJobStatus.PROCESSING, jobStore.statusOf(active.id))
+        assertTrue(jobStore.cancelByUser(active.id, active.recipient.userId))
+        assertTrue(!jobStore.complete(active.id, "late"))
+        assertTrue(!jobStore.fail(active.id, "late"))
+        assertEquals(0, jobStore.requeueProcessingJobs())
+        val cancelled = requireNotNull(jobStore.findById(active.id))
+        assertEquals(DownloadJobStatus.CANCELLED_BY_USER, cancelled.status)
+        assertNull(cancelled.telegramFileId)
+        assertNull(cancelled.errorMessage)
+        assertNotNull(cancelled.completedAt)
+    }
+
+    @Test
     fun persistsPlaylistResultWhileJobIsProcessing() {
         val playlist = persistJob(
             job("playlist-result") { PlaylistPlan(source = source, entries = emptyList(), cacheKey = cacheKey) },

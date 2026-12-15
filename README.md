@@ -17,6 +17,8 @@ Selecting a language with `/language` also updates command descriptions in the p
 
 One coordinator cleans interrupted workspaces and requeues interrupted jobs before starting either worker pool. Single downloads and playlists keep separate worker limits. Shutdown interrupts both pools before waiting for either to finish. Each claim runs in one transaction. The store serializes claims across pools, skips locked rows and takes the oldest eligible job for the requested workload. A user can have only one processing job across both pools.
 
+If the database connection is lost while recording a final result, the worker keeps that result in memory and checks the job status every five seconds until the database responds. It writes only while the job is still processing. This recovery never sends the media again. Stopping the process loses an unrecorded result, so startup recovery can repeat delivery.
+
 Queue positions update automatically and appear on one line. Download errors briefly explain the problem and suggest what to do next.
 
 Only public content available without signing in is supported.

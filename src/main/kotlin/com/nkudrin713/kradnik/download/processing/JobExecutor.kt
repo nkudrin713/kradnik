@@ -6,6 +6,8 @@ import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
@@ -20,21 +22,12 @@ class JobExecutor(
     private val logger = LoggerFactory.getLogger(javaClass)
 
     suspend fun process(job: DownloadJob) {
-        val directory = lazy { cleaner.create(job.id) }
         try {
             if (!lifecycle.isProcessing(job)) return
-            when (val plan = job.spec) {
-                is SinglePlan -> {
-                    val receipt = single.cached(job, plan) ?: single.download(job, plan, directory.value, progress.forJob(job))
-                    lifecycle.complete(job, receipt)
-                }
-
-                is PlaylistPlan -> {
-                    val result = playlist.download(job, plan, directory.value, progress.forJob(job)) ?: return
-                    lifecycle.complete(job, result.receipt, result)
-                }
-            }
+            val finish = deliver(job) ?: return
+            lifecycle.record(job, finish)
         } catch (error: CancellationException) {
+            currentCoroutineContext().ensureActive()
             if (lifecycle.isUserCancelled(job)) return
             throw error
         } catch (error: InterruptedException) {
@@ -42,7 +35,24 @@ class JobExecutor(
             throw error
         } catch (error: Exception) {
             if (error !is DownloadRejectedException) logger.error("JOB[{}] failed", job.id, error)
-            lifecycle.fail(job, error)
+            lifecycle.record(job) { lifecycle.fail(job, error) }
+        }
+    }
+
+    private suspend fun deliver(job: DownloadJob): (suspend () -> Boolean)? {
+        val directory = lazy { cleaner.create(job.id) }
+        try {
+            return when (val plan = job.spec) {
+                is SinglePlan -> {
+                    val receipt = single.cached(job, plan) ?: single.download(job, plan, directory.value, progress.forJob(job))
+                    suspend { lifecycle.complete(job, receipt) }
+                }
+
+                is PlaylistPlan -> {
+                    val result = playlist.download(job, plan, directory.value, progress.forJob(job)) ?: return null
+                    suspend { lifecycle.complete(job, result.receipt, result) }
+                }
+            }
         } finally {
             if (directory.isInitialized()) cleaner.deleteRecursively(directory.value)
         }

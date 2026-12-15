@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.telegram
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.choice.CreateDownloadRetryCommand
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component
 import java.util.UUID
 
 @Component
-class TelegramJobProgress(private val sender: TelegramSender, private val messages: Messages, private val jobs: JobStore, private val retrySessions: DownloadChoiceSessionService, private val engine: DownloadEngine) : JobNotifications {
+class TelegramJobProgress(private val sender: TelegramSender, private val messages: Messages, private val jobs: JobStore, private val retrySessions: DownloadChoiceSessionService, private val engine: SourceRegistry) : JobNotifications {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     override fun forJob(job: DownloadJob): JobProgress = object : JobProgress {

@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.processing
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
@@ -11,7 +11,7 @@ import com.nkudrin713.kradnik.download.domain.testSpec
 import com.nkudrin713.kradnik.download.progress.JobNotifications
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
 import com.nkudrin713.kradnik.telegram.TelegramSender
@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 class JobLifecycleTest {
     private val jobs = mockk<JobStore>(relaxed = true)
     private val sender = mockk<TelegramSender>(relaxed = true)
-    private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver())))
+    private val lifecycle = JobLifecycle(jobs, TelegramJobProgress(sender, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry()))
 
     @Test
     fun notificationExceptionDoesNotUndoConfirmedDelivery() {

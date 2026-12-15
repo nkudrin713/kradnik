@@ -16,7 +16,7 @@ import java.nio.file.Path
 import java.time.Duration
 
 /**
- * Downloads the thumbnail selected by [DownloadEngine][com.nkudrin713.kradnik.download.DownloadEngine].
+ * Downloads the thumbnail selected by [SourceRegistry][com.nkudrin713.kradnik.download.SourceRegistry].
  * It accepts known image content types, enforces [TelegramUploadLimits] against both headers and streamed bytes,
  * and removes a partial output before propagating a failure.
  */

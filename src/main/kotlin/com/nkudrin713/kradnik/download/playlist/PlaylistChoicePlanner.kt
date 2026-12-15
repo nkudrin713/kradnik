@@ -7,20 +7,17 @@ import com.nkudrin713.kradnik.download.choice.DownloadChoicePlanningException
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
+import com.nkudrin713.kradnik.download.source.SourceAdapter
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 import org.springframework.stereotype.Component
 
 @Component
-class PlaylistChoicePlanner(
-    private val sources: PlatformResolver,
-    private val messages: Messages,
-) {
-    suspend fun planOrNull(url: String, language: BotLanguage): DownloadChoicePlan? {
-        val source = sources.adapter(sources.platformOf(url)) as? PlaylistSourceAdapter ?: return null
+class PlaylistChoicePlanner(private val messages: Messages) {
+    suspend fun planOrNull(source: SourceAdapter, url: String, language: BotLanguage): DownloadChoicePlan? {
+        if (source !is PlaylistSourceAdapter) return null
         val spec = source.playlist(url, "${AUDIO_BITRATE_KBPS}K") ?: return null
         val entries = spec.entries
         if (entries.isEmpty()) {

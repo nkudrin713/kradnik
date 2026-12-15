@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.choice
 
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -7,7 +8,6 @@ import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
@@ -17,7 +17,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 @Component
-class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: PlatformResolver) {
+class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, private val uploadLimits: TelegramUploadLimits, private val messages: Messages, private val sources: SourceRegistry) {
     fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.adapter(spec.platform).select(spec, selection)
 
     fun videoOptions(

@@ -3,7 +3,7 @@ package com.nkudrin713.kradnik.download.playlist
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.youtube.YouTubeSourceAdapter
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
@@ -20,16 +20,14 @@ import kotlin.test.assertTrue
 
 class PlaylistChoicePlannerTest {
     private val ytDlpService = mockk<YtDlpService>()
-    private val planner = PlaylistChoicePlanner(
-        testPlatformResolver(ytDlpService),
-        telegramMessages(),
-    )
+    private val source = YouTubeSourceAdapter(ytDlpService)
+    private val planner = PlaylistChoicePlanner(telegramMessages())
 
     @Test
     fun buildsFixedQualityAudioOption() = runTest {
         coEvery { ytDlpService.extractPlaylistMetadata(URL) } returns playlist(3)
 
-        val plan = assertNotNull(planner.planOrNull(URL, BotLanguage.RU))
+        val plan = assertNotNull(planner.planOrNull(source, URL, BotLanguage.RU))
 
         assertEquals(2, plan.options.size)
         assertEquals(PlaylistDeliveryMode.ZIP, (plan.options.last().spec as PlaylistPlan).deliveryMode)
@@ -52,7 +50,7 @@ class PlaylistChoicePlannerTest {
     fun offersFirstAndLastHundredForLongPlaylist() = runTest {
         coEvery { ytDlpService.extractPlaylistMetadata(URL) } returns playlist(150)
 
-        val plan = assertNotNull(planner.planOrNull(URL, BotLanguage.EN))
+        val plan = assertNotNull(planner.planOrNull(source, URL, BotLanguage.EN))
 
         assertEquals(listOf("playlist_first", "playlist_first_zip", "playlist_last", "playlist_last_zip"), plan.options.map { it.key })
         assertEquals(1, (plan.options.first().spec as PlaylistPlan).entries.first().position)
@@ -64,8 +62,7 @@ class PlaylistChoicePlannerTest {
     @Test
     fun keepsApproximateOversizeOptionsAvailableForRuntimeChecks() = runTest {
         coEvery { ytDlpService.extractPlaylistMetadata(URL) } returns playlist(3)
-        val smallLimitPlanner = PlaylistChoicePlanner(testPlatformResolver(ytDlpService), telegramMessages())
-        val plan = assertNotNull(smallLimitPlanner.planOrNull(URL, BotLanguage.RU))
+        val plan = assertNotNull(planner.planOrNull(source, URL, BotLanguage.RU))
         assertTrue(plan.options.first().available)
         assertTrue(plan.options.last().available)
         assertNull(plan.options.last().unavailableReason)
@@ -77,7 +74,7 @@ class PlaylistChoicePlannerTest {
         coEvery { ytDlpService.extractPlaylistMetadata(URL) } returns metadata.copy(
             entries = metadata.entries!!.map { it.copy(duration = null) },
         )
-        val plan = assertNotNull(planner.planOrNull(URL, BotLanguage.EN))
+        val plan = assertNotNull(planner.planOrNull(source, URL, BotLanguage.EN))
         assertTrue(plan.options.last().available)
         assertNull(plan.options.last().sizeBytes)
     }

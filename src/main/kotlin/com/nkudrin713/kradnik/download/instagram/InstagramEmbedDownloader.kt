@@ -17,7 +17,7 @@ import java.nio.file.Path
 /**
  * Uses [InstagramHttpClient] to extract metadata and an optional direct video URL from a public embed payload.
  * Direct media is accepted only from HTTPS Instagram CDN origins and is returned with the metadata as
- * [InstagramPreparedDownload] so [DownloadEngine][com.nkudrin713.kradnik.download.DownloadEngine] can choose direct download or yt-dlp fallback.
+ * [InstagramPreparedDownload] so [SourceRegistry][com.nkudrin713.kradnik.download.SourceRegistry] can choose direct download or yt-dlp fallback.
  */
 @Service
 class InstagramEmbedDownloader(

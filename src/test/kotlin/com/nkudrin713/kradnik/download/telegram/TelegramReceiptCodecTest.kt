@@ -6,7 +6,7 @@ import com.nkudrin713.kradnik.download.domain.PostMediaKind
 import com.nkudrin713.kradnik.download.identity.ResultKeyFactory
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.source.PlaylistSourceAdapter
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -52,7 +52,7 @@ class TelegramReceiptCodecTest {
             ResultKeyFactory.audioSuffix("96K"),
         )
         assertEquals("youtube:video:track:audio:youtube_audio:audio:96K", singleKey)
-        assertEquals(singleKey, testPlatformResolver().adapter(DownloadPlatform.YOUTUBE).let { (it as PlaylistSourceAdapter).playlistItemCacheKey(PlaylistAudioEntry(1, "track", "url", "title", null), null) })
+        assertEquals(singleKey, testSourceRegistry().adapter(DownloadPlatform.YOUTUBE).let { (it as PlaylistSourceAdapter).playlistItemCacheKey(PlaylistAudioEntry(1, "track", "url", "title", null), null) })
         assertEquals("youtube:playlist:PL:audio:320:cbr:v1:playlist_first:zip", ResultKeyFactory.playlistZip("youtube:playlist:PL:audio:320:cbr:v1:playlist_first"))
     }
 }

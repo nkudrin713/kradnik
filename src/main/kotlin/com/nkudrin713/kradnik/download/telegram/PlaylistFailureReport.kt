@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.telegram
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
@@ -9,7 +9,7 @@ import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 
 /** Bounds encoded HTML as well as visible text; every chunk has complete links and original positions. */
-class PlaylistFailureReport(private val messages: Messages, private val engine: DownloadEngine) {
+class PlaylistFailureReport(private val messages: Messages, private val engine: SourceRegistry) {
     fun render(header: String, entries: List<PlaylistAudioEntry>, failures: List<PlaylistAudioResult>, language: BotLanguage): List<String> {
         val byPosition = entries.associateBy { it.position }
         val chunks = mutableListOf<String>()

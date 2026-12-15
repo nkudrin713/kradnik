@@ -1,7 +1,7 @@
 package com.nkudrin713.kradnik.download.vk
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
@@ -13,10 +13,9 @@ import com.nkudrin713.kradnik.download.http.HttpMediaDownloader
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.PostHandler
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.ytdlp.YtDlpPreparedSource
 import com.nkudrin713.kradnik.ytdlp.YtDlpService
 import io.mockk.coEvery
@@ -38,7 +37,7 @@ class VkSourceAdapterTest {
     private val ytDlp = mockk<YtDlpService>()
     private val adapter = VkSourceAdapter(client, media, ytDlp)
     private val mapper = jacksonObjectMapper()
-    private val source = testPlatformResolver().resolve("https://vk.ru/wall-1_2").video.source
+    private val source = testSourceRegistry().resolve("https://vk.ru/wall-1_2").video.source
     private val photo = """{"type":"photo","photo":{"sizes":[{"url":"https://sun9-1.userapi.com/small.jpg","width":100,"height":100},{"url":"https://sun9-1.userapi.com/full.jpg","width":1200,"height":800}]}}"""
     private val video = """{"type":"video","video":{"owner_id":-7,"id":9,"access_key":"abc123"}}"""
 
@@ -47,7 +46,7 @@ class VkSourceAdapterTest {
         coEvery { client.fetch("-1_2") } returns mapper.readTree("""{"text":"Fresh post text","attachments":[]}""")
         val limits = TelegramUploadLimits(1000)
         val handler = PostHandler(
-            DownloadEngine(PlatformResolver(listOf(adapter))),
+            SourceRegistry(listOf(adapter)),
             DownloadPreflightService(AudioUploadPlanner(limits), limits),
             mockk(),
         )
@@ -71,7 +70,7 @@ class VkSourceAdapterTest {
         coVerify { media.download(URI("https://sun9-1.userapi.com/full.jpg"), directory.resolve("photo.jpg"), "image/", 10_000_000L, Duration.ofMinutes(10)) }
         coEvery { ytDlp.download(any(), directory) } returns result
         adapter.downloadPostItem(source, post, 1, directory)
-        val videoSource = testPlatformResolver().resolve("https://vk.com/video-7_9?list=abc123").video.source
+        val videoSource = testSourceRegistry().resolve("https://vk.com/video-7_9?list=abc123").video.source
         coVerify { ytDlp.download(videoSource, directory) }
     }
 
@@ -147,7 +146,7 @@ class VkSourceAdapterTest {
 
     @Test
     fun preparesStandaloneVideoWithoutRequestingWall() = runTest {
-        val request = testPlatformResolver().resolve("https://vk.com/video-1_2").video.source
+        val request = testSourceRegistry().resolve("https://vk.com/video-1_2").video.source
         val prepared = YtDlpPreparedSource(MediaMetadata())
         coEvery { ytDlp.extractCatalogMetadata(request) } returns mapper.treeToValue(mapper.readTree("{}"), com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto::class.java)
         assertEquals(prepared, adapter.prepare(request, true))

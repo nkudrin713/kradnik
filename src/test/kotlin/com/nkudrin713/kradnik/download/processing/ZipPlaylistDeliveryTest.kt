@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.processing
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
 import com.nkudrin713.kradnik.download.domain.DownloadJob
@@ -20,7 +20,7 @@ import com.nkudrin713.kradnik.download.playlist.ZipPlaylistWorkflow
 import com.nkudrin713.kradnik.download.service.JobStore
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
 import com.nkudrin713.kradnik.download.telegram.TelegramPlaylistSender
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
 import com.nkudrin713.kradnik.telegram.TelegramMediaSender
 import com.nkudrin713.kradnik.telegram.TelegramSender
@@ -224,7 +224,7 @@ class ZipPlaylistDeliveryTest {
 
     private fun processor(limit: Long = 10_000, builder: PlaylistZipBuilder = PlaylistZipBuilder(), timeout: Duration = Duration.ofHours(2)): JobExecutor {
         val cleaner = WorkDirCleaner(root.toString())
-        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))
+        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
         val zip = ZipPlaylistWorkflow(jobs, downloader, builder, TelegramPlaylistSender(sender, TelegramBotProperties(token = "test")), TelegramUploadLimits(limit), cleaner, PlaylistWorkspaceBudget(TelegramUploadLimits(limit)), timeout = timeout)
         return JobExecutor(mockk(), PlaylistJobProcessor(mockk(), zip), JobLifecycle(jobs, progress), cleaner, JobProgressFactory(progress))
     }

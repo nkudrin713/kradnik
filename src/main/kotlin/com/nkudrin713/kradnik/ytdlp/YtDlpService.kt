@@ -67,7 +67,7 @@ private class YtDlpCommand(
 }
 
 /**
- * Implements the yt-dlp boundary used by [DownloadEngine][com.nkudrin713.kradnik.download.DownloadEngine].
+ * Implements the yt-dlp boundary used by [SourceRegistry][com.nkudrin713.kradnik.download.SourceRegistry].
  * It builds shell-free [Command] arguments for [ProcessRunner], parses metadata JSON, applies configured time and
  * workspace limits, classifies authentication failures, and accepts only the final regular file reported by yt-dlp.
  */

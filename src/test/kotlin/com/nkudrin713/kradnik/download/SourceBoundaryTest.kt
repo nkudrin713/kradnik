@@ -31,7 +31,6 @@ import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
 import com.nkudrin713.kradnik.download.platform.PlatformDownloadSpecs
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.playlist.AudioMessagesPlaylistWorkflow
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.playlist.PlaylistEmptyException
@@ -86,7 +85,7 @@ class SourceBoundaryTest {
     @Test
     fun customPostRunsThroughTheJobScenarioWithAnOpaqueDeliveryReceipt(@TempDir directory: Path) = runTest {
         val source = FixturePostSource()
-        val engine = DownloadEngine(PlatformResolver(listOf(source)))
+        val engine = SourceRegistry(listOf(source))
         val limits = TelegramUploadLimits(100)
         val handlers = SingleMediaHandlers(mockk(), mockk(), mockk(), mockk(), PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk()))
         val store = mockk<JobStore>()
@@ -123,7 +122,7 @@ class SourceBoundaryTest {
     @EnumSource(PlaylistDeliveryMode::class)
     fun customPlaylistRunsBothDeliveryModesWithoutTelegramOrJpa(mode: PlaylistDeliveryMode, @TempDir directory: Path) = runBlocking {
         val source = FixtureSource()
-        val engine = DownloadEngine(PlatformResolver(listOf(source)))
+        val engine = SourceRegistry(listOf(source))
         val initial = source.playlist("https://fixture.test/list", "320K")
         val selected = initial.copy(deliveryMode = mode, entries = initial.entries + initial.entries.single().copy(position = 2))
         val store = mockk<JobStore>()
@@ -203,7 +202,7 @@ class SourceBoundaryTest {
         val limits = TelegramUploadLimits(10_000)
         val cleaner = WorkDirCleaner(directory.toString())
         val root = cleaner.create(43)
-        val workflow = AudioMessagesPlaylistWorkflow(store, PlaylistEntryDownloader(DownloadEngine(PlatformResolver(listOf(source))), limits), delivery, cache, cleaner)
+        val workflow = AudioMessagesPlaylistWorkflow(store, PlaylistEntryDownloader(SourceRegistry(listOf(source)), limits), delivery, cache, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
             workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.fromJob(job), root, JobProgress {})
@@ -220,7 +219,7 @@ class SourceBoundaryTest {
         val source = FixturePostSource()
         val messages = telegramMessages()
         val limits = TelegramUploadLimits(100)
-        val choices = MediaChoiceBuilder(AudioUploadPlanner(limits), limits, messages, PlatformResolver(listOf(source)))
+        val choices = MediaChoiceBuilder(AudioUploadPlanner(limits), limits, messages, SourceRegistry(listOf(source)))
 
         val original = choices.videoOptions(source.spec, source.prepared.metadata, BotLanguage.EN, allowUnknownOriginalSize = true).single()
         val post = PostChoicePlanner(choices, messages).options(source.resolve("unused"), source.prepared, BotLanguage.EN).single()
@@ -235,7 +234,7 @@ class SourceBoundaryTest {
     @Test
     fun httpPostUsesCommonPreparationOrderingAndFileLimits(@TempDir directory: Path) = runTest {
         val source = FixturePostSource()
-        val engine = DownloadEngine(PlatformResolver(listOf(source)))
+        val engine = SourceRegistry(listOf(source))
         val limits = TelegramUploadLimits(100)
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk())
         val spec = source.select(source.spec, MediaSelection.Post("Text"))
@@ -258,14 +257,14 @@ class SourceBoundaryTest {
     @Test
     fun anotherSourceUsesCommonPlaylistPlanningAndFileLimits(@TempDir directory: Path) = runTest {
         val source = FixtureSource()
-        val sources = PlatformResolver(listOf(source))
-        val plan = assertNotNull(PlaylistChoicePlanner(sources, telegramMessages()).planOrNull("https://fixture.test/list", BotLanguage.EN))
+        val sources = SourceRegistry(listOf(source))
+        val plan = assertNotNull(PlaylistChoicePlanner(telegramMessages()).planOrNull(source, "https://fixture.test/list", BotLanguage.EN))
         assertEquals(listOf("playlist_all", "playlist_all_zip"), plan.options.map { it.key })
         assertEquals("fixture-list:playlist_all", plan.options.first().spec.cacheKey)
         assertEquals(DownloadPlatform.VK, plan.options.first().spec.source.ref.platform)
         assertEquals("320K", source.quality)
         val entry = (plan.options.first().spec as PlaylistPlan).entries.single()
-        val downloader = PlaylistEntryDownloader(DownloadEngine(sources), TelegramUploadLimits(10))
+        val downloader = PlaylistEntryDownloader(sources, TelegramUploadLimits(10))
         assertEquals("fixture:item", downloader.cacheKey(entry))
         assertEquals(3, downloader.download(entry, directory).sizeBytes)
         assertTrue(source.downloaded)
@@ -274,7 +273,7 @@ class SourceBoundaryTest {
     @Test
     fun duplicateRegistrationFailsInsteadOfReplacingAnAdapter() {
         val source = FixtureSource()
-        assertFailsWith<IllegalArgumentException> { PlatformResolver(listOf(source, source)) }
+        assertFailsWith<IllegalArgumentException> { SourceRegistry(listOf(source, source)) }
     }
 
     @Test

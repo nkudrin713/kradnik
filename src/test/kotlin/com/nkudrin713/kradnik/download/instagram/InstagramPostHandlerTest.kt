@@ -2,7 +2,7 @@ package com.nkudrin713.kradnik.download.instagram
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
@@ -13,7 +13,6 @@ import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.PostHandler
 import com.nkudrin713.kradnik.download.source.DownloadSettings
@@ -38,7 +37,7 @@ class InstagramPostHandlerTest {
     private val source: InstagramSourceAdapter = mockk { every { platform } returns DownloadPlatform.INSTAGRAM }
     private val videos: TelegramVideoPreparer = mockk()
     private val limits = TelegramUploadLimits(1_000)
-    private val handler = PostHandler(DownloadEngine(PlatformResolver(listOf(source))), DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
+    private val handler = PostHandler(SourceRegistry(listOf(source)), DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
     private val sourceRequest = SourceRequest(
         SourceRef(DownloadPlatform.INSTAGRAM, "https://www.instagram.com/p/TEST/", "https://www.instagram.com/p/TEST/"),
         DownloadSettings("instagram", "best"),

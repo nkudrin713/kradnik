@@ -1,13 +1,13 @@
 package com.nkudrin713.kradnik.download.platform
 
 import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class ThreadsPlatformResolverTest {
-    private val resolver = testPlatformResolver()
+    private val resolver = testSourceRegistry()
 
     @Test
     fun aliasesAndTrackingShareOnePostIdentity() {

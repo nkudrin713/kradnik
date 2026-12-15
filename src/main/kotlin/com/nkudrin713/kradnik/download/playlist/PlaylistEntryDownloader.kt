@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
@@ -13,7 +13,7 @@ import java.nio.file.Path
 /** Preserves saved encoding parameters. The caller owns the directory, including partial output on failure. */
 @Component
 class PlaylistEntryDownloader(
-    private val engine: DownloadEngine,
+    private val engine: SourceRegistry,
     private val limits: TelegramUploadLimits = TelegramUploadLimits(TelegramUploadLimits.LOCAL_MAX_UPLOAD_BYTES),
     private val budget: PlaylistWorkspaceBudget = PlaylistWorkspaceBudget(limits),
 ) {

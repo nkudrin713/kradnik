@@ -2,7 +2,7 @@ package com.nkudrin713.kradnik.download.threads
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadRejectedException
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
@@ -11,11 +11,10 @@ import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.PostHandler
 import com.nkudrin713.kradnik.download.source.SourceMediaType
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
 import com.nkudrin713.kradnik.ytdlp.YtDlpService
@@ -33,8 +32,8 @@ import kotlin.test.assertFailsWith
 class ThreadsSourceAdapterTest {
     private val ytDlp = mockk<YtDlpService>()
     private val adapter = ThreadsSourceAdapter(ytDlp)
-    private val engine = DownloadEngine(PlatformResolver(listOf(adapter)))
-    private val source = testPlatformResolver().resolve("https://threads.com/t/POST").video.source
+    private val engine = SourceRegistry(listOf(adapter))
+    private val source = testSourceRegistry().resolve("https://threads.com/t/POST").video.source
     private val metadata = jacksonObjectMapper().readValue<YtDlpMetadataDto>(
         """{"id":"POST","webpage_url":"https://www.threads.com/t/POST/","entries":[{"id":"POST_6"},{"id":"POST_9"}]}""",
     )

@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.single
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.AudioMetadata
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.SinglePlan
@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component
 import java.nio.file.Path
 
 @Component
-class AudioHandler(private val engine: DownloadEngine, private val preflight: DownloadPreflightService) : SingleMediaHandler {
+class AudioHandler(private val engine: SourceRegistry, private val preflight: DownloadPreflightService) : SingleMediaHandler {
     override suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact {
         val prepared = engine.prepare(request.source)
         val allowed = preflight.requireAllowed(request, prepared.metadata)

@@ -1,11 +1,10 @@
 package com.nkudrin713.kradnik.download.choice
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.platform.SourceAdmission
 import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
@@ -20,8 +19,7 @@ import java.math.RoundingMode
 /** Routes supported workloads and persists no live source preparation data. */
 @Component
 class DownloadChoicePlanner(
-    private val platformResolver: PlatformResolver,
-    private val downloadEngine: DownloadEngine,
+    private val sources: SourceRegistry,
     private val standard: StandardMediaChoicePlanner,
     private val posts: PostChoicePlanner,
     private val messages: Messages,
@@ -29,12 +27,13 @@ class DownloadChoicePlanner(
     private val availability: SourceAdmission,
 ) {
     suspend fun plan(url: String, language: BotLanguage = BotLanguage.EN): DownloadChoicePlan {
-        availability.requireEnabled(platformResolver.platformOf(url))
-        playlistPlanner.planOrNull(url, language)?.let { return it }
-        var specs = platformResolver.resolve(url)
+        val source = sources.forUrl(url)
+        availability.requireEnabled(source.platform)
+        playlistPlanner.planOrNull(source, url, language)?.let { return it }
+        var specs = source.resolve(url)
         val prepared = extractCatalog(specs.video, language)
         val metadata = prepared.metadata
-        prepared.canonicalUrl?.let { specs = platformResolver.resolve(it) }
+        prepared.canonicalUrl?.let { specs = sources.forUrl(it).resolve(it) }
         val options = if (prepared is PreparedPostSource) posts.options(specs, prepared, language) else standard.options(specs, metadata, language)
         if (options.isEmpty()) throw DownloadChoicePlanningException(messages.text(language, MessageKey.ERROR_NO_OPTIONS))
         return DownloadChoicePlan(
@@ -49,7 +48,7 @@ class DownloadChoicePlanner(
 
     private suspend fun extractCatalog(spec: SinglePlan, language: BotLanguage): PreparedSource {
         try {
-            return downloadEngine.prepare(spec.source, catalog = true)
+            return sources.prepare(spec.source, catalog = true)
         } catch (error: DownloadFailure) {
             val message = when (error.reason) {
                 DownloadFailureReason.SOURCE_UNAVAILABLE -> MessageKey.ERROR_SOURCE_UNAVAILABLE

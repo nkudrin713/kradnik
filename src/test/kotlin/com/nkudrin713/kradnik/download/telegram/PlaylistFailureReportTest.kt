@@ -1,11 +1,11 @@
 package com.nkudrin713.kradnik.download.telegram
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.diagnostics.PlaylistFailureDiagnostics
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
 import kotlin.test.Test
@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PlaylistFailureReportTest {
-    private val report = PlaylistFailureReport(telegramMessages(), DownloadEngine(testPlatformResolver()))
+    private val report = PlaylistFailureReport(telegramMessages(), testSourceRegistry())
 
     @Test
     fun escapesTitlesUsesSafeLinksAndKeepsOriginalPositionsAndLegacyReasons() {

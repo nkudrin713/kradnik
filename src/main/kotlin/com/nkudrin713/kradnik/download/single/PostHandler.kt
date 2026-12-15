@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.single
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.domain.MediaArtifact
 import com.nkudrin713.kradnik.download.domain.PostMedia
 import com.nkudrin713.kradnik.download.domain.PostMediaKind
@@ -15,7 +15,7 @@ import java.nio.file.Path
 
 @Component
 class PostHandler(
-    private val source: DownloadEngine,
+    private val source: SourceRegistry,
     private val preflight: DownloadPreflightService,
     private val videoPreparer: TelegramVideoPreparer,
 ) : SingleMediaHandler {

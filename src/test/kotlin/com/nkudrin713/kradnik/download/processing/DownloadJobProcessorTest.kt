@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.processing
 
-import com.nkudrin713.kradnik.download.DownloadEngine
+import com.nkudrin713.kradnik.download.SourceRegistry
 import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
 import com.nkudrin713.kradnik.download.delivery.DeliveryContext
 import com.nkudrin713.kradnik.download.delivery.MessageAddress
@@ -26,7 +26,7 @@ import com.nkudrin713.kradnik.download.single.SingleMediaHandlers
 import com.nkudrin713.kradnik.download.single.VideoHandler
 import com.nkudrin713.kradnik.download.telegram.TelegramFileSender
 import com.nkudrin713.kradnik.download.telegram.TelegramJobProgress
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
 import com.nkudrin713.kradnik.telegram.TelegramSendException
@@ -63,7 +63,7 @@ class DownloadJobProcessorTest {
     private val preflight = spyk(DownloadPreflightService(AudioUploadPlanner(TelegramUploadLimits(100)), TelegramUploadLimits(100)))
     private val video = mockk<TelegramVideoPreparer>()
     private val sender = mockk<TelegramFileSender>()
-    private val engine = mockk<DownloadEngine>()
+    private val engine = mockk<SourceRegistry>()
     private val telegram = mockk<TelegramSender>(relaxed = true)
     private fun job(selection: SinglePlan) = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = selection)
 
@@ -73,7 +73,7 @@ class DownloadJobProcessorTest {
     private val prepared = YtDlpPreparedSource(mockk<MediaMetadata>(relaxed = true))
 
     private fun processor(preflightService: DownloadPreflightService = preflight): JobExecutor {
-        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), DownloadEngine(testPlatformResolver()))
+        val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true), testSourceRegistry())
         val handlers = SingleMediaHandlers(VideoHandler(engine, preflightService, video), AudioHandler(engine, preflightService), CoverHandler(engine, preflightService, mockk()), ImagesHandler(engine, preflightService), mockk())
         return JobExecutor(
             DownloadJobProcessor(handlers, cache, sender),

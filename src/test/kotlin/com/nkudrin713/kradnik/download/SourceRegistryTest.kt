@@ -17,7 +17,6 @@ import com.nkudrin713.kradnik.download.limit.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.limit.DownloadPreflightService
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.platform.PlatformResolver
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.single.CoverHandler
 import com.nkudrin713.kradnik.download.source.DownloadSettings
@@ -42,11 +41,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
-class DownloadEngineTest {
+class SourceRegistryTest {
     private val ytDlpService: YtDlpService = mockk()
     private val instagramDownloader: InstagramEmbedDownloader = mockk()
     private val coverDownloader: CoverDownloader = mockk()
-    private val engine = DownloadEngine(PlatformResolver(listOf(YouTubeSourceAdapter(ytDlpService), InstagramSourceAdapter(instagramDownloader, ytDlpService), VkSourceAdapter(mockk(), mockk(), ytDlpService))))
+    private val engine = SourceRegistry(listOf(YouTubeSourceAdapter(ytDlpService), InstagramSourceAdapter(instagramDownloader, ytDlpService), VkSourceAdapter(mockk(), mockk(), ytDlpService)))
 
     @Test
     fun preparesAndDownloadsVkVideo() = runTest {

@@ -2,7 +2,7 @@ package com.nkudrin713.kradnik.download.platform
 
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.UnsupportedUrlException
-import com.nkudrin713.kradnik.download.testPlatformResolver
+import com.nkudrin713.kradnik.download.testSourceRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,13 +11,13 @@ class PlatformResolverTest {
     @Test
     fun rejectsUnknownPlatform() {
         assertFailsWith<UnsupportedPlatformException> {
-            testPlatformResolver().resolve("https://example.com/video")
+            testSourceRegistry().resolve("https://example.com/video")
         }
     }
 
     @Test
     fun youtubeBuildsVideoAndAudioSpecs() {
-        val specs = testPlatformResolver().resolve("https://youtube.com/watch?v=id")
+        val specs = testSourceRegistry().resolve("https://youtube.com/watch?v=id")
 
         assertEquals(OutputType.VIDEO, specs.video.outputType)
         assertEquals("youtube_h264_mobile_2gb", specs.video.source.settings.presetName)
@@ -39,7 +39,7 @@ class PlatformResolverTest {
             "https://youtube.com/v/abc",
         )
         for (url in urls) {
-            val specs = testPlatformResolver().resolve(" $url ")
+            val specs = testSourceRegistry().resolve(" $url ")
             assertEquals(url, specs.video.source.ref.originalUrl)
             assertEquals(url, specs.audio.source.ref.originalUrl)
             assertEquals("https://www.youtube.com/watch?v=abc", specs.video.source.ref.normalizedUrl)
@@ -57,9 +57,9 @@ class PlatformResolverTest {
             "https://vk.com/audio" to DownloadPlatform.VK,
             "https://threads.net/@user" to DownloadPlatform.THREADS,
         )
-        val resolver = testPlatformResolver()
+        val resolver = testSourceRegistry()
         for ((url, platform) in urls) {
-            assertEquals(platform, resolver.platformOf(url))
+            assertEquals(platform, resolver.forUrl(url).platform)
             assertFailsWith<UnsupportedUrlException> { resolver.resolve(url) }
         }
         assertFailsWith<UnsupportedUrlException> { resolver.resolve("ftp://youtube.com/watch?v=abc") }
@@ -67,7 +67,7 @@ class PlatformResolverTest {
 
     @Test
     fun instagramBuildsVideoAndAudioSpecs() {
-        val specs = testPlatformResolver().resolve(
+        val specs = testSourceRegistry().resolve(
             "https://www.instagram.com/reel/abc/?igshid=tracking",
         )
 

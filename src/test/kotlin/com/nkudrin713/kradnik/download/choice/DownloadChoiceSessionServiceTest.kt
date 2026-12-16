@@ -78,29 +78,26 @@ class DownloadChoiceSessionServiceTest {
 
     @Test
     fun consumesRetryOnceAndValidatesOwnerMessageAndAge() {
-        val retry = session().apply {
-            retryUrl = "https://youtu.be/id"
-            options = emptyList()
-        }
+        val retry = session().copy(retryUrl = "https://youtu.be/id", options = emptyList())
         every { repository.findForUpdate(retry.token) } returns retry
         val command = selectCommand(retry.token).copy(optionKey = REPEAT_LAST_OPTION_KEY)
         assertEquals(DownloadChoiceSelection.NotOwner, service.select(command.copy(telegramUserId = 301)))
         assertEquals(DownloadChoiceSelection.Invalid, service.select(command.copy(telegramMenuMessageId = 501)))
-        retry.createdAt = now.minus(Duration.ofDays(31))
+        every { repository.findForUpdate(retry.token) } returns retry.copy(createdAt = now.minus(Duration.ofDays(31)))
         assertEquals(DownloadChoiceSelection.Invalid, service.select(command))
-        retry.createdAt = now
+        every { repository.findForUpdate(retry.token) } returns retry
         val result = assertIs<DownloadChoiceSelection.Retry>(service.select(command))
         assertEquals("https://youtu.be/id", result.url)
-        assertEquals(now, retry.selectedAt)
+        assertNull(retry.selectedAt)
+        assertEquals(now, result.session.selectedAt)
+        verify(exactly = 1) { repository.save(result.session) }
+        every { repository.findForUpdate(retry.token) } returns result.session
         assertEquals(DownloadChoiceSelection.AlreadySelected, service.select(command))
     }
 
     @Test
     fun inlineRetryRequiresOriginalInlineMessage() {
-        val retry = session().apply {
-            retryUrl = "https://youtu.be/id"
-            telegramInlineMessageId = "original"
-        }
+        val retry = session().copy(retryUrl = "https://youtu.be/id", telegramInlineMessageId = "original")
         every { repository.findForUpdate(retry.token) } returns retry
         val command = selectCommand(retry.token).copy(optionKey = REPEAT_LAST_OPTION_KEY, telegramInlineMessageId = "other")
         assertEquals(DownloadChoiceSelection.Invalid, service.select(command))
@@ -134,56 +131,53 @@ class DownloadChoiceSessionServiceTest {
         )
 
         assertIs<DownloadChoiceCancellation.Cancelled>(actual)
-        assertEquals(now, session.selectedAt)
-        assertEquals(now.plus(Duration.ofMinutes(30)), session.cleanupAfter)
+        val consumed = session.copy(selectedAt = now, cleanupAfter = now.plus(Duration.ofMinutes(30)))
+        verify(exactly = 1) { repository.save(consumed) }
+        assertNull(session.selectedAt)
     }
 
     @ParameterizedTest
     @EnumSource(SessionAccessCase::class)
     fun selectionAndCancellationRejectTheSameInvalidSessions(case: SessionAccessCase) {
-        val session = session()
+        var session = session()
         var command = selectCommand(session.token)
         when (case) {
             SessionAccessCase.MISSING -> Unit
 
-            SessionAccessCase.FOREIGN -> session.telegramUserId = 301
+            SessionAccessCase.FOREIGN -> session = session.copy(telegramUserId = 301)
 
             SessionAccessCase.WRONG_CHAT -> command = command.copy(telegramChatId = 101)
 
             SessionAccessCase.WRONG_MESSAGE -> command = command.copy(telegramMenuMessageId = 501)
 
             SessionAccessCase.WRONG_INLINE -> {
-                session.telegramInlineMessageId = "original"
+                session = session.copy(telegramInlineMessageId = "original")
                 command = command.copy(telegramInlineMessageId = "other")
             }
 
-            SessionAccessCase.INLINE_AS_CHAT -> session.telegramInlineMessageId = "original"
+            SessionAccessCase.INLINE_AS_CHAT -> session = session.copy(telegramInlineMessageId = "original")
 
-            SessionAccessCase.SELECTED -> session.selectedAt = now
+            SessionAccessCase.SELECTED -> session = session.copy(selectedAt = now)
 
-            SessionAccessCase.EXPIRED -> session.createdAt = now.minus(Duration.ofDays(30))
+            SessionAccessCase.EXPIRED -> session = session.copy(createdAt = now.minus(Duration.ofDays(30)))
 
-            SessionAccessCase.MISSING_CREATION_DATE -> session.createdAt = null
+            SessionAccessCase.MISSING_CREATION_DATE -> session = session.copy(createdAt = null)
 
             SessionAccessCase.FOREIGN_AND_SELECTED -> {
-                session.telegramUserId = 301
-                session.selectedAt = now
+                session = session.copy(telegramUserId = 301, selectedAt = now)
             }
 
             SessionAccessCase.WRONG_MESSAGE_AND_SELECTED -> {
                 command = command.copy(telegramMenuMessageId = 501)
-                session.selectedAt = now
+                session = session.copy(selectedAt = now)
             }
 
             SessionAccessCase.SELECTED_AND_EXPIRED -> {
-                session.selectedAt = now
-                session.createdAt = now.minus(Duration.ofDays(30))
+                session = session.copy(selectedAt = now, createdAt = now.minus(Duration.ofDays(30)))
             }
         }
         every { repository.findForUpdate(session.token) } returns session.takeUnless { case == SessionAccessCase.MISSING }
         every { repository.find(session.token) } returns session.takeUnless { case == SessionAccessCase.MISSING }
-        val selectedAt = session.selectedAt
-        val cleanupAfter = session.cleanupAfter
         val selection = service.select(command)
         val cancellation = service.cancel(CancelDownloadChoiceCommand(command.token, command.telegramUserId, command.telegramChatId, command.telegramMenuMessageId, command.telegramInlineMessageId))
         when (case) {
@@ -202,19 +196,20 @@ class DownloadChoiceSessionServiceTest {
                 assertEquals(DownloadChoiceCancellation.Invalid, cancellation)
             }
         }
-        assertEquals(selectedAt, session.selectedAt)
-        assertEquals(cleanupAfter, session.cleanupAfter)
+        verify(exactly = 0) { repository.save(any()) }
     }
 
     @Test
     fun cancelsInlineSessionAtItsOriginalMessageAndConsumesItOnce() {
-        val session = session().apply { telegramInlineMessageId = "original" }
+        val session = session().copy(telegramInlineMessageId = "original")
         every { repository.findForUpdate(session.token) } returns session
         val command = CancelDownloadChoiceCommand(session.token, 300, null, null, "original")
 
         assertIs<DownloadChoiceCancellation.Cancelled>(service.cancel(command))
-        assertEquals(now, session.selectedAt)
-        assertEquals(now.plus(Duration.ofMinutes(30)), session.cleanupAfter)
+        val consumed = session.copy(selectedAt = now, cleanupAfter = now.plus(Duration.ofMinutes(30)))
+        verify(exactly = 1) { repository.save(consumed) }
+        assertNull(session.selectedAt)
+        every { repository.findForUpdate(session.token) } returns consumed
         assertEquals(DownloadChoiceCancellation.AlreadySelected, service.cancel(command))
     }
 
@@ -243,10 +238,7 @@ class DownloadChoiceSessionServiceTest {
             PlaylistPlan(video.source, "playlist", emptyList()) to MessageKey.ERROR_PLAYLIST_DIRECT_CHAT_ONLY,
         )
         for ((plan, message) in plans) {
-            val session = session(option().copy(spec = plan)).apply {
-                telegramMenuMessageId = null
-                telegramInlineMessageId = "inline-message"
-            }
+            val session = session(option().copy(spec = plan)).copy(telegramMenuMessageId = null, telegramInlineMessageId = "inline-message")
             every { repository.find(session.token) } returns session
             val command = selectCommand(session.token).copy(telegramChatId = null, telegramMenuMessageId = null, telegramInlineMessageId = "inline-message")
             val result = service.select(command)
@@ -258,10 +250,7 @@ class DownloadChoiceSessionServiceTest {
 
     @Test
     fun selectsInlineSessionByInlineMessageId() {
-        val session = session().apply {
-            telegramMenuMessageId = null
-            telegramInlineMessageId = "inline-message"
-        }
+        val session = session().copy(telegramMenuMessageId = null, telegramInlineMessageId = "inline-message")
         every { repository.find(session.token) } returns session
 
         val actual = service.select(
@@ -292,14 +281,14 @@ class DownloadChoiceSessionServiceTest {
         every { repository.find(unavailable.token) } returns unavailable
         assertIs<DownloadChoiceSelection.Unavailable>(service.select(selectCommand(unavailable.token)))
 
-        val selected = session().apply { selectedAt = now }
+        val selected = session().copy(selectedAt = now)
         every { repository.find(selected.token) } returns selected
         assertEquals(DownloadChoiceSelection.AlreadySelected, service.select(selectCommand(selected.token)))
     }
 
     @Test
     fun selectsAvailableOptionAfterRetentionDeadline() {
-        val session = session().apply { cleanupAfter = now.minusSeconds(1) }
+        val session = session().copy(cleanupAfter = now.minusSeconds(1))
         every { repository.find(session.token) } returns session
 
         val actual = service.select(selectCommand(session.token))
@@ -309,13 +298,12 @@ class DownloadChoiceSessionServiceTest {
         every { repository.findForUpdate(session.token) } returns session
         every { jobs.createJob(any()) } returns mockk()
         assertNotNull(service.enqueue(actual, MessageAddress.Chat(100, 777)))
-        assertNotNull(session.selectedAt)
-        assertTrue(session.cleanupAfter > now)
+        verify(exactly = 1) { repository.save(session.copy(selectedAt = now, cleanupAfter = now.plus(Duration.ofMinutes(30)))) }
     }
 
     @Test
     fun rejectsUnselectedSessionAtAbsoluteMaxAge() {
-        val session = session().apply { createdAt = now.minus(Duration.ofDays(30)) }
+        val session = session().copy(createdAt = now.minus(Duration.ofDays(30)))
         every { repository.find(session.token) } returns session
 
         val actual = service.select(selectCommand(session.token))
@@ -330,18 +318,17 @@ class DownloadChoiceSessionServiceTest {
         every { repository.find(preview.token) } returns preview
         val ready = assertIs<DownloadChoiceSelection.Ready>(service.select(selectCommand(preview.token)))
         val changed = listOf(
-            session().apply { telegramUserId++ },
-            session().apply { telegramMenuMessageId = 700 },
-            session().apply { createdAt = now.minus(Duration.ofDays(30)) },
-            session().apply { selectedAt = now },
-            session().apply { telegramUpdateId++ },
+            preview.copy(telegramUserId = preview.telegramUserId + 1),
+            session().copy(telegramMenuMessageId = 700),
+            session().copy(createdAt = now.minus(Duration.ofDays(30))),
+            session().copy(selectedAt = now),
+            preview.copy(telegramUpdateId = preview.telegramUpdateId + 1),
             session(option(available = false)),
             session(option().copy(label = "changed")),
-            session().apply { options = emptyList() },
+            session().copy(options = emptyList()),
         )
         for (locked in changed) {
-            locked.token = preview.token
-            every { repository.findForUpdate(preview.token) } returns locked
+            every { repository.findForUpdate(preview.token) } returns locked.copy(token = preview.token)
             assertNull(service.enqueue(ready, MessageAddress.Chat(100, 777)))
         }
         verify(exactly = 0) { jobs.createJob(any()) }
@@ -358,29 +345,23 @@ class DownloadChoiceSessionServiceTest {
 
         assertFailsWith<IllegalStateException> { service.enqueue(ready, MessageAddress.Chat(100, 777)) }
 
-        assertNull(session.selectedAt)
+        verify(exactly = 0) { repository.save(any()) }
         verify(exactly = 0) { jobs.createJob(any()) }
     }
 
     @Test
     fun onlyReleasesTheMatchingRetryClaim() {
-        val session = session().apply {
-            selectedAt = now
-            retryUrl = URL
-        }
+        val session = session().copy(selectedAt = now, retryUrl = URL)
         every { repository.findForUpdate(session.token) } returns session
 
-        val previous = session().apply {
-            token = session.token
-            selectedAt = now.minusSeconds(1)
-        }
+        val previous = session().copy(token = session.token, selectedAt = now.minusSeconds(1))
         service.releaseRetry(DownloadChoiceSelection.Retry(previous, URL))
-        assertEquals(now, session.selectedAt)
         service.releaseRetry(DownloadChoiceSelection.Retry(session, "other"))
-        assertEquals(now, session.selectedAt)
-        service.releaseRetry(DownloadChoiceSelection.Retry(session, URL))
+        verify(exactly = 0) { repository.save(any()) }
 
-        assertNull(session.selectedAt)
+        service.releaseRetry(DownloadChoiceSelection.Retry(session, URL))
+        verify(exactly = 1) { repository.save(session.copy(selectedAt = null)) }
+        assertEquals(now, session.selectedAt)
     }
 
     @Test

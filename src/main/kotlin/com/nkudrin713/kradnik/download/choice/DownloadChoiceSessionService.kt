@@ -61,7 +61,7 @@ class DownloadChoiceSessionService(
                 telegramMenuMessageId = command.telegramMenuMessageId,
                 telegramInlineMessageId = command.telegramInlineMessageId,
                 language = command.language,
-                options = command.plan.options,
+                options = command.plan.options.toList(),
                 cleanupAfter = now.plus(consumedSessionTtl),
             ),
         )
@@ -89,8 +89,7 @@ class DownloadChoiceSessionService(
         if (session == null) return DownloadChoiceSelection.Invalid
         val now = clock.instant()
         val selection = validate(session, command, now)
-        if (selection is DownloadChoiceSelection.Retry) session.consume(now)
-        return selection
+        return if (selection is DownloadChoiceSelection.Retry) selection.copy(session = session.consume(now)) else selection
     }
 
     @Transactional
@@ -125,7 +124,7 @@ class DownloadChoiceSessionService(
         }
 
         if (command.optionKey == REPEAT_LAST_OPTION_KEY && session.retryUrl != null) {
-            return DownloadChoiceSelection.Retry(session, requireNotNull(session.retryUrl))
+            return DownloadChoiceSelection.Retry(session, session.retryUrl)
         }
 
         val option = session.options.firstOrNull { it.key == command.optionKey }
@@ -189,12 +188,10 @@ class DownloadChoiceSessionService(
         return null
     }
 
-    private fun DownloadChoiceSession.consume(now: Instant) {
-        // Compare retry claims at the same precision as PostgreSQL timestamps.
-        selectedAt = now.truncatedTo(ChronoUnit.MICROS)
-        cleanupAfter = now.plus(consumedSessionTtl)
-        repository.save(this)
-    }
+    // Compare retry claims at the same precision as PostgreSQL timestamps.
+    private fun DownloadChoiceSession.consume(now: Instant): DownloadChoiceSession = repository.save(
+        copy(selectedAt = now.truncatedTo(ChronoUnit.MICROS), cleanupAfter = now.plus(consumedSessionTtl)),
+    )
 
     private enum class SessionRejection { NOT_OWNER, INVALID, ALREADY_SELECTED }
 
@@ -203,8 +200,7 @@ class DownloadChoiceSessionService(
     fun releaseRetry(retry: DownloadChoiceSelection.Retry) {
         val session = repository.findForUpdate(retry.session.token) ?: return
         if (session.retryUrl != retry.url || session.selectedAt != retry.session.selectedAt) return
-        session.selectedAt = null
-        repository.save(session)
+        repository.save(session.copy(selectedAt = null))
     }
 
     /**

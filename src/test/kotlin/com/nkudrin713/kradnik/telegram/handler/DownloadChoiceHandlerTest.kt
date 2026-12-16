@@ -154,10 +154,8 @@ class DownloadChoiceHandlerTest {
 
     @Test
     fun startsInlineDownloadWithoutDeletingGuestMessage() {
-        val selection = readySelection().apply {
-            session.telegramMenuMessageId = null
-            session.telegramInlineMessageId = "inline-message"
-        }
+        val ready = readySelection()
+        val selection = ready.copy(session = ready.session.copy(telegramMenuMessageId = null, telegramInlineMessageId = "inline-message"))
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
         every { sessionService.select(any()) } returns selection
         every { starter.start(any(), any()) } returns mockk()

@@ -4,24 +4,19 @@ import com.nkudrin713.kradnik.localization.BotLanguage
 import java.time.Instant
 import java.util.UUID
 
-/**
- * Persists the exact options rendered by
- * [DownloadChoiceCoordinator][com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator].
- * [DownloadChoiceSessionService] locks the row to validate callback ownership and allow only one active selection;
- * unselected menus have a finite lifetime, while consumed rows become eligible for cleanup after [cleanupAfter].
- */
-class DownloadChoiceSession(
-    var token: UUID = UUID.randomUUID(),
-    var telegramUserId: Long = 0,
-    var telegramChatId: Long = 0,
-    var telegramUpdateId: Int = 0,
-    var telegramRequestMessageId: Int = 0,
-    var telegramMenuMessageId: Int? = null,
-    var telegramInlineMessageId: String? = null,
-    var language: BotLanguage = BotLanguage.EN,
-    var options: List<DownloadChoiceOptionSnapshot> = emptyList(),
-    var retryUrl: String? = null,
-    var cleanupAfter: Instant = Instant.EPOCH,
-    var selectedAt: Instant? = null,
-    var createdAt: Instant? = null,
+/** Read-only menu snapshot. A successful claim returns a new snapshot with its selection time. */
+data class DownloadChoiceSession(
+    val token: UUID = UUID.randomUUID(),
+    val telegramUserId: Long = 0,
+    val telegramChatId: Long = 0,
+    val telegramUpdateId: Int = 0,
+    val telegramRequestMessageId: Int = 0,
+    val telegramMenuMessageId: Int? = null,
+    val telegramInlineMessageId: String? = null,
+    val language: BotLanguage = BotLanguage.EN,
+    val options: List<DownloadChoiceOptionSnapshot> = emptyList(),
+    val retryUrl: String? = null,
+    val cleanupAfter: Instant = Instant.EPOCH,
+    val selectedAt: Instant? = null,
+    val createdAt: Instant? = null,
 )

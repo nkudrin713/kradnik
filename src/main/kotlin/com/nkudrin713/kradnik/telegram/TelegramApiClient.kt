@@ -85,6 +85,7 @@ enum class TelegramSendFailureKind {
     INVALID_CACHED_FILE,
     PARTIAL_DELIVERY,
     MESSAGE_NOT_MODIFIED,
+    EXPIRED_CALLBACK,
     OTHER,
     ;
 
@@ -92,6 +93,7 @@ enum class TelegramSendFailureKind {
         fun from(errorCode: Int?, description: String?): TelegramSendFailureKind {
             val normalized = description?.lowercase().orEmpty()
             return when {
+                errorCode == 400 && "query is too old" in normalized -> EXPIRED_CALLBACK
                 errorCode == 400 && normalized.contains("message is not modified") -> MESSAGE_NOT_MODIFIED
                 errorCode == 400 && isInvalidFileId(normalized) -> INVALID_CACHED_FILE
                 else -> OTHER

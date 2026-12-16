@@ -227,7 +227,11 @@ class TelegramSender(
         if (showAlert) {
             request.showAlert(true)
         }
-        apiClient.execute(request)
+        try {
+            apiClient.execute(request)
+        } catch (error: TelegramSendException) {
+            if (error.kind != TelegramSendFailureKind.EXPIRED_CALLBACK) throw error
+        }
     }
 
     fun deleteMessage(chatId: Long, messageId: Int) {

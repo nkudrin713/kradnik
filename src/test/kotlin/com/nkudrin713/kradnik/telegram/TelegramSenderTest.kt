@@ -35,6 +35,7 @@ import io.mockk.slot
 import io.mockk.verify
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 class TelegramSenderTest {
     private val bot: TelegramBot = mockk()
@@ -58,6 +59,28 @@ class TelegramSenderTest {
         val actual = request.captured as SendMessage
         actual.getParameters()["chat_id"] shouldBe 100L
         actual.getParameters()["text"] shouldBe "text"
+    }
+
+    @Test
+    fun expiredCallbackDoesNotStopTheUpdate() {
+        every { bot.execute(any<AnswerCallbackQuery>()) } returns mockk {
+            every { isOk } returns false
+            every { errorCode() } returns 400
+            every { description() } returns "Bad Request: query is too old and response timeout expired or query ID is invalid"
+        }
+
+        sender.answerCallback("expired")
+    }
+
+    @Test
+    fun temporaryCallbackFailureStillPropagates() {
+        every { bot.execute(any<AnswerCallbackQuery>()) } returns mockk {
+            every { isOk } returns false
+            every { errorCode() } returns 429
+            every { description() } returns "Too Many Requests"
+        }
+
+        assertFailsWith<TelegramSendException> { sender.answerCallback("retryable") }
     }
 
     @Test

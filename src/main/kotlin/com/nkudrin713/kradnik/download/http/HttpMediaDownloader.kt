@@ -7,6 +7,8 @@ import com.nkudrin713.kradnik.download.domain.DownloadedFile
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -26,21 +28,36 @@ import kotlin.time.Duration.Companion.milliseconds
 @Component
 class HttpMediaDownloader {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+    private val redirectingClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build()
 
     suspend fun downloadPhoto(uri: URI, file: Path, timeout: Duration): DownloadedFile = download(uri, file, "image/", TelegramUploadLimits.MAX_PHOTO_BYTES, timeout)
 
-    suspend fun download(uri: URI, file: Path, contentType: String, maxBytes: Long?, timeout: Duration): DownloadedFile = try {
+    suspend fun download(uri: URI, file: Path, contentType: String, maxBytes: Long?, timeout: Duration): DownloadedFile {
+        return download(uri, contentType, maxBytes, timeout, followRedirects = false) { file }
+    }
+
+    suspend fun download(
+        uri: URI,
+        contentType: String,
+        maxBytes: Long?,
+        timeout: Duration,
+        followRedirects: Boolean,
+        outputFile: (String) -> Path,
+    ): DownloadedFile = try {
         withContext(Dispatchers.IO) {
             withTimeout(timeout.toMillis().milliseconds) {
+                val transferContext = currentCoroutineContext()
                 runInterruptible {
                     val request = HttpRequest.newBuilder(uri).timeout(timeout).header("User-Agent", "Mozilla/5.0").header("Accept", "$contentType*").GET().build()
-                    val response = client.send(request, HttpResponse.BodyHandlers.ofInputStream())
+                    val response = (if (followRedirects) redirectingClient else client).send(request, HttpResponse.BodyHandlers.ofInputStream())
                     response.body().use { input ->
                         if (response.statusCode() !in 200..299) throw MediaHttpException(response.statusCode())
-                        if (!response.headers().firstValue("Content-Type").orElse("").startsWith(contentType, ignoreCase = true)) {
+                        val responseType = response.headers().firstValue("Content-Type").orElse("")
+                        if (!responseType.startsWith(contentType, ignoreCase = true)) {
                             throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Unexpected media content type")
                         }
                         if (maxBytes != null && response.headers().firstValueAsLong("Content-Length").orElse(-1) > maxBytes) throw DownloadRejectedException("Media exceeds size limit")
+                        val file = outputFile(responseType.substringBefore(';').trim().lowercase())
                         try {
                             Files.newOutputStream(file).use { output ->
                                 val buffer = ByteArray(64 * 1024)
@@ -53,20 +70,23 @@ class HttpMediaDownloader {
                                     output.write(buffer, 0, count)
                                 }
                             }
-                        } catch (error: DownloadRejectedException) {
+                        } catch (error: Exception) {
                             Files.deleteIfExists(file)
+                            transferContext.ensureActive()
                             throw error
                         }
+                        DownloadedFile(file, Files.size(file))
                     }
-                    DownloadedFile(file, Files.size(file))
                 }
             }
         }
     } catch (error: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
         throw DownloadFailure(DownloadFailureReason.SOURCE_TIMEOUT, "Source request timed out", error)
     } catch (error: HttpTimeoutException) {
         throw DownloadFailure(DownloadFailureReason.SOURCE_TIMEOUT, "Source request timed out", error)
     } catch (error: IOException) {
+        currentCoroutineContext().ensureActive()
         throw DownloadFailure(DownloadFailureReason.SOURCE_REQUEST_FAILED, "Source request failed", error)
     }
 }

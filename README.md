@@ -59,6 +59,7 @@ Kotlin, Java 21, Spring Boot, PostgreSQL, yt-dlp, FFmpeg, and Docker Compose.
 ## Self-hosting
 
 Run your own instance with a Telegram bot token. Deployment configuration is provided in [Docker Compose](docker-compose.yml) and the [environment example](.env.example).
+If an update fails after switching configuration, the deploy workflow restores the previous environment and Compose files together and waits for the previous services to run.
 
 The responsive web dashboard combines activity charts with a compact system sidebar. Charts switch between the last 14 days and all recorded history, grouped by UTC month; monthly active users are counted uniquely within each month. Audience details, all-time totals, diagnostics, source switches, and database backup controls expand on demand.
 

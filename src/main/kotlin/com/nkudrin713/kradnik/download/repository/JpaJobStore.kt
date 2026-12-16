@@ -69,7 +69,7 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     }
 
     override fun queuePosition(jobId: Long) = repository.queuePosition(jobId)
-    override fun queuedJobs() = repository.findAllByStatusOrderByCreatedAtAscIdAsc(DownloadJobStatus.QUEUED).map(DownloadJobEntity::toJob)
+    override fun queuedJobs() = repository.findQueue(DownloadJobStatus.QUEUED)
 
     @Transactional
     override fun requeueProcessingJobs() = repository.requeueProcessingJobs()

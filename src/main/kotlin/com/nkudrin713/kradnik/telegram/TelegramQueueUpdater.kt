@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.service.JobStore
+import com.nkudrin713.kradnik.download.service.QueuedJob
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -21,12 +22,12 @@ class TelegramQueueUpdater(private val jobs: JobStore, private val sender: Teleg
             logger.warn("Queue status refresh failed", error)
             return
         }
-        positions.keys.retainAll(queued.map { it.id }.toSet())
+        positions.keys.retainAll(queued.map(QueuedJob::id).toSet())
         val counters = mutableMapOf<DownloadWorkloadType, Long>()
-        val updates = mutableListOf<Pair<com.nkudrin713.kradnik.download.domain.DownloadJob, Long>>()
+        val updates = mutableListOf<Pair<QueuedJob, Long>>()
         for (job in queued) {
-            val position = (counters[job.spec.workloadType] ?: 0L) + 1
-            counters[job.spec.workloadType] = position
+            val position = (counters[job.workloadType] ?: 0L) + 1
+            counters[job.workloadType] = position
             val id = job.id
             if (positions[id] != position) updates += job to position
         }
@@ -39,7 +40,7 @@ class TelegramQueueUpdater(private val jobs: JobStore, private val sender: Teleg
             nextOffset = (offset + 1) % updates.size
             val address = job.statusAddress ?: continue
             try {
-                sender.editQueuedJob(address, id, job.recipient.language, job.spec.workloadType, position) { jobs.statusOf(id) == DownloadJobStatus.QUEUED }
+                sender.editQueuedJob(address, id, job.language, job.workloadType, position) { jobs.statusOf(id) == DownloadJobStatus.QUEUED }
                 positions[id] = position
             } catch (error: Exception) {
                 logger.warn("Queued job status refresh failed: jobId={}", id, error)

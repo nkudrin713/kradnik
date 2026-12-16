@@ -19,7 +19,7 @@ One coordinator cleans interrupted workspaces and requeues interrupted jobs befo
 
 If the database connection is lost while recording a final result, the worker keeps that result in memory and checks the job status every five seconds until the database responds. It writes only while the job is still processing. This recovery never sends the media again. Stopping the process loses an unrecorded result, so startup recovery can repeat delivery.
 
-Queue positions update automatically and appear on one line. Expired button acknowledgements do not interrupt update processing. Download errors briefly explain the problem and suggest what to do next.
+Queue positions update automatically and appear on one line. Position updates fetch only the job ID, status message address, language and workload type. Expired button acknowledgements do not interrupt update processing. Download errors briefly explain the problem and suggest what to do next.
 
 Only public content available without signing in is supported.
 

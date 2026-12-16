@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.repository
 
 import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
+import com.nkudrin713.kradnik.download.service.QueuedJob
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
@@ -8,7 +9,14 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
 interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
-    fun findAllByStatusOrderByCreatedAtAscIdAsc(status: DownloadJobStatus): List<DownloadJobEntity>
+    @Query(
+        """
+        SELECT new com.nkudrin713.kradnik.download.service.QueuedJob(
+            job.id, job.telegramChatId, job.telegramStatusMessageId, job.telegramInlineMessageId, job.language, job.workloadType)
+        FROM DownloadJob job WHERE job.status = :status ORDER BY job.createdAt, job.id
+        """,
+    )
+    fun findQueue(status: DownloadJobStatus): List<QueuedJob>
 
     @Query("SELECT job.status FROM DownloadJob job WHERE job.id = :jobId")
     fun statusOf(jobId: Long): DownloadJobStatus?

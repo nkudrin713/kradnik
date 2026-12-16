@@ -77,7 +77,7 @@ class MediaChoiceBuilder(private val audioUploadPlanner: AudioUploadPlanner, pri
             )?.let(::listOf).orEmpty()
         }
 
-        return FormatSelector.select(metadata).map { selected ->
+        return FormatSelector.select(metadata, uploadLimits).map { selected ->
             val key = if (selected.original) VIDEO_ORIGINAL_KEY else "video_${selected.height}"
             option(
                 spec = select(spec, MediaSelection.Video(selected.videoId, selected.audioId, key)),

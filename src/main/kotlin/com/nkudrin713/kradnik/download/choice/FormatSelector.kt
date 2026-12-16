@@ -2,11 +2,12 @@ package com.nkudrin713.kradnik.download.choice
 
 import com.nkudrin713.kradnik.download.domain.MediaFormat
 import com.nkudrin713.kradnik.download.domain.MediaMetadata
+import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.limit.estimatedBytes
 import java.math.BigDecimal
 
 internal object FormatSelector {
-    fun select(metadata: MediaMetadata): List<SelectedMedia> {
+    fun select(metadata: MediaMetadata, uploadLimits: TelegramUploadLimits): List<SelectedMedia> {
         val formats = metadata.formats.orEmpty()
         val videos = formats.filter { it.isVideo() }.groupBy { requireNotNull(it.height) }
         val highest = videos.keys.maxOrNull() ?: return emptyList()
@@ -17,8 +18,10 @@ internal object FormatSelector {
         }.then(videoComparator)
         return (listOf(highest) + TARGET_HEIGHTS).distinct().mapNotNull { height ->
             val matching = videos[height] ?: return@mapNotNull null
-            val video = matching.maxWithOrNull(videoWithAudioComparator) ?: return@mapNotNull null
-            selectedMedia(video, bestAudio.takeUnless { video.hasAudio() }, metadata.duration, height == highest)
+            val candidates = matching.sortedWith(videoWithAudioComparator.reversed()).mapNotNull { video ->
+                selectedMedia(video, bestAudio.takeUnless { video.hasAudio() }, metadata.duration, height == highest)
+            }
+            candidates.firstOrNull { uploadLimits.allows(it.sizeBytes) } ?: candidates.firstOrNull()
         }
     }
 

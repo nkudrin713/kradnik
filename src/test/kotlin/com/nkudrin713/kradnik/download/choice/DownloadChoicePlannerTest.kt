@@ -292,6 +292,27 @@ class DownloadChoicePlannerTest {
     }
 
     @Test
+    fun offersSmallerFormatAtTheSameResolutionWhenThePreferredFormatExceedsTheLimit() = runTest {
+        val video = resolved(OutputType.VIDEO)
+        every { adapter.resolve(URL) } returns PlatformDownloadSpecs(video, resolved(OutputType.AUDIO))
+        coEvery { sources.inspect(video.source) } returns prepared(
+            metadata(
+                formats = listOf(
+                    videoFormat("v1440", 1440, 1_000_000_000),
+                    videoFormat("large", 720, 1_990_000_000, bitrate = 8_000),
+                    videoFormat("fits", 720, 200_000_000),
+                    audioFormat("a1", 20_000_000),
+                ),
+            ),
+        )
+
+        val option = planner.plan(URL).options.single { it.key == "video_720" }
+
+        assertTrue(option.available)
+        assertEquals("fits+a1", option.spec.source.requireExtractor().formatSelector)
+    }
+
+    @Test
     fun omitsUnavailableResolutionAndMarksOversizedOriginalUnavailable() = runTest {
         val video = resolved(OutputType.VIDEO)
         every { adapter.resolve(URL) } returns PlatformDownloadSpecs(video, resolved(OutputType.AUDIO))

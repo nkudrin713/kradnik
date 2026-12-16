@@ -30,6 +30,7 @@ import com.nkudrin713.kradnik.download.platform.SourceAdmission
 import com.nkudrin713.kradnik.download.service.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.download.service.DownloadJobService
 import com.nkudrin713.kradnik.download.service.JobStore
+import com.nkudrin713.kradnik.download.service.retryJobDatabaseOperation
 import com.nkudrin713.kradnik.download.source.ExtractorSettings
 import com.nkudrin713.kradnik.download.source.MediaSelection
 import com.nkudrin713.kradnik.download.source.SourceRef
@@ -41,6 +42,7 @@ import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreference
 import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceRepository
 import com.nkudrin713.kradnik.telegram.localization.telegramMessages
 import jakarta.persistence.EntityManagerFactory
+import kotlinx.coroutines.test.runTest
 import org.hibernate.SessionFactory
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -131,6 +133,26 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(DownloadJobStatus.PROCESSING, jobStore.statusOf(jobId))
         assertTrue(jobStore.complete(jobId, "second"))
         assertEquals("second", jobStore.findById(jobId)?.telegramFileId)
+    }
+
+    @Test
+    fun databaseRetryStartsAFreshTransactionAfterRollback() = runTest {
+        persistJob(job("retry-transaction"))
+        val jobId = claimNextJob().id
+        val attempts = mutableListOf<Long>()
+
+        retryJobDatabaseOperation {
+            transactionTemplate.executeWithoutResult {
+                attempts += requireNotNull(jdbcTemplate.queryForObject("SELECT txid_current()", Long::class.java))
+                assertEquals(DownloadJobStatus.PROCESSING, jobStore.statusOf(jobId))
+                assertTrue(jobStore.complete(jobId, "receipt"))
+                if (attempts.size == 1) throw java.sql.SQLTransientConnectionException("simulated rollback")
+            }
+        }
+
+        assertEquals(2, attempts.size)
+        assertNotEquals(attempts.first(), attempts.last())
+        assertEquals("receipt", jobStore.findById(jobId)?.telegramFileId)
     }
 
     @Test

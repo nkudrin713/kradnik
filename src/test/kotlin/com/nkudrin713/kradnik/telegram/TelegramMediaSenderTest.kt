@@ -32,11 +32,13 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.io.TempDir
+import org.springframework.dao.TransientDataAccessResourceException
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -198,6 +200,18 @@ class TelegramMediaSenderTest {
             request.parameters["duration"] shouldBe 60
             request.parameters.containsKey("reply_parameters") shouldBe (count == 1)
         }
+    }
+
+    @Test
+    fun retriesCheckpointWithoutSendingTheAlbumAgain() = runTest {
+        val tracks = listOf(PlaylistTrack(3, "one", "One"), PlaylistTrack(6, "two", "Two"))
+        every { jobs.confirmPlaylistBatch(1, setOf(3, 6)) } throws TransientDataAccessResourceException("offline") andThen true
+        coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..2)
+
+        batches.send(1, DeliveryContext.Chat(100), tracks)
+
+        coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }
+        verify(exactly = 2) { jobs.confirmPlaylistBatch(1, setOf(3, 6)) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

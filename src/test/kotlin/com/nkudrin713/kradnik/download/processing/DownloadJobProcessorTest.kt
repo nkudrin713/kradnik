@@ -100,9 +100,11 @@ class DownloadJobProcessorTest {
     }
 
     @Test
-    fun sendsAndCompletesThenCleans() = runTest {
+    fun sendsOnceAndRetriesCompletionAfterDatabaseOutage() = runTest {
+        every { jobs.complete(job.id, "file") } throws TransientDataAccessResourceException("database offline") andThen true
         processor().process(job)
-        verify { jobs.complete(job.id, "file") }
+        coVerify(exactly = 1) { sender.send(any(), any()) }
+        verify(exactly = 2) { jobs.complete(job.id, "file") }
         verify { telegram.deleteMessage(2, 3) }
         assertFalse(root.resolve("1").exists())
     }

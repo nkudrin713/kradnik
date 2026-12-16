@@ -24,7 +24,10 @@ import com.nkudrin713.kradnik.telegram.localization.telegramMessages
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import org.springframework.transaction.CannotCreateTransactionException
+import java.sql.SQLTransientConnectionException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -74,7 +77,7 @@ class JobLifecycleTest {
     }
 
     @Test
-    fun notificationExceptionDoesNotUndoConfirmedDelivery() {
+    fun notificationExceptionDoesNotUndoConfirmedDelivery() = runTest {
         val job = DownloadJob(recipient = JobRecipient(1, 2), id = 1, spec = testSpec())
         val notifications = mockk<JobNotifications>()
         every { notifications.completed(job) } throws IllegalStateException("notification unavailable")
@@ -87,7 +90,7 @@ class JobLifecycleTest {
     }
 
     @Test
-    fun failureCannotOverwriteCancellationOrItsStatus() {
+    fun failureCannotOverwriteCancellationOrItsStatus() = runTest {
         val job = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
         every { jobs.fail(job.id, any()) } returns false
         every { jobs.complete(job.id, any()) } returns false
@@ -99,7 +102,7 @@ class JobLifecycleTest {
     }
 
     @Test
-    fun sourceFailurePublishesOneActionableStatusForSinglesAndPlaylists() {
+    fun sourceFailurePublishesOneActionableStatusForSinglesAndPlaylists() = runTest {
         val single = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
         val playlist = DownloadJob(
             recipient = JobRecipient(0, 2),
@@ -116,7 +119,7 @@ class JobLifecycleTest {
     }
 
     @Test
-    fun actionableFailuresReachChatAndInlineStatusesInEveryLanguage() {
+    fun actionableFailuresReachChatAndInlineStatusesInEveryLanguage() = runTest {
         every { jobs.fail(any(), any()) } returns true
         val statuses = mapOf(
             DownloadFailureReason.FORMAT_UNAVAILABLE to TelegramDownloadStatus.FORMAT_UNAVAILABLE,
@@ -147,5 +150,47 @@ class JobLifecycleTest {
                 verify { sender.editFailure(MessageAddress.Inline("inline"), telegramMessages().text(language, status.message), any(), language, 2) }
             }
         }
+    }
+
+    @Test
+    fun stopsAfterThreeAttemptsWithoutPublishingSuccess() = runTest {
+        val job = DownloadJob(id = 1, recipient = JobRecipient(1, 2), spec = testSpec(), statusAddress = MessageAddress.Chat(2, 3))
+        every { jobs.complete(job.id, "file") } throws CannotCreateTransactionException("offline", SQLTransientConnectionException())
+
+        assertFailsWith<CannotCreateTransactionException> { lifecycle.complete(job, DeliveryResult.Single("file")) }
+
+        verify(exactly = 3) { jobs.complete(job.id, "file") }
+        verify(exactly = 0) { sender.deleteMessage(any(), any()) }
+    }
+
+    @Test
+    fun permanentErrorsAndCancellationStopImmediately() = runTest {
+        val job = DownloadJob(id = 1, recipient = JobRecipient(1, 2), spec = testSpec())
+        val cancelled = CancellationException("cancelled").apply { initCause(SQLTransientConnectionException()) }
+        every { jobs.complete(job.id, "file") } throws cancelled
+        every { jobs.fail(job.id, "bad input") } throws IllegalArgumentException("invalid")
+
+        assertFailsWith<CancellationException> { lifecycle.complete(job, DeliveryResult.Single("file")) }
+        assertFailsWith<IllegalArgumentException> { lifecycle.fail(job, IllegalStateException("bad input")) }
+
+        verify(exactly = 1) { jobs.complete(job.id, "file") }
+        verify(exactly = 1) { jobs.fail(job.id, "bad input") }
+    }
+
+    @Test
+    fun retriesStatusWritesAfterLosingTheDatabaseConnection() = runTest {
+        val completed = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
+        val failed = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 5), id = 4, spec = testSpec())
+        val outage = CannotCreateTransactionException("database unavailable", SQLTransientConnectionException())
+        every { jobs.complete(completed.id, "file") } throws outage andThen true
+        every { jobs.fail(failed.id, "source failed") } throws outage andThen true
+
+        assertTrue(lifecycle.complete(completed, DeliveryResult.Single("file")))
+        assertTrue(lifecycle.fail(failed, IllegalStateException("source failed")))
+
+        verify(exactly = 2) { jobs.complete(completed.id, "file") }
+        verify(exactly = 2) { jobs.fail(failed.id, "source failed") }
+        verify(exactly = 1) { sender.deleteMessage(2, 3) }
+        verify(exactly = 1) { sender.editFailure(MessageAddress.Chat(2, 5), any(), any(), failed.recipient.language, 4) }
     }
 }

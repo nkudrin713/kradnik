@@ -17,6 +17,7 @@ import com.nkudrin713.kradnik.download.domain.PlaylistPlan
 import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.service.JobStore
+import com.nkudrin713.kradnik.download.service.retryJobDatabaseOperation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -133,7 +134,7 @@ internal class PlaylistBatches(private val jobs: JobStore, private val delivery:
             val sent = delivery.sendAudioBatch(destination, batch)
             check(sent.size == batch.size) { "Incomplete playlist delivery" }
             val positions = batch.mapTo(mutableSetOf()) { it.position }
-            val saved = jobs.confirmPlaylistBatch(jobId, positions)
+            val saved = retryJobDatabaseOperation { jobs.confirmPlaylistBatch(jobId, positions) }
             if (!saved) throw CancellationException("Playlist is no longer processing")
             confirmed(batch.size)
             sent

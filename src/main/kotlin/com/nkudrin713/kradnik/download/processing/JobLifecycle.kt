@@ -60,10 +60,18 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: JobNot
     }
 
     fun fail(job: DownloadJob, error: Exception): Boolean {
-        if (!jobs.fail(job.id, error.message ?: error.javaClass.simpleName)) return false
+        val recorded = try {
+            jobs.fail(job.id, error.message ?: error.javaClass.simpleName)
+        } catch (writeError: Exception) {
+            if (writeError is CancellationException || writeError is InterruptedException || writeError.isConnectionFailure() || !writeError.isDatabaseFailure()) throw writeError
+            // A rejected diagnostic must not strand a claimed job. The same state guard protects cancellation.
+            logger.error("JOB[{}] could not store failure details", job.id, writeError)
+            jobs.fail(job.id, "Failure details unavailable")
+        }
+        if (!recorded) return false
         val reason = when {
             error is PlaylistEmptyException -> DownloadFailureReason.SOURCE_FAILED
-            generateSequence<Throwable>(error) { it.cause }.any { it is DataAccessException || it is TransactionException || it is SQLException } -> DownloadFailureReason.DATABASE_FAILED
+            error.isDatabaseFailure() -> DownloadFailureReason.DATABASE_FAILED
             else -> (error as? DownloadFailure)?.reason
         }
         telemetry.error(RuntimeError.forJob(reason))
@@ -96,6 +104,10 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: JobNot
                 if (!error.isConnectionFailure()) throw error
             }
         }
+    }
+
+    private fun Exception.isDatabaseFailure(): Boolean = generateSequence<Throwable>(this) { it.cause }.any {
+        it is DataAccessException || it is TransactionException || it is SQLException
     }
 
     private fun Exception.isConnectionFailure(): Boolean {

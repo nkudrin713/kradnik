@@ -209,6 +209,26 @@ class DownloadJobProcessorTest {
     }
 
     @Test
+    fun rejectedFailureDetailsDoNotReplayDelivery() = runTest {
+        every { jobs.complete(job.id, "file") } throws IllegalStateException("write failed")
+        every { jobs.fail(job.id, "write failed") } throws org.springframework.dao.DataIntegrityViolationException("invalid diagnostic")
+        processor().process(job)
+        verify(exactly = 1) { jobs.fail(job.id, "Failure details unavailable") }
+        coVerify(exactly = 1) { sender.send(any(), any()) }
+        verify(exactly = 1) { telegram.editFailure(any(), any(), any(), any(), job.id) }
+    }
+
+    @Test
+    fun cancellationWinsWhileSavingFallbackDiagnostic() = runTest {
+        coEvery { engine.download(any(), any(), any()) } throws IllegalStateException("download failed")
+        every { jobs.fail(job.id, "download failed") } throws org.springframework.dao.DataIntegrityViolationException("invalid diagnostic")
+        every { jobs.fail(job.id, "Failure details unavailable") } returns false
+        processor().process(job)
+        verify(exactly = 1) { jobs.fail(job.id, "Failure details unavailable") }
+        verify(exactly = 0) { telegram.editFailure(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun completionWriteFailureDoesNotRepeatDelivery() = runTest {
         every { jobs.complete(job.id, "file") } throws IllegalStateException("write failed")
         processor().process(job)

@@ -134,6 +134,17 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun storesDiagnosticWithNulAndTruncatedEmoji() {
+        persistJob(job("unsafe-diagnostic"))
+        val claimed = claimNextJob()
+        val prefix = "x".repeat(998)
+        assertTrue(jobStore.fail(claimed.id, prefix + "\u0000😀"))
+        val failed = requireNotNull(jobStore.findById(claimed.id))
+        assertEquals(DownloadJobStatus.FAILED, failed.status)
+        assertEquals(prefix + "\uFFFD", failed.errorMessage)
+    }
+
+    @Test
     fun boundsFailureDiagnosticsAndRejectsTerminalUpdates() {
         persistJob(job("diagnostic"))
         val claimed = claimNextJob()

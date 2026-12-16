@@ -78,7 +78,11 @@ class JpaJobStore(private val repository: DownloadJobRepository) :
     override fun complete(jobId: Long, receipt: String, adjustedKey: String?) = repository.complete(jobId, receipt, adjustedKey) == 1
 
     @Transactional
-    override fun fail(jobId: Long, error: String) = repository.fail(jobId, error.take(1000)) == 1
+    override fun fail(jobId: Long, error: String): Boolean {
+        // PostgreSQL text cannot contain NUL. Keep the diagnostic boundary outside a surrogate pair.
+        val diagnostic = error.take(1000).dropLastWhile { it.isHighSurrogate() }.replace('\u0000', '\uFFFD')
+        return repository.fail(jobId, diagnostic) == 1
+    }
 
     @Transactional
     override fun cancelByUser(jobId: Long, userId: Long) = repository.cancelByUser(jobId, userId) == 1

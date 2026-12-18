@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.download.video
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
@@ -77,15 +78,17 @@ class TelegramVideoPreparer(
         outputDir: Path,
         jobId: Long,
         plan: SinglePlan,
-        language: String?,
+        media: MediaMetadata,
         captions: suspend (String, Path) -> Path?,
     ): DownloadedFile? {
         val metadata = videoMetadataProbe.probe(file.file)
         if (!subtitlePolicy.allows(metadata.durationSeconds?.toBigDecimal())) return null
         return try {
             val directory = Files.createTempDirectory(outputDir, "subtitles-")
-            tracks.prepare(plan, file.file, directory, language, captions)
-            transcode(file, metadata, emptySet(), directory, jobId, subtitles = true)
+            tracks.prepare(jobId, plan, file.file, directory, media, captions)
+            val video = transcode(file, metadata, emptySet(), directory, jobId, subtitles = true)
+            // The local Bot API runs as a different user and cannot traverse the private track directory.
+            video.copy(file = Files.move(video.file, outputDir.resolve("${directory.fileName}.mp4")))
         } catch (error: CancellationException) {
             throw error
         } catch (error: InterruptedException) {
@@ -120,7 +123,7 @@ class TelegramVideoPreparer(
 
         val preparedFile = outputDir.resolve("telegram-video.mp4")
         if (subtitles) {
-            renderSubtitles(file.file, preparedFile, sourceMetadata)
+            timedSubtitleStage(jobId, "render") { renderSubtitles(file.file, preparedFile, sourceMetadata) }
         } else {
             transcodeForTelegram(file.file, preparedFile)
         }
@@ -174,7 +177,7 @@ class TelegramVideoPreparer(
                 output.parent, "ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "2", "-i", input.toAbsolutePath().toString(),
                 "-map", "0:v:0", "-map", "0:a:0?", "-filter_threads", "1",
                 "-vf", "$scale,setsar=1,subtitles=track.srt:force_style='$style'",
-                "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
                 "-c:a", audio, "-movflags", "+faststart", output.fileName.toString(),
             ),
         )

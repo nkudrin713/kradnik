@@ -8,9 +8,15 @@ import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
 
 data class YtDlpPreparedSource(override val metadata: MediaMetadata) : PreparedSource
 
+private val YtDlpMetadataDto.audioLanguage: String?
+    get() = requestedFormats?.lastOrNull { it.acodec != null && it.acodec != "none" }?.language ?: language
+
 internal fun YtDlpMetadataDto.toMediaMetadata(): MediaMetadata = MediaMetadata(
     title = title,
-    audioLanguage = requestedFormats?.lastOrNull { it.acodec != null && it.acodec != "none" }?.language ?: language,
+    audioLanguage = audioLanguage,
+    captionLanguage = audioLanguage?.let { code ->
+        listOf(code, code.substringBefore('-')).firstOrNull { !subtitles?.get(it).isNullOrEmpty() }
+    },
     thumbnail = thumbnail,
     duration = duration,
     width = width,

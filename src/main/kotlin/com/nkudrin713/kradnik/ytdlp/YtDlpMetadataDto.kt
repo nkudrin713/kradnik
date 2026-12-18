@@ -31,6 +31,7 @@ data class YtDlpMetadataDto(
     val playlistCount: Int? = null,
     val description: String? = null,
     val language: String? = null,
+    val subtitles: Map<String, List<Any>>? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)

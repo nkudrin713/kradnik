@@ -39,7 +39,8 @@ private const val FINAL_FILEPATH = "after_move:${FILEPATH_MARKER}%(filepath)j"
 
 private const val TITLE_EXT = "%(title)s.%(ext)s"
 private const val MAX_METADATA_STDOUT_CHARS = 32 * 1024 * 1024
-private val SINGLE_MEDIA_METADATA_TEMPLATE = listOf(
+private fun singleMediaMetadataTemplate(includeSubtitles: Boolean) = listOfNotNull(
+    if (includeSubtitles) "\"subtitles\":%(subtitles)j" else null,
     "\"title\":%(title)j",
     "\"language\":%(language)j",
     "\"thumbnail\":%(thumbnail)j",
@@ -98,8 +99,8 @@ class YtDlpService(
      * Disables playlist expansion and applies the metadata timeout without downloading media.
      * Process failures and empty or truncated output are rejected before JSON parsing.
      */
-    suspend fun extractMetadata(spec: SourceRequest, options: List<String> = emptyList()): YtDlpMetadataDto {
-        return extractMetadata(spec, spec.requireExtractor().formatSelector, options)
+    suspend fun extractMetadata(spec: SourceRequest, options: List<String> = emptyList(), includeSubtitles: Boolean = false): YtDlpMetadataDto {
+        return extractMetadata(spec, spec.requireExtractor().formatSelector, options, includeSubtitles)
     }
 
     /**
@@ -170,12 +171,13 @@ class YtDlpService(
         spec: SourceRequest,
         formatSelector: String?,
         options: List<String>,
+        includeSubtitles: Boolean = false,
     ): YtDlpMetadataDto {
         return readMetadata(
             YtDlpCommand(
                 args = buildList {
                     add(PRINT)
-                    add(SINGLE_MEDIA_METADATA_TEMPLATE)
+                    add(singleMediaMetadataTemplate(includeSubtitles))
                     add(OUTPUT_NA_PLACEHOLDER)
                     add("null")
                     add(NO_PLAYLIST)
@@ -265,12 +267,10 @@ class YtDlpService(
 
     suspend fun downloadCaptions(spec: SourceRequest, directory: Path, language: String, options: List<String>): Path? {
         if (!language.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z0-9]+)*"))) return null
-        val base = language.substringBefore('-')
-        val languages = listOf(language, base).distinct()
         val command = YtDlpCommand(
             args = listOf(
                 NO_PLAYLIST, "--skip-download", "--write-subs", "--no-write-auto-subs",
-                "--sub-langs", languages.joinToString(","), "--sub-format", "vtt", "--convert-subs", "srt",
+                "--sub-langs", language, "--sub-format", "vtt", "--convert-subs", "srt",
                 "--retries", "1", OUTPUT, "captions.%(ext)s",
             ) + options + spec.ref.originalUrl,
             workingDir = directory,
@@ -279,7 +279,7 @@ class YtDlpService(
         )
         val result = processRunner.run(command)
         if (result.timedOut || result.workingDirectoryLimitExceeded) return null
-        return languages.map { directory.resolve("captions.$it.srt") }.firstOrNull { java.nio.file.Files.isRegularFile(it) }
+        return directory.resolve("captions.$language.srt").takeIf { java.nio.file.Files.isRegularFile(it) }
     }
 
     private fun getDownloadedFile(output: String): Path {

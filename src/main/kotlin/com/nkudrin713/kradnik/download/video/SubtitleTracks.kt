@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.video
 
+import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
@@ -12,6 +13,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Collections
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
 import java.time.Duration as JavaDuration
 
 @Component
@@ -26,12 +28,22 @@ internal class SubtitleCommand(
     vararg command: String,
 ) : Command {
     override val executable = "nice"
-    override val args = listOf("-n", "19", "cpulimit", "-l", "75", "--") + command
+    override val args = listOf("-n", "19", "cpulimit", "-l", "100", "--") + command
     override val timeout = 8.minutes
 }
 
+private val logger = LoggerFactory.getLogger(SubtitleTracks::class.java)
+
+internal inline fun <T> timedSubtitleStage(jobId: Long, stage: String, action: () -> T): T {
+    val start = TimeSource.Monotonic.markNow()
+    try {
+        return action()
+    } finally {
+        logger.info("JOB[{}] subtitles stage={} elapsedMs={}", jobId, stage, start.elapsedNow().inWholeMilliseconds)
+    }
+}
+
 internal class SubtitleTracks(private val runner: ProcessRunner) {
-    private val logger = LoggerFactory.getLogger(javaClass)
     private data class Key(val url: String, val language: String?, val audio: String?)
     private val cache = Collections.synchronizedMap(
         object : LinkedHashMap<Key, String>(64, 0.75f, true) {
@@ -40,28 +52,30 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
     )
 
     suspend fun prepare(
+        jobId: Long,
         plan: SinglePlan,
         input: Path,
         directory: Path,
-        language: String?,
+        media: MediaMetadata,
         captions: suspend (String, Path) -> Path?,
     ) {
         val selector = plan.source.extractor?.formatSelector
-        val key = Key(plan.source.ref.normalizedUrl, language, selector?.substringAfter('+'))
-        val track = cache[key] ?: run {
-            val authored = language?.let {
+        val key = Key(plan.source.ref.normalizedUrl, media.audioLanguage, selector?.substringAfter('+'))
+        val track = cache[key]?.also { logger.info("JOB[{}] subtitles source=cache", jobId) } ?: run {
+            val authored = media.captionLanguage?.let { language ->
                 try {
-                    captions(it, directory)?.let(::read)
+                    timedSubtitleStage(jobId, "captions") { captions(language, directory)?.let(::read) }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: InterruptedException) {
                     throw error
                 } catch (error: Exception) {
-                    logger.warn("Caption download failed: {}", error.javaClass.simpleName)
+                    logger.warn("JOB[{}] caption download failed: {}", jobId, error.javaClass.simpleName)
                     null
                 }
             }
-            val text = authored ?: transcribe(input, directory)
+            logger.info("JOB[{}] subtitles source={}", jobId, if (authored == null) "whisper" else "authored")
+            val text = authored ?: transcribe(jobId, input, directory)
             cache[key] = text
             text
         }
@@ -73,14 +87,18 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
         return Files.readString(path).takeIf { " --> " in it }
     }
 
-    private suspend fun transcribe(input: Path, directory: Path): String {
+    private suspend fun transcribe(jobId: Long, input: Path, directory: Path): String {
         execute(
+            jobId,
+            "audio",
             SubtitleCommand(
                 directory, "ffmpeg", "-nostdin", "-loglevel", "error", "-i", input.toAbsolutePath().toString(),
                 "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "speech.wav",
             ),
         )
         execute(
+            jobId,
+            "whisper",
             SubtitleCommand(
                 directory, "whisper-cli", "-m", "/app/whisper-base.bin", "-f", "speech.wav",
                 "-l", "auto", "-t", "2", "-ml", "42", "-sow", "-osrt", "-of", "speech",
@@ -89,8 +107,8 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
         return read(directory.resolve("speech.srt")) ?: throw VideoPrepareException("No speech recognized")
     }
 
-    private suspend fun execute(command: SubtitleCommand) {
-        val result = runner.run(command)
+    private suspend fun execute(jobId: Long, stage: String, command: SubtitleCommand) {
+        val result = timedSubtitleStage(jobId, stage) { runner.run(command) }
         if (result.timedOut || result.exitCode != 0) throw VideoPrepareException("Subtitle processing failed")
     }
 }

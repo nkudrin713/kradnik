@@ -78,7 +78,7 @@ class YouTubeSourceAdapter(
 
     override suspend fun prepare(plan: SinglePlan): PreparedSource {
         val options = sourceOptions(audio = plan.outputType == OutputType.AUDIO)
-        return YtDlpPreparedSource(ytDlp.extractMetadata(plan.source, options).toMediaMetadata())
+        return YtDlpPreparedSource(ytDlp.extractMetadata(plan.source, options, includeSubtitles = plan.subtitles).toMediaMetadata())
     }
 
     override suspend fun captions(plan: SinglePlan, language: String, directory: Path): Path? = ytDlp.downloadCaptions(plan.source, directory, language, sourceOptions())

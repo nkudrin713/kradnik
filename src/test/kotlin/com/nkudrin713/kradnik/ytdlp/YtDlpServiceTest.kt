@@ -744,12 +744,26 @@ class YtDlpServiceTest {
     }
 
     @Test
+    fun matchesAuthoredTracksAgainstSelectedAudioBeforeRequestingCaptions() = runTest {
+        val command = slot<Command>()
+        val json = """{"language":"ru","requested_formats":[{"acodec":"aac","language":"en-US"}],"subtitles":{"en":[{}],"ru":[{}]}}"""
+        coEvery { processRunner.run(capture(command)) } returns ProcessExecutionResult(false, 0, stdout = json)
+        val dto = service.extractMetadata(youtubeRequest(), includeSubtitles = true)
+        val template = command.captured.args[command.captured.args.indexOf("--print") + 1]
+        assertTrue("%(subtitles)j" in template)
+        assertFalse("automatic_captions" in template)
+        assertEquals("en", dto.toMediaMetadata().captionLanguage)
+        assertEquals(null, dto.copy(subtitles = dto.subtitles?.minus("en")).toMediaMetadata().captionLanguage)
+        assertEquals(null, dto.copy(subtitles = null).toMediaMetadata().captionLanguage)
+    }
+
+    @Test
     fun onlyRequestsAuthoredCaptions(@TempDir directory: Path) = runTest {
         val command = slot<Command>()
         coEvery { processRunner.run(capture(command)) } returns ProcessExecutionResult(false, 0)
         val path = directory.resolve("captions.en.srt")
         path.writeText("test")
-        assertEquals(path, service.downloadCaptions(youtubeRequest(), directory, "en-US", emptyList()))
+        assertEquals(path, service.downloadCaptions(youtubeRequest(), directory, "en", emptyList()))
         val args = command.captured.args
         assertTrue("--write-subs" in args && "--no-write-auto-subs" in args)
         assertTrue("--write-auto-subs" !in args && "--skip-download" in args)

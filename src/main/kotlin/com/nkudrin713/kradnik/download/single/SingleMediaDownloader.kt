@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.progress.DownloadPhase
 import com.nkudrin713.kradnik.download.progress.JobProgress
 import com.nkudrin713.kradnik.download.source.PreparedSource
 import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
+import com.nkudrin713.kradnik.download.video.timedSubtitleStage
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 
@@ -51,9 +52,13 @@ class SingleMediaDownloader(
         }
 
         OutputType.VIDEO -> withPrepared(request, progress) { plan, prepared ->
-            val raw = sources.download(plan, prepared, directory)
+            val raw = if (plan.subtitles) {
+                timedSubtitleStage(jobId, "download") { sources.download(plan, prepared, directory) }
+            } else {
+                sources.download(plan, prepared, directory)
+            }
             val subtitled = if (plan.subtitles) {
-                videos.withSubtitles(raw, directory, jobId, plan, prepared.metadata.audioLanguage) { language, workspace ->
+                videos.withSubtitles(raw, directory, jobId, plan, prepared.metadata) { language, workspace ->
                     sources.media(plan.platform).captions(plan, language, workspace)
                 }
             } else {

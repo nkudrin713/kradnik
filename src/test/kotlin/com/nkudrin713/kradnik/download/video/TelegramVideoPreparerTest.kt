@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.video
 
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.MediaMetadata
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
@@ -188,15 +189,46 @@ class TelegramVideoPreparerTest {
             processResult()
         }
         var downloads = 0
-        suspend fun prepare() = preparer.withSubtitles(file, directory, 1, plan, "en") { _, workspace ->
+        val media = MediaMetadata(audioLanguage = "en", captionLanguage = "en")
+        suspend fun prepare() = preparer.withSubtitles(file, directory, 1, plan, media) { _, workspace ->
             downloads++
             workspace.resolve("text.srt").also { it.writeText("1\n00:00:00,000 --> 00:00:01,000\nHello") }
         }
         assertEquals(null, prepare())
-        repeat(2) { assertEquals(3L, prepare()?.sizeBytes) }
+        repeat(2) {
+            val result = requireNotNull(prepare())
+            assertEquals(directory, result.file.parent)
+            assertEquals(3L, result.sizeBytes)
+            assertEquals(3L, java.nio.file.Files.size(result.file))
+        }
         assertEquals(1, downloads)
         assertEquals(2, commands.size)
+        commands.forEach {
+            assertEquals("100", it.args[it.args.indexOf("-l") + 1])
+            assertEquals("26", it.args[it.args.indexOf("-crf") + 1])
+            assertEquals(directory, it.workingDir?.parent)
+        }
         assertEquals(true, commands.all { it.args.any { arg -> "subtitles=track.srt" in arg } })
+    }
+
+    @Test
+    fun skipsCaptionRequestWhenNoAuthoredTrackMatches(@TempDir directory: Path) = runTest {
+        val plan = SinglePlan(SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, "url", "url"), "video"), OutputType.VIDEO, "key", subtitles = true)
+        val commands = mutableListOf<Command>()
+        coEvery { processRunner.run(capture(commands)) } answers {
+            if ("whisper-cli" in firstArg<Command>().args) {
+                directory.resolve("speech.srt").writeText("1\n00:00:00,000 --> 00:00:01,000\nHello")
+            }
+            processResult()
+        }
+        var requests = 0
+        SubtitleTracks(processRunner).prepare(1, plan, directory.resolve("raw.mp4"), directory, MediaMetadata(audioLanguage = "ru")) { _, _ ->
+            requests++
+            null
+        }
+        assertEquals(0, requests)
+        assertEquals(2, commands.size)
+        assertEquals(true, "whisper-cli" in commands.last().args)
     }
 
     private fun verticalMetadata(): VideoMetadata {

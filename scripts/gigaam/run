@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+export PYTHONHOME=/opt/gigaam/python OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2
+exec /opt/gigaam/lib/ld-linux*.so.* --library-path /opt/gigaam/lib:/opt/gigaam/python/lib \
+    /opt/gigaam/python/bin/python3.12 -s -P -B /opt/gigaam/transcribe.py

@@ -114,7 +114,7 @@ class DownloadChoiceSessionServiceTest {
         val checked = command.copy(optionKey = "sub_video_720")
         val plan = assertIs<DownloadChoiceSelection.Ready>(service.select(checked)).option.spec
         assertEquals(true, assertIs<SinglePlan>(plan).subtitles)
-        assertEquals("cache:subs:v1", plan.cacheKey)
+        assertEquals("cache:subs:v2", plan.cacheKey)
         assertEquals("cache", assertIs<DownloadChoiceSelection.Ready>(service.select(command)).option.spec.cacheKey)
         every { repository.find(session.token) } returns session.copy(options = listOf(option()))
         assertEquals(DownloadChoiceSelection.Invalid, service.select(checked))

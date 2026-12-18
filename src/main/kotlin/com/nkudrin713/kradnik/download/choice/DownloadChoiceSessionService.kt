@@ -136,7 +136,7 @@ class DownloadChoiceSessionService(
         val option = if (key != command.optionKey) {
             val plan = original.spec as? SinglePlan ?: return DownloadChoiceSelection.Invalid
             if (!original.supportsSubtitles || plan.outputType != OutputType.VIDEO) return DownloadChoiceSelection.Invalid
-            original.copy(spec = plan.copy(subtitles = true, cacheKey = "${plan.cacheKey}:subs:v1"))
+            original.copy(spec = plan.copy(subtitles = true, cacheKey = "${plan.cacheKey}:subs:v2"))
         } else {
             original
         }

@@ -177,8 +177,9 @@ class TelegramVideoPreparer(
                 output.parent, "ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "2", "-i", input.toAbsolutePath().toString(),
                 "-map", "0:v:0", "-map", "0:a:0?", "-filter_threads", "1",
                 "-vf", "$scale,setsar=1,subtitles=track.srt:force_style='$style'",
-                "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-threads", "2", "-preset", "superfast", "-crf", "27", "-pix_fmt", "yuv420p",
                 "-c:a", audio, "-movflags", "+faststart", output.fileName.toString(),
+                cpuPercent = 150,
             ),
         )
         if (result.timedOut || result.exitCode != 0) throw VideoPrepareException("Subtitle rendering failed")

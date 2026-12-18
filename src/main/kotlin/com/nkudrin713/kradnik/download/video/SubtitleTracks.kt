@@ -26,9 +26,10 @@ class SubtitlePolicy(
 internal class SubtitleCommand(
     override val workingDir: Path,
     vararg command: String,
+    cpuPercent: Int = 100,
 ) : Command {
     override val executable = "nice"
-    override val args = listOf("-n", "19", "cpulimit", "-l", "100", "--") + command
+    override val args = listOf("-n", "19", "cpulimit", "-l", cpuPercent.toString(), "--") + command
     override val timeout = 8.minutes
 }
 
@@ -74,8 +75,8 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
                     null
                 }
             }
-            logger.info("JOB[{}] subtitles source={}", jobId, if (authored == null) "whisper" else "authored")
-            val text = authored ?: transcribe(jobId, input, directory)
+            if (authored != null) logger.info("JOB[{}] subtitles source=authored", jobId)
+            val text = authored ?: transcribe(jobId, input, directory, media.audioLanguage)
             cache[key] = text
             text
         }
@@ -87,7 +88,7 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
         return Files.readString(path).takeIf { " --> " in it }
     }
 
-    private suspend fun transcribe(jobId: Long, input: Path, directory: Path): String {
+    private suspend fun transcribe(jobId: Long, input: Path, directory: Path, audioLanguage: String?): String {
         execute(
             jobId,
             "audio",
@@ -96,6 +97,20 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
                 "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "speech.wav",
             ),
         )
+        val language = audioLanguage?.lowercase()?.substringBefore('-')?.substringBefore('_')
+            ?.takeUnless { it.isBlank() || it in setOf("und", "unknown", "mul", "zxx", "auto") }
+            ?: detectLanguage(jobId, directory)
+        if (language == "ru" || language == "rus") {
+            val result = timedSubtitleStage(jobId, "gigaam") {
+                runner.run(SubtitleCommand(directory, "gigaam"))
+            }
+            if (!result.timedOut && result.exitCode == 0) {
+                logger.info("JOB[{}] subtitles source=gigaam", jobId)
+                return read(directory.resolve("gigaam.srt")) ?: throw VideoPrepareException("No speech recognized")
+            }
+            logger.warn("JOB[{}] GigaAM failed, exit={}, timedOut={}, trying Whisper", jobId, result.exitCode, result.timedOut)
+        }
+        logger.info("JOB[{}] subtitles source=whisper", jobId)
         execute(
             jobId,
             "whisper",
@@ -105,6 +120,19 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
             ),
         )
         return read(directory.resolve("speech.srt")) ?: throw VideoPrepareException("No speech recognized")
+    }
+
+    private suspend fun detectLanguage(jobId: Long, directory: Path): String? {
+        val result = timedSubtitleStage(jobId, "language") {
+            runner.run(
+                SubtitleCommand(
+                    directory, "whisper-cli", "-m", "/app/whisper-base.bin", "-f", "speech.wav",
+                    "-l", "auto", "-dl", "-t", "2",
+                ),
+            )
+        }
+        if (result.timedOut || result.exitCode != 0) return null
+        return Regex("auto-detected language: ([a-z]+)").find(result.diagnosticOutput)?.groupValues?.get(1)
     }
 
     private suspend fun execute(jobId: Long, stage: String, command: SubtitleCommand) {

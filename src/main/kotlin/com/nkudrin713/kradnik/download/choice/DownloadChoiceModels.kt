@@ -26,11 +26,15 @@ data class DownloadChoiceOptionSnapshot(
     val available: Boolean,
     val unavailableReason: String?,
     val spec: DownloadPlan,
+    val supportsSubtitles: Boolean = false,
 )
 
 class DownloadChoicePlanningException(val platform: DownloadPlatform, cause: DownloadFailure? = null) : RuntimeException(cause?.message ?: "No download options", cause) {
     val reason = cause?.reason
 }
 
+const val SUBTITLE_PREFIX = "sub_"
+const val SUBTITLES_ON = "subs_on"
+const val SUBTITLES_OFF = "subs_off"
 const val CANCEL_OPTION_KEY = "cancel"
 const val REPEAT_LAST_OPTION_KEY = "repeat"

@@ -8,6 +8,7 @@ import com.nkudrin713.kradnik.download.playlist.PlaylistChoicePlanner
 import com.nkudrin713.kradnik.download.requireMedia
 import com.nkudrin713.kradnik.download.source.PreparedPostSource
 import com.nkudrin713.kradnik.download.source.PreparedSource
+import com.nkudrin713.kradnik.download.video.SubtitlePolicy
 import com.nkudrin713.kradnik.localization.BotLanguage
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -20,6 +21,7 @@ class DownloadChoicePlanner(
     private val choices: MediaChoiceBuilder,
     private val playlistPlanner: PlaylistChoicePlanner,
     private val availability: SourceAdmission,
+    private val subtitlePolicy: SubtitlePolicy = SubtitlePolicy(),
 ) {
     suspend fun plan(url: String, language: BotLanguage = BotLanguage.EN): DownloadChoicePlan {
         val source = sources.forUrl(url)
@@ -29,7 +31,13 @@ class DownloadChoicePlanner(
         val prepared = extractCatalog(specs.primary)
         val metadata = prepared.metadata
         prepared.canonicalUrl?.let { specs = sources.forUrl(it).requireMedia().resolve(it) }
-        val options = choices.options(specs, prepared, language)
+        val options = choices.options(specs, prepared, language).map { option ->
+            if (option.key.startsWith("video_") && subtitlePolicy.allows(metadata.duration)) {
+                option.copy(supportsSubtitles = true)
+            } else {
+                option
+            }
+        }
         if (options.isEmpty()) throw DownloadChoicePlanningException(source.platform)
         return DownloadChoicePlan(
             DownloadChoiceMediaInfo(

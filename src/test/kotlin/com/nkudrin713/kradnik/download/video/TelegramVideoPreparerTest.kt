@@ -1,7 +1,12 @@
 package com.nkudrin713.kradnik.download.video
 
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.OutputType
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.platform.DownloadPlatform
+import com.nkudrin713.kradnik.download.source.SourceRef
+import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessExecutionResult
 import com.nkudrin713.kradnik.process.ProcessRunner
@@ -159,6 +164,39 @@ class TelegramVideoPreparerTest {
         assertFailsWith<VideoPrepareException> {
             preparer.prepare(file, tempDir, jobId = 1)
         }
+    }
+
+    @Test
+    fun subtitleLimitIsInclusiveAndDoesNotTruncateFractions() {
+        val policy = SubtitlePolicy()
+        assertEquals(true, policy.allows("120.000".toBigDecimal()))
+        assertEquals(false, policy.allows("120.001".toBigDecimal()))
+        assertEquals(false, policy.allows(null))
+        assertEquals(false, policy.allows(0.toBigDecimal()))
+    }
+
+    @Test
+    fun checksActualDurationReusesTrackAndEncodesOncePerVideo(@TempDir directory: Path) = runTest {
+        val file = DownloadedFile(directory.resolve("raw.mp4"), 100)
+        val plan = SinglePlan(SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, "url", "url"), "video"), OutputType.VIDEO, "key", subtitles = true)
+        coEvery { videoMetadataProbe.probe(any()) } returns verticalMetadata().copy(durationSeconds = 120)
+        coEvery { videoMetadataProbe.probe(file.file) } returnsMany listOf(121, 120, 120).map { verticalMetadata().copy(durationSeconds = it) }
+        val commands = mutableListOf<Command>()
+        coEvery { processRunner.run(capture(commands)) } answers {
+            val cmd = firstArg<Command>()
+            requireNotNull(cmd.workingDir).resolve(cmd.args.last()).writeText("mp4")
+            processResult()
+        }
+        var downloads = 0
+        suspend fun prepare() = preparer.withSubtitles(file, directory, 1, plan, "en") { _, workspace ->
+            downloads++
+            workspace.resolve("text.srt").also { it.writeText("1\n00:00:00,000 --> 00:00:01,000\nHello") }
+        }
+        assertEquals(null, prepare())
+        repeat(2) { assertEquals(3L, prepare()?.sizeBytes) }
+        assertEquals(1, downloads)
+        assertEquals(2, commands.size)
+        assertEquals(true, commands.all { it.args.any { arg -> "subtitles=track.srt" in arg } })
     }
 
     private fun verticalMetadata(): VideoMetadata {

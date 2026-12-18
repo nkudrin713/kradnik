@@ -3,8 +3,10 @@ package com.nkudrin713.kradnik.download.video
 import com.nkudrin713.kradnik.download.domain.DownloadFailure
 import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.domain.DownloadedFile
+import com.nkudrin713.kradnik.download.domain.SinglePlan
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -30,7 +32,9 @@ class TelegramVideoPreparer(
     private val videoPolicy: TelegramVideoPolicy,
     @Value($$"${download.video.ffmpeg-timeout:20m}")
     private val ffmpegTimeout: JavaDuration = JavaDuration.ofMinutes(20),
+    private val subtitlePolicy: SubtitlePolicy = SubtitlePolicy(),
 ) {
+    private val tracks = SubtitleTracks(processRunner)
     private val logger = LoggerFactory.getLogger(javaClass)
 
     init {
@@ -68,12 +72,37 @@ class TelegramVideoPreparer(
         }
     }
 
+    suspend fun withSubtitles(
+        file: DownloadedFile,
+        outputDir: Path,
+        jobId: Long,
+        plan: SinglePlan,
+        language: String?,
+        captions: suspend (String, Path) -> Path?,
+    ): DownloadedFile? {
+        val metadata = videoMetadataProbe.probe(file.file)
+        if (!subtitlePolicy.allows(metadata.durationSeconds?.toBigDecimal())) return null
+        return try {
+            val directory = Files.createTempDirectory(outputDir, "subtitles-")
+            tracks.prepare(plan, file.file, directory, language, captions)
+            transcode(file, metadata, emptySet(), directory, jobId, subtitles = true)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: InterruptedException) {
+            throw error
+        } catch (error: Exception) {
+            logger.warn("JOB[{}] sending video without subtitles: {}", jobId, error.javaClass.simpleName)
+            null
+        }
+    }
+
     private suspend fun transcode(
         file: DownloadedFile,
         sourceMetadata: VideoMetadata,
         issues: Set<TelegramVideoIssue>,
         outputDir: Path,
         jobId: Long,
+        subtitles: Boolean = false,
     ): DownloadedFile {
         logger.info(
             "JOB[{}] transcoding video for Telegram: reasons={}, sourceSizeMb={}, container={}, " +
@@ -90,7 +119,11 @@ class TelegramVideoPreparer(
         )
 
         val preparedFile = outputDir.resolve("telegram-video.mp4")
-        transcodeForTelegram(file.file, preparedFile)
+        if (subtitles) {
+            renderSubtitles(file.file, preparedFile, sourceMetadata)
+        } else {
+            transcodeForTelegram(file.file, preparedFile)
+        }
 
         val preparedSize = withContext(Dispatchers.IO) {
             Files.size(preparedFile)
@@ -128,6 +161,24 @@ class TelegramVideoPreparer(
             file = preparedFile,
             sizeBytes = preparedSize,
         )
+    }
+
+    private suspend fun renderSubtitles(input: Path, output: Path, metadata: VideoMetadata) {
+        val width = minOf(metadata.width, if (metadata.isVertical) 1080 else 1920)
+        val height = minOf(metadata.height, if (metadata.isVertical) 1920 else 1080)
+        val scale = "scale=$width:$height:force_original_aspect_ratio=decrease:force_divisible_by=2"
+        val style = "FontName=DejaVu Sans,FontSize=16,Bold=1,Outline=1.2,Shadow=0,MarginV=20"
+        val audio = if (metadata.audioCodec == "aac") "copy" else "aac"
+        val result = processRunner.run(
+            SubtitleCommand(
+                output.parent, "ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "2", "-i", input.toAbsolutePath().toString(),
+                "-map", "0:v:0", "-map", "0:a:0?", "-filter_threads", "1",
+                "-vf", "$scale,setsar=1,subtitles=track.srt:force_style='$style'",
+                "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+                "-c:a", audio, "-movflags", "+faststart", output.fileName.toString(),
+            ),
+        )
+        if (result.timedOut || result.exitCode != 0) throw VideoPrepareException("Subtitle rendering failed")
     }
 
     private suspend fun transcodeForTelegram(input: Path, output: Path) {

@@ -5,6 +5,7 @@ A Telegram bot for saving public videos, photos, and posts from social networks.
 ## Features
 
 - Download videos from YouTube, Instagram, VK, and Threads with a choice of quality.
+- Burn subtitles into individual videos up to two minutes long, including Shorts and Reels.
 - Save audio as MP3 or download video covers where available.
 - Save entire Instagram and VK posts with their text, photos, and videos.
 - Download YouTube playlists as individual MP3 tracks or a ZIP archive, up to 100 tracks at a time.
@@ -24,6 +25,14 @@ Queue positions update automatically and appear on one line. Position updates fe
 Only public content available without signing in is supported.
 
 VK post links are converted to plain text with their full URLs. Descriptive link labels are retained; repeated or shortened URL labels are omitted. Unrecognized markup is preserved.
+
+## Video subtitles
+
+Check **☐ Subtitles** in the download menu before choosing video quality. The checkbox starts unchecked and only appears for individual videos with a known positive duration up to and including `DOWNLOAD_SUBTITLES_MAX_DURATION` (default `2m`). The bot checks the downloaded file again with ffprobe. It fits the output within 1920×1080 or 1080×1920 without upscaling. The file size estimate is hidden while subtitles are enabled.
+
+For YouTube the bot requests only authored captions matching the audio language. It never requests YouTube automatic captions. When no matching track is available, the language is unknown or the source is another platform, whisper.cpp transcribes the audio locally. The Docker image includes the multilingual Base Q5_1 model. FFmpeg burns the text into the picture in one encoding pass and copies compatible AAC audio. If subtitles fail, the bot sends the normal video with a notice.
+
+Only one subtitle job can run at a time. Other workers can take regular downloads. CPU-intensive subtitle commands run at low priority with a target of 75% of one CPU. The process keeps up to 64 subtitle tracks in memory. Telegram file IDs for subtitled videos have separate cache keys. Temporary audio and subtitle files are removed with the job workspace.
 
 ## Download architecture
 

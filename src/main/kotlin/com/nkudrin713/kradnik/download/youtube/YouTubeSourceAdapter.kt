@@ -81,6 +81,8 @@ class YouTubeSourceAdapter(
         return YtDlpPreparedSource(ytDlp.extractMetadata(plan.source, options).toMediaMetadata())
     }
 
+    override suspend fun captions(plan: SinglePlan, language: String, directory: Path): Path? = ytDlp.downloadCaptions(plan.source, directory, language, sourceOptions())
+
     override suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
         require(prepared is YtDlpPreparedSource)
         return ytDlp.download(plan.source, directory, sourceOptions(audio = plan.outputType == OutputType.AUDIO))

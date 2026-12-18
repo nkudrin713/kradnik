@@ -59,6 +59,12 @@ class DownloadChoiceHandler(
         )
 
         when (selection) {
+            is DownloadChoiceSelection.Toggle -> {
+                telegramSender.answerCallback(context.id)
+                val session = selection.session
+                telegramSender.editChoiceKeyboard(address, session.token, session.options, session.language, selection.enabled)
+            }
+
             is DownloadChoiceSelection.Retry -> {
                 try {
                     telegramSender.answerCallback(context.id)

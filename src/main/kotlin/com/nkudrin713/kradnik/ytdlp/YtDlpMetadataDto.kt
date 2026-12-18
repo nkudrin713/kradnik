@@ -30,6 +30,7 @@ data class YtDlpMetadataDto(
     @JsonProperty("playlist_count")
     val playlistCount: Int? = null,
     val description: String? = null,
+    val language: String? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -55,4 +56,5 @@ data class YtDlpFormatDto(
     val abr: BigDecimal?,
     @JsonProperty("language_preference")
     val languagePreference: Int? = null,
+    val language: String? = null,
 )

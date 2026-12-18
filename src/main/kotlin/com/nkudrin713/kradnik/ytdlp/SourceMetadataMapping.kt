@@ -10,6 +10,7 @@ data class YtDlpPreparedSource(override val metadata: MediaMetadata) : PreparedS
 
 internal fun YtDlpMetadataDto.toMediaMetadata(): MediaMetadata = MediaMetadata(
     title = title,
+    audioLanguage = requestedFormats?.lastOrNull { it.acodec != null && it.acodec != "none" }?.language ?: language,
     thumbnail = thumbnail,
     duration = duration,
     width = width,

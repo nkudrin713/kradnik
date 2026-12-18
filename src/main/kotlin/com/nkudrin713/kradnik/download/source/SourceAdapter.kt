@@ -21,6 +21,7 @@ interface MediaSourceAdapter : SourceAdapter {
     fun playlistAudioMatch(plan: SinglePlan): PlaylistAudioMatch? = null
     fun resolve(url: String): PlatformDownloadSpecs
     fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan
+    suspend fun captions(plan: SinglePlan, language: String, directory: Path): Path? = null
     suspend fun inspect(request: SourceRequest): PreparedSource
     suspend fun prepare(plan: SinglePlan): PreparedSource = inspect(plan.source)
 }

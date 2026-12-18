@@ -39,7 +39,8 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
             WHERE queued.status = 'queued' AND queued.workload_type = :workload
               AND NOT EXISTS (
                   SELECT 1 FROM download_jobs active
-                  WHERE active.telegram_user_id = queued.telegram_user_id AND active.status = 'processing'
+                  WHERE active.status = 'processing'
+                    AND (active.telegram_user_id = queued.telegram_user_id OR (queued.subtitles AND active.subtitles))
               )
             ORDER BY queued.created_at, queued.id
             FOR UPDATE OF queued SKIP LOCKED

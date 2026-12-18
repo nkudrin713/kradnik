@@ -3,6 +3,9 @@ package com.nkudrin713.kradnik.telegram
 import com.nkudrin713.kradnik.download.choice.CANCEL_OPTION_KEY
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceMediaInfo
 import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
+import com.nkudrin713.kradnik.download.choice.SUBTITLES_OFF
+import com.nkudrin713.kradnik.download.choice.SUBTITLES_ON
+import com.nkudrin713.kradnik.download.choice.SUBTITLE_PREFIX
 import com.nkudrin713.kradnik.download.domain.OutputType
 import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.download.domain.PlaylistPlan
@@ -73,13 +76,22 @@ class TelegramDownloadChoiceView(
         sessionToken: UUID,
         options: List<DownloadChoiceOptionSnapshot>,
         language: BotLanguage = BotLanguage.EN,
+        subtitles: Boolean = false,
     ): InlineKeyboardMarkup {
         val rows = options.filter { it.available }.map { option ->
+            val enabled = subtitles && option.supportsSubtitles
+            val key = if (enabled) SUBTITLE_PREFIX + option.key else option.key
             arrayOf(
-                InlineKeyboardButton(buttonText(option, language))
-                    .callbackData(DownloadChoiceCallback.encode(sessionToken, option.key)),
+                InlineKeyboardButton(if (enabled) "🎬 ${option.label}" else buttonText(option, language))
+                    .callbackData(DownloadChoiceCallback.encode(sessionToken, key)),
             )
-        } + listOf(
+        }.toMutableList()
+        if (options.any { it.available && it.supportsSubtitles }) {
+            val label = if (subtitles) MessageKey.SUBTITLES_ON else MessageKey.SUBTITLES_OFF
+            val target = if (subtitles) SUBTITLES_OFF else SUBTITLES_ON
+            rows.add(arrayOf(InlineKeyboardButton(messages.text(language, label)).callbackData(DownloadChoiceCallback.encode(sessionToken, target))))
+        }
+        rows.add(
             arrayOf(
                 InlineKeyboardButton(messages.text(language, MessageKey.ACTION_CANCEL))
                     .callbackData(DownloadChoiceCallback.encode(sessionToken, CANCEL_OPTION_KEY))

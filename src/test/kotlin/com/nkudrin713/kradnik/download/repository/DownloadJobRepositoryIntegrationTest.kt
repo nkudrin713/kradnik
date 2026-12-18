@@ -779,6 +779,24 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun subtitleJobsLeaveWorkersAvailableForRegularDownloads() {
+        val jobs = persistJobs(
+            listOf(
+                job("first", 1) { copy(subtitles = true) },
+                job("second", 2) { copy(subtitles = true) },
+                job("regular", 3),
+            ),
+        )
+        val first = claimNextJob()
+        assertEquals(jobs[0].id, first.id)
+        assertEquals(true, (first.spec as SinglePlan).subtitles)
+        assertEquals(jobs[2].id, claimNextJob().id)
+        assertEquals(null, jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        jobStore.complete(first.id, "file", null)
+        assertEquals(jobs[1].id, claimNextJob().id)
+    }
+
+    @Test
     fun claimsDifferentJobsConcurrently() {
         persistJobs(listOf(job("first"), job("second", 2)))
         val executor = Executors.newFixedThreadPool(2)

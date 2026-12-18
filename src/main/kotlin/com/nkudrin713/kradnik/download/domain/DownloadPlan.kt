@@ -17,6 +17,7 @@ data class SinglePlan(
     override val outputType: OutputType,
     override val cacheKey: String,
     val postText: String? = null,
+    val subtitles: Boolean = false,
 ) : DownloadPlan {
     override val workloadType get() = DownloadWorkloadType.SINGLE
 

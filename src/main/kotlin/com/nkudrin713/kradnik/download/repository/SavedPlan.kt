@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.download.repository
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.util.StdConverter
 import com.nkudrin713.kradnik.download.domain.DownloadPlan
 import com.nkudrin713.kradnik.download.domain.DownloadWorkloadType
@@ -24,6 +25,8 @@ internal data class SavedPlan(
     val extraArgs: List<String> = emptyList(),
     val presetName: String,
     val postText: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    val subtitles: Boolean = false,
     val workloadType: DownloadWorkloadType = DownloadWorkloadType.SINGLE,
     val playlistDeliveryMode: PlaylistDeliveryMode = PlaylistDeliveryMode.AUDIO_MESSAGES,
     val playlistTitle: String? = null,
@@ -36,7 +39,7 @@ internal data class SavedPlan(
             if (formatSelector.isEmpty() && extraArgs.isEmpty()) null else ExtractorSettings(formatSelector, extraArgs),
         )
         return when (workloadType) {
-            DownloadWorkloadType.SINGLE -> SinglePlan(source, outputType, cacheKey, postText)
+            DownloadWorkloadType.SINGLE -> SinglePlan(source, outputType, cacheKey, postText, subtitles)
             DownloadWorkloadType.PLAYLIST_AUDIO -> PlaylistPlan(source, cacheKey, playlistEntries, playlistTitle, playlistDeliveryMode)
         }
     }
@@ -62,6 +65,7 @@ internal data class SavedPlan(
                 extraArgs = value.source.extractor?.extraArgs.orEmpty(),
                 presetName = value.source.presetName,
                 postText = (value as? SinglePlan)?.postText,
+                subtitles = (value as? SinglePlan)?.subtitles == true,
                 workloadType = value.workloadType,
                 playlistDeliveryMode = playlist?.deliveryMode ?: PlaylistDeliveryMode.AUDIO_MESSAGES,
                 playlistTitle = playlist?.title,

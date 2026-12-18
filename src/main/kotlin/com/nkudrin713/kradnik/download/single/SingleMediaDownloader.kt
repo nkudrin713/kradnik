@@ -52,9 +52,16 @@ class SingleMediaDownloader(
 
         OutputType.VIDEO -> withPrepared(request, progress) { plan, prepared ->
             val raw = sources.download(plan, prepared, directory)
-            val video = videos.prepare(raw, directory, jobId)
+            val subtitled = if (plan.subtitles) {
+                videos.withSubtitles(raw, directory, jobId, plan, prepared.metadata.audioLanguage) { language, workspace ->
+                    sources.media(plan.platform).captions(plan, language, workspace)
+                }
+            } else {
+                null
+            }
+            val video = subtitled ?: videos.prepare(raw, directory, jobId)
             preflight.validateFile(video)
-            MediaArtifact.Video(video.file)
+            MediaArtifact.Video(video.file, subtitleFallback = plan.subtitles && subtitled == null)
         }
 
         // Saved photo groups have a per-photo limit, not a single aggregate upload limit.

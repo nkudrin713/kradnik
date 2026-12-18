@@ -76,7 +76,7 @@ class DownloadJobProcessorTest {
         val progress = TelegramJobProgress(telegram, telegramMessages(), jobs, mockk(relaxed = true))
         val media = SingleMediaDownloader(engine, preflightService, AudioDownloader(engine, TelegramUploadLimits(100)), video, mockk(), mockk())
         return JobExecutor(
-            DownloadJobProcessor(media, cache, sender, testSourceRegistry()),
+            DownloadJobProcessor(media, cache, sender, testSourceRegistry(), telegramMessages()),
             mockk(),
             JobLifecycle(jobs, progress, testSourceRegistry()),
             WorkDirCleaner(root.toString()),

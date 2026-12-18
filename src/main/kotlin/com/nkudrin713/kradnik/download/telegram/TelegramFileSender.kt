@@ -30,7 +30,7 @@ class TelegramFileSender(
             if (items != null) return TelegramReceiptCodec.post(postSender.send(context, items))
         }
         return when (artifact) {
-            is MediaArtifact.Video -> single(context, TelegramMediaKind.VIDEO, TelegramInput.Local(artifact.file))
+            is MediaArtifact.Video -> single(context, TelegramMediaKind.VIDEO, TelegramInput.Local(artifact.file), caption = artifact.caption)
 
             is MediaArtifact.Audio -> single(context, TelegramMediaKind.AUDIO, TelegramInput.Local(artifact.file), artifact.metadata)
 
@@ -79,9 +79,9 @@ class TelegramFileSender(
         return TelegramReceiptCodec.photos(telegramMediaSender.sendPhotos(context.chatId, files, context.replyToMessageId))
     }
 
-    private suspend fun single(context: DeliveryContext, kind: TelegramMediaKind, file: TelegramInput, metadata: AudioMetadata? = null): String {
+    private suspend fun single(context: DeliveryContext, kind: TelegramMediaKind, file: TelegramInput, metadata: AudioMetadata? = null, caption: String? = null): String {
         suspend fun sendTo(chat: DeliveryContext.Chat): String = when (kind) {
-            TelegramMediaKind.VIDEO -> telegramMediaSender.sendVideo(chat.chatId, file, chat.replyToMessageId)
+            TelegramMediaKind.VIDEO -> telegramMediaSender.sendVideo(chat.chatId, file, chat.replyToMessageId, caption)
             TelegramMediaKind.AUDIO -> telegramMediaSender.sendAudio(chat.chatId, file, metadata?.title, metadata?.performer, metadata?.durationSeconds, chat.replyToMessageId)
             TelegramMediaKind.DOCUMENT -> telegramMediaSender.sendDocument(chat.chatId, file, chat.replyToMessageId)
         }
@@ -95,7 +95,7 @@ class TelegramFileSender(
             is TelegramInput.Local -> sendTo(properties.storageChat())
         }
         return when (kind) {
-            TelegramMediaKind.VIDEO -> telegramMediaSender.editInlineVideo(inlineId, fileId)
+            TelegramMediaKind.VIDEO -> telegramMediaSender.editInlineVideo(inlineId, fileId, caption)
             TelegramMediaKind.AUDIO -> telegramMediaSender.editInlineAudio(inlineId, fileId, metadata?.title, metadata?.performer, metadata?.durationSeconds)
             TelegramMediaKind.DOCUMENT -> telegramMediaSender.editInlineDocument(inlineId, fileId)
         }

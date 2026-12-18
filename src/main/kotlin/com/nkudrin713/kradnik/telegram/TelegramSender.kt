@@ -15,6 +15,7 @@ import com.pengrad.telegrambot.model.request.ReplyParameters
 import com.pengrad.telegrambot.request.AnswerCallbackQuery
 import com.pengrad.telegrambot.request.AnswerGuestQuery
 import com.pengrad.telegrambot.request.DeleteMessage
+import com.pengrad.telegrambot.request.EditMessageReplyMarkup
 import com.pengrad.telegrambot.request.EditMessageText
 import com.pengrad.telegrambot.request.SendMessage
 import org.springframework.stereotype.Service
@@ -158,6 +159,14 @@ class TelegramSender(
                 downloadJobView.backKeyboard(jobId, language),
             )
         }
+    }
+
+    fun editChoiceKeyboard(address: MessageAddress, token: UUID, options: List<DownloadChoiceOptionSnapshot>, language: BotLanguage, subtitles: Boolean) {
+        val request = when (address) {
+            is MessageAddress.Chat -> EditMessageReplyMarkup(address.chatId, address.messageId)
+            is MessageAddress.Inline -> EditMessageReplyMarkup(address.inlineMessageId)
+        }
+        apiClient.execute(request.replyMarkup(downloadChoiceView.keyboard(token, options, language, subtitles)))
     }
 
     fun editDownloadChoice(

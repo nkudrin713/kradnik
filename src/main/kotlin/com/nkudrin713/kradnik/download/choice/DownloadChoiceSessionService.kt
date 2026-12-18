@@ -127,8 +127,19 @@ class DownloadChoiceSessionService(
             return DownloadChoiceSelection.Retry(session, session.retryUrl)
         }
 
-        val option = session.options.firstOrNull { it.key == command.optionKey }
-            ?: return DownloadChoiceSelection.Invalid
+        if (command.optionKey == SUBTITLES_ON || command.optionKey == SUBTITLES_OFF) {
+            if (session.options.none { it.available && it.supportsSubtitles }) return DownloadChoiceSelection.Invalid
+            return DownloadChoiceSelection.Toggle(session, command.optionKey == SUBTITLES_ON)
+        }
+        val key = command.optionKey.removePrefix(SUBTITLE_PREFIX)
+        val original = session.options.firstOrNull { it.key == key } ?: return DownloadChoiceSelection.Invalid
+        val option = if (key != command.optionKey) {
+            val plan = original.spec as? SinglePlan ?: return DownloadChoiceSelection.Invalid
+            if (!original.supportsSubtitles || plan.outputType != OutputType.VIDEO) return DownloadChoiceSelection.Invalid
+            original.copy(spec = plan.copy(subtitles = true, cacheKey = "${plan.cacheKey}:subs:v1"))
+        } else {
+            original
+        }
         if (!option.available) {
             return DownloadChoiceSelection.Unavailable(
                 reason = option.unavailableReason
@@ -263,6 +274,8 @@ sealed interface DownloadChoiceCancellation {
 }
 
 sealed interface DownloadChoiceSelection {
+    data class Toggle(val session: DownloadChoiceSession, val enabled: Boolean) : DownloadChoiceSelection
+
     data class Retry(val session: DownloadChoiceSession, val url: String) : DownloadChoiceSelection
 
     data class Ready(

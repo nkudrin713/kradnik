@@ -84,6 +84,20 @@ class TelegramDownloadChoiceViewTest {
     }
 
     @Test
+    fun checkboxChangesOnlyVideoCallbacks() {
+        val token = UUID.randomUUID()
+        val video = option("video_720", "720p", 12345, false).copy(supportsSubtitles = true)
+        val options = listOf(video, option("audio", "Audio", 123, false))
+        val off = view.keyboard(token, options, BotLanguage.RU).inlineKeyboard()
+        val on = view.keyboard(token, options, BotLanguage.RU, subtitles = true).inlineKeyboard()
+        assertEquals("☐ Субтитры", off[2].single().text)
+        assertEquals("☑ Субтитры", on[2].single().text)
+        assertEquals("dl:$token:sub_video_720", on[0].single().callbackData)
+        assertEquals(off[1].single().callbackData, on[1].single().callbackData)
+        assertEquals("dl:$token:subs_off", on[2].single().callbackData)
+    }
+
+    @Test
     fun createsOneRowPerOptionWithFormattedSizes() {
         val token = UUID.randomUUID()
         val keyboard = view.keyboard(

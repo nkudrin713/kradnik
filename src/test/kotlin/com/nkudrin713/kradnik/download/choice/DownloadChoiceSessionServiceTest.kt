@@ -105,6 +105,23 @@ class DownloadChoiceSessionServiceTest {
     }
 
     @Test
+    fun togglingSubtitlesDoesNotConsumeMenuAndOnlyEligibleVideosGetSeparateCacheKeys() {
+        val session = session(option().copy(supportsSubtitles = true))
+        every { repository.find(session.token) } returns session
+        val command = selectCommand(session.token)
+        assertEquals(DownloadChoiceSelection.Toggle(session, true), service.select(command.copy(optionKey = SUBTITLES_ON)))
+        assertEquals(DownloadChoiceSelection.Toggle(session, false), service.select(command.copy(optionKey = SUBTITLES_OFF)))
+        val checked = command.copy(optionKey = "sub_video_720")
+        val plan = assertIs<DownloadChoiceSelection.Ready>(service.select(checked)).option.spec
+        assertEquals(true, assertIs<SinglePlan>(plan).subtitles)
+        assertEquals("cache:subs:v1", plan.cacheKey)
+        assertEquals("cache", assertIs<DownloadChoiceSelection.Ready>(service.select(command)).option.spec.cacheKey)
+        every { repository.find(session.token) } returns session.copy(options = listOf(option()))
+        assertEquals(DownloadChoiceSelection.Invalid, service.select(checked))
+        assertEquals(DownloadChoiceSelection.Invalid, service.select(command.copy(optionKey = SUBTITLES_ON)))
+    }
+
+    @Test
     fun previewDoesNotLockOrConsumeAnAvailableOption() {
         val session = session()
         every { repository.find(session.token) } returns session

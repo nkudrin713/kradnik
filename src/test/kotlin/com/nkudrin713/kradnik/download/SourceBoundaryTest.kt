@@ -108,7 +108,7 @@ class SourceBoundaryTest {
         }
 
         every { store.statusOf(41) } returns DownloadJobStatus.PROCESSING
-        val single = DownloadJobProcessor(media, cache, delivery, engine)
+        val single = DownloadJobProcessor(media, cache, delivery, engine, telegramMessages())
         JobExecutor(single, mockk(), JobLifecycle(store, notifications, engine), WorkDirCleaner(directory.toString())).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)

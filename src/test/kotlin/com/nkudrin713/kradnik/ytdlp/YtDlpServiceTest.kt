@@ -348,7 +348,7 @@ class YtDlpServiceTest {
         assertTrue(command.args.containsAll(listOf("--output-na-placeholder", "null")))
         val template = command.args[command.args.indexOf("--print") + 1]
         assertTrue(template.contains("\"formats\":%(formats.:.{format_id,ext,height,fps,filesize,filesize_approx,vcodec,acodec,tbr,vbr,abr,language_preference})j"))
-        assertTrue(template.contains("\"requested_formats\":%(requested_formats.:.{format_id,ext,height,fps,filesize,filesize_approx,vcodec,acodec,tbr,vbr,abr,language_preference})j"))
+        assertTrue(template.contains("\"requested_formats\":%(requested_formats.:.{format_id,ext,height,fps,filesize,filesize_approx,vcodec,acodec,tbr,vbr,abr,language,language_preference})j"))
         assertFalse(template.contains("captions"))
         assertFalse(template.contains("subtitles"))
         assertTrue(command.args.contains("--no-playlist"))
@@ -741,6 +741,18 @@ class YtDlpServiceTest {
         assertFailsWith<Exception> {
             service.download(testRequest(), tempDir)
         }
+    }
+
+    @Test
+    fun onlyRequestsAuthoredCaptions(@TempDir directory: Path) = runTest {
+        val command = slot<Command>()
+        coEvery { processRunner.run(capture(command)) } returns ProcessExecutionResult(false, 0)
+        val path = directory.resolve("captions.en.srt")
+        path.writeText("test")
+        assertEquals(path, service.downloadCaptions(youtubeRequest(), directory, "en-US", emptyList()))
+        val args = command.captured.args
+        assertTrue("--write-subs" in args && "--no-write-auto-subs" in args)
+        assertTrue("--write-auto-subs" !in args && "--skip-download" in args)
     }
 
     private fun testRequest(): SourceRequest {

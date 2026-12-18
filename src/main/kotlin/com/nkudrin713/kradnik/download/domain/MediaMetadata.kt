@@ -19,6 +19,7 @@ data class MediaMetadata(
     val formats: List<MediaFormat>? = null,
     val description: String? = null,
     val contentType: MediaContentType = MediaContentType.VIDEO,
+    val audioLanguage: String? = null,
 )
 
 enum class MediaContentType { VIDEO, IMAGES, CAROUSEL }

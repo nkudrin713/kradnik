@@ -41,6 +41,7 @@ private const val TITLE_EXT = "%(title)s.%(ext)s"
 private const val MAX_METADATA_STDOUT_CHARS = 32 * 1024 * 1024
 private val SINGLE_MEDIA_METADATA_TEMPLATE = listOf(
     "\"title\":%(title)j",
+    "\"language\":%(language)j",
     "\"thumbnail\":%(thumbnail)j",
     "\"duration\":%(duration)j",
     "\"width\":%(width)j",
@@ -51,7 +52,7 @@ private val SINGLE_MEDIA_METADATA_TEMPLATE = listOf(
     "\"artist\":%(artist)j",
     "\"uploader\":%(uploader)j",
     "\"channel\":%(channel)j",
-    "\"requested_formats\":%(requested_formats.:.{format_id,ext,height,fps,filesize,filesize_approx,vcodec,acodec,tbr,vbr,abr,language_preference})j",
+    "\"requested_formats\":%(requested_formats.:.{format_id,ext,height,fps,filesize,filesize_approx,vcodec,acodec,tbr,vbr,abr,language,language_preference})j",
     "\"formats\":%(formats.:.{format_id,ext,height,fps,filesize,filesize_approx,vcodec,acodec,tbr,vbr,abr,language_preference})j",
 ).joinToString(separator = ",", prefix = "{", postfix = "}")
 
@@ -260,6 +261,25 @@ class YtDlpService(
                 file.fileSize()
             },
         )
+    }
+
+    suspend fun downloadCaptions(spec: SourceRequest, directory: Path, language: String, options: List<String>): Path? {
+        if (!language.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z0-9]+)*"))) return null
+        val base = language.substringBefore('-')
+        val languages = listOf(language, base).distinct()
+        val command = YtDlpCommand(
+            args = listOf(
+                NO_PLAYLIST, "--skip-download", "--write-subs", "--no-write-auto-subs",
+                "--sub-langs", languages.joinToString(","), "--sub-format", "vtt", "--convert-subs", "srt",
+                "--retries", "1", OUTPUT, "captions.%(ext)s",
+            ) + options + spec.ref.originalUrl,
+            workingDir = directory,
+            timeout = metadataTimeout.toKotlinDuration(),
+            maxWorkingDirectoryBytes = 4L * 1024 * 1024,
+        )
+        val result = processRunner.run(command)
+        if (result.timedOut || result.workingDirectoryLimitExceeded) return null
+        return languages.map { directory.resolve("captions.$it.srt") }.firstOrNull { java.nio.file.Files.isRegularFile(it) }
     }
 
     private fun getDownloadedFile(output: String): Path {

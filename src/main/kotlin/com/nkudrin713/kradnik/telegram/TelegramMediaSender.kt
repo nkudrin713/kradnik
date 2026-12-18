@@ -41,8 +41,9 @@ class TelegramMediaSender(
         apiClient.executeIo(com.pengrad.telegrambot.request.GetChat(chatId))
     }
 
-    suspend fun sendVideo(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null): String {
+    suspend fun sendVideo(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null, caption: String? = null): String {
         val request = file.attach(properties.localApi, { SendVideo(chatId, it) }, { SendVideo(chatId, it) }).supportsStreaming(true)
+        caption?.let(request::caption)
         if (file is TelegramInput.Local) {
             val metadata = videoMetadataProbe.probe(file.path)
             logger.info(
@@ -73,11 +74,11 @@ class TelegramMediaSender(
             ?: throw TelegramSendException("Telegram response does not contain video")
     }
 
-    suspend fun editInlineVideo(inlineMessageId: String, fileId: String): String {
+    suspend fun editInlineVideo(inlineMessageId: String, fileId: String, caption: String? = null): String {
         apiClient.executeIo(
             EditMessageMedia(
                 inlineMessageId,
-                InputMediaVideo(fileId).supportsStreaming(true),
+                InputMediaVideo(fileId).supportsStreaming(true).apply { caption?.let { caption(it) } },
             ),
         )
         return fileId

@@ -4,7 +4,7 @@ import java.nio.file.Path
 
 /** Ready-to-send local media. Its shape determines delivery independently of the requested product. */
 sealed interface MediaArtifact {
-    data class Video(val file: Path) : MediaArtifact
+    data class Video(val file: Path, val subtitleFallback: Boolean = false, val caption: String? = null) : MediaArtifact
 
     data class Audio(val file: Path, val metadata: AudioMetadata, val quality: String? = null) : MediaArtifact
 

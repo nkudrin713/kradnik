@@ -62,6 +62,9 @@ class DownloadJobEntity(
     @Column(name = "cache_key", nullable = false)
     var cacheKey: String = "",
 
+    @Column(nullable = false)
+    var subtitles: Boolean = false,
+
     @Convert(converter = DownloadOutputTypeConverter::class)
     @Column(name = "output_type", nullable = false)
     var outputType: OutputType = OutputType.VIDEO,
@@ -147,6 +150,7 @@ class DownloadJobEntity(
             formatSelector = selectedFormat,
             extraArgs = downloadExtraArgs,
             postText = sourcePostText,
+            subtitles = subtitles,
         ).toPlan(),
         id = requireNotNull(id) { "Cannot load a job before insert" },
         recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language),
@@ -179,6 +183,7 @@ class DownloadJobEntity(
                 outputType = saved.outputType,
                 platform = saved.platform,
                 sourcePostText = saved.postText,
+                subtitles = saved.subtitles,
                 workloadType = saved.workloadType,
                 playlistDeliveryMode = saved.playlistDeliveryMode,
                 playlistTitle = saved.playlistTitle,

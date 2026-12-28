@@ -12,10 +12,12 @@ import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
 import java.time.Duration
@@ -25,6 +27,8 @@ import java.time.Duration
  * Implementations return typed failures and a [DownloadedFile] without exposing transport details upstream.
  */
 interface InstagramHttpClient {
+    suspend fun shareRedirect(uri: URI): String?
+
     /**
      * Fetches the embed page as UTF-8 text for metadata parsing.
      * Non-success HTTP responses raise [InstagramHttpException] with the embed request stage.
@@ -82,6 +86,27 @@ class JdkInstagramHttpClient(
     init {
         require(metadataTimeout.isPositive) { "download.instagram.metadata-timeout must be positive" }
         require(downloadTimeout.isPositive) { "download.instagram.download-timeout must be positive" }
+    }
+
+    override suspend fun shareRedirect(uri: URI): String? = runInterruptible(Dispatchers.IO) {
+        val request = HttpRequest.newBuilder(uri)
+            .timeout(metadataTimeout)
+            .header("User-Agent", USER_AGENT)
+            .GET()
+            .build()
+        val response = try {
+            httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
+        } catch (error: HttpTimeoutException) {
+            throw InstagramEmbedException("Instagram share request timed out", error, DownloadFailureReason.SOURCE_TIMEOUT)
+        } catch (error: IOException) {
+            throw InstagramEmbedException("Instagram share request failed", error, DownloadFailureReason.SOURCE_REQUEST_FAILED)
+        }
+        response.body().close()
+        when (response.statusCode()) {
+            301, 302, 303, 307, 308 -> response.headers().firstValue("Location").orElse(null)
+            200, 404, 410 -> null
+            else -> throw InstagramHttpException(InstagramRequestStage.SHARE, response.statusCode())
+        }
     }
 
     override suspend fun getText(uri: URI): String = runInterruptible(Dispatchers.IO) {
@@ -155,6 +180,7 @@ class JdkInstagramHttpClient(
 }
 
 enum class InstagramRequestStage {
+    SHARE,
     EMBED,
     MEDIA,
 }

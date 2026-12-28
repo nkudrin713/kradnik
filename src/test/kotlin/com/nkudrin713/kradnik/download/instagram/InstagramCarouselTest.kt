@@ -8,8 +8,10 @@ import com.nkudrin713.kradnik.download.source.SourceRef
 import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpMetadataDto
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,6 +26,40 @@ class InstagramCarouselTest {
         ExtractorSettings("best"),
     )
     private val mapper = jacksonObjectMapper()
+
+    @Test
+    fun shareUsesDirectPostForMetadataAndCache() = runTest {
+        val adapter = InstagramSourceAdapter(downloader, mockk())
+        val direct = adapter.resolve("https://www.instagram.com/p/TEST/")
+        coEvery { http.shareRedirect(URI("https://www.instagram.com/share/token")) } returns "/share/reel/token_2/"
+        coEvery { http.shareRedirect(URI("https://www.instagram.com/share/reel/token_2/")) } returns "/p/TEST/?tracking=1"
+        coEvery { http.getText(URI("https://www.instagram.com/p/TEST/embed/captioned/")) } returns embed(listOf(photo(), video()))
+        val initial = adapter.resolve("https://instagram.com/share/token?tracking=2")
+        val prepared = adapter.inspect(initial.primary.source)
+        assertEquals(listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO), prepared.content.items.map { it.kind })
+        val canonical = adapter.resolve(assertNotNull(prepared.canonicalUrl))
+        assertEquals(direct.primary, canonical.primary)
+        assertEquals(direct.audio, canonical.audio)
+        adapter.prepare(canonical.primary)
+        coVerify(exactly = 2) { http.shareRedirect(any()) }
+    }
+
+    @Test
+    fun stopsAtLoginInvalidRedirectOrCycle() = runTest {
+        val url = URI("https://www.instagram.com/share/token")
+        for (location in listOf(null, "/accounts/login/", "https://example.org/reel/id/", "http://instagram.com/p/id/", "/share/token", "%")) {
+            coEvery { http.shareRedirect(url) } returns location
+            assertFailsWith<InstagramContentUnavailableException> { downloader.resolveShare(url) }
+        }
+        coVerify(exactly = 6) { http.shareRedirect(any()) }
+    }
+
+    @Test
+    fun limitsShareRedirects() = runTest {
+        coEvery { http.shareRedirect(any()) } returnsMany listOf("/share/b", "/share/c", "/share/d", "/reel/end/")
+        assertFailsWith<InstagramContentUnavailableException> { downloader.resolveShare(URI("https://www.instagram.com/share/a")) }
+        coVerify(exactly = 3) { http.shareRedirect(any()) }
+    }
 
     @Test
     fun preservesMixedOrderRepeatedPhotosAndPostCaption() = runTest {

@@ -4,7 +4,6 @@ import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
 import com.nkudrin713.kradnik.download.instagram.InstagramContentUnavailableException
 import com.nkudrin713.kradnik.download.instagram.InstagramEmbedDownloader
 import com.nkudrin713.kradnik.download.instagram.InstagramSourceAdapter
-import com.nkudrin713.kradnik.download.source.SourceRequest
 import com.nkudrin713.kradnik.ytdlp.YtDlpException
 import com.nkudrin713.kradnik.ytdlp.YtDlpService
 import io.mockk.coEvery
@@ -17,8 +16,8 @@ import kotlin.test.assertSame
 class InstagramSourceAdapterTest {
     private val instagram = mockk<InstagramEmbedDownloader>()
     private val ytDlp = mockk<YtDlpService>()
-    private val request = mockk<SourceRequest>()
     private val adapter = InstagramSourceAdapter(instagram, ytDlp)
+    private val request = adapter.resolve("https://www.instagram.com/reel/TEST/").primary.source
 
     @Test
     fun preservesSpecificFallbackFailureAndEmbedDiagnostic() = runTest {

@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -30,6 +31,24 @@ class JdkInstagramHttpClientTest {
     @AfterEach
     fun stopServer() {
         server.stop(0)
+    }
+
+    @Test
+    fun readsShareLocationWithoutFollowingIt() = runTest {
+        server.createContext("/share") { exchange ->
+            exchange.responseHeaders.add("Location", "/reel/TEST/")
+            exchange.sendResponseHeaders(302, -1)
+            exchange.close()
+        }
+        assertEquals("/reel/TEST/", client.shareRedirect(baseUri.resolve("/share")))
+    }
+
+    @Test
+    fun shareTimeoutIsReportedAsSourceTimeout() = runTest {
+        val slowClient = JdkInstagramHttpClient(metadataTimeout = Duration.ofMillis(100))
+        server.createContext("/slow") { }
+        val error = assertFailsWith<InstagramEmbedException> { slowClient.shareRedirect(baseUri.resolve("/slow")) }
+        assertEquals(com.nkudrin713.kradnik.download.domain.DownloadFailureReason.SOURCE_TIMEOUT, error.reason)
     }
 
     @Test

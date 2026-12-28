@@ -26,6 +26,24 @@ class InstagramEmbedDownloader(
     private val objectMapper = jacksonObjectMapper()
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    internal suspend fun resolveShare(uri: URI): String {
+        var current = uri
+        val visited = mutableSetOf<URI>()
+        repeat(3) {
+            if (!visited.add(current)) throw InstagramContentUnavailableException()
+            val location = httpClient.shareRedirect(current) ?: throw InstagramContentUnavailableException()
+            val target = try {
+                current.resolve(location)
+            } catch (_: IllegalArgumentException) {
+                throw InstagramContentUnavailableException()
+            }
+            if (!target.isInstagramHttps()) throw InstagramContentUnavailableException()
+            parseInstagramMediaUrl(target.toString())?.let { return it.normalized }
+            current = parseInstagramShareUrl(target.toString()) ?: throw InstagramContentUnavailableException()
+        }
+        throw InstagramContentUnavailableException()
+    }
+
     suspend fun prepare(spec: SourceRequest): InstagramPreparedDownload {
         val shortcode = parseInstagramMediaUrl(spec.ref.originalUrl)?.shortcode
             ?: throw InstagramEmbedException("Instagram URL is not supported by embed downloader")

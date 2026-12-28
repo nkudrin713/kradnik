@@ -1,82 +1,20 @@
 # Kradnik
 
-A Telegram bot for saving public videos, photos, and posts from social networks. Send a link, choose what to download, and receive the files in Telegram.
+[Open @kradnik_bot in Telegram](https://t.me/kradnik_bot)
+
+Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Threads. Send the bot a link, choose a format, and get the files right in your chat.
 
 ## Features
 
-- Download videos from YouTube, Instagram, VK, and Threads with a choice of quality.
-- Burn subtitles into individual videos up to two minutes long, including Shorts and Reels.
-- Save audio as MP3 or download video covers where available.
-- Save entire Instagram and VK posts with their text, photos, and videos.
-- Download YouTube playlists as individual MP3 tracks or a ZIP archive, up to 100 tracks at a time.
-- Track download progress, cancel requests, and retry failed downloads.
-- Monitor bot activity and manage enabled sources through a web dashboard.
+- Choose video quality, save thumbnails, or extract audio as MP3.
+- Burn subtitles into videos up to two minutes long.
+- Save full posts with text, photos, and videos.
+- Download YouTube playlists as individual MP3 tracks or a single ZIP archive.
 
-Use the bot in a private chat or inline in other chats with `@your_bot <link>`. Full posts and playlists require a private chat. The interface supports English and Russian, including an informal Russian mode.
+## Tech stack
 
-Selecting a language with `/language` also updates command descriptions in the private chat's Menu, independently of the Telegram interface language.
+Kotlin, Java 21, Spring Boot, PostgreSQL, Telegram Bot API, yt-dlp, FFmpeg, GigaAM, Whisper, and Docker Compose.
 
-One coordinator cleans interrupted workspaces and requeues interrupted jobs before starting either worker pool. Single downloads and playlists keep separate worker limits. Shutdown interrupts both pools before waiting for either to finish. Each claim runs in one transaction. The store serializes claims across pools, skips locked rows and takes the oldest eligible job for the requested workload. A user can have only one processing job across both pools.
+## Contact
 
-For transient database failures, workers make up to three attempts one second apart when checking a claimed job, recording its outcome or confirming a delivered playlist batch. If the connection remains unavailable while recording a final result, the worker keeps that result in memory and checks the job status every five seconds until the database responds. It writes only while the job is still processing. This recovery never sends the media again. Stopping the process loses an unrecorded result, so startup recovery can repeat delivery.
-
-Queue positions update automatically and appear on one line. Position updates fetch only the job ID, status message address, language and workload type. Expired button acknowledgements do not interrupt update processing. Download errors briefly explain the problem and suggest what to do next.
-
-Only public content available without signing in is supported.
-
-VK post links are converted to plain text with their full URLs. Descriptive link labels are retained; repeated or shortened URL labels are omitted. Unrecognized markup is preserved.
-
-## Video subtitles
-
-Check **☐ Subtitles** in the download menu before choosing video quality. The checkbox starts unchecked and only appears for individual videos with a known positive duration up to and including `DOWNLOAD_SUBTITLES_MAX_DURATION` (default `2m`). The bot checks the downloaded file again with ffprobe. It fits the output within 1920×1080 or 1080×1920 without upscaling. The file size estimate is hidden while subtitles are enabled.
-
-For YouTube the bot checks authored tracks in the existing metadata request and only downloads a track matching the audio language or its base language. It never requests YouTube automatic captions. When no matching track is available, the bot uses the selected audio language. If the language is missing or undetermined, whisper.cpp detects it from the audio. The Telegram interface language does not affect transcription.
-
-- Russian speech uses [GigaAM v3 E2E RNNT INT8](https://huggingface.co/Smirnov75/GigaAM-v3-sherpa-onnx) with Sherpa-ONNX. Silero VAD separates speech from silence. Long passages are split at low-energy points and token timestamps are mapped back to the original timeline.
-- Other languages use multilingual Whisper Base Q5_1. Whisper also handles failed GigaAM processes. If GigaAM detects no speech, the bot skips transcription and sends the ordinary video with a notice.
-
-Docker downloads and verifies the model weights at build time. The Alpine image includes a private Python and glibc runtime for Sherpa-ONNX. It runs on demand inside the application container and needs no external recognition service.
-
-FFmpeg burns the text into the picture in one encoding pass using x264 superfast at CRF 27 and copies compatible AAC audio. If subtitles fail, the bot sends the normal video with a notice.
-
-Only one subtitle job can run at a time. Other workers can take regular downloads. Subtitle commands run at low priority. Rendering targets 150% of one CPU. Audio extraction, language detection and transcription remain capped at 100%. The process keeps up to 64 subtitle tracks in memory. Telegram file IDs for subtitled videos have separate cache keys. After validation the bot moves the MP4 into the shared job directory so the local Telegram Bot API can read it. Audio and subtitle intermediates stay in a private subdirectory until workspace cleanup. Job logs report the track source and elapsed milliseconds for video download, caption retrieval, audio extraction, language detection, GigaAM or Whisper and rendering when those stages run.
-
-## Download architecture
-
-TelegramUpdateHandler routes language, job and menu callbacks by prefix. It decodes each supported command once and passes the callback ID, user, update ID and chat or inline address to one handler. Unknown and malformed commands are ignored. A normal selection is first checked without claiming the menu. For direct chats Telegram creates a status outside the transaction. The service locks the menu, rechecks the selection and platform, then inserts the job and consumes the menu in one transaction. A conflict or rollback removes the provisional status. Inline messages are updated only after commit. Inline eligibility is checked against the saved plan before the menu is consumed. Playlists, image groups, posts and selections with post text require a direct chat, regardless of the button key.
-
-Source adapters extract metadata and download media. `SourcePost` contains text, author, and ordered media references; it carries no menu policy. Each adapter describes the actions supported by a prepared post. FormatSelector ranks streams by audio language, codec compatibility and quality, and estimates the combined size. MediaChoiceBuilder turns the selections into localized options and applies upload limits. PlaylistChoicePlanner owns playlist ranges and delivery modes. SingleMediaDownloader handles every OutputType explicitly. Audio, video and saved photo groups share one metadata and preflight step. Instagram and VK photos share an HTTP download path and a 10,000,000-byte limit per photo. Covers use catalog metadata and allow JPEG, PNG and WebP up to the smaller of 20,000,000 bytes and the configured upload limit. PostHandler preserves post order and text and uses the same video preparer as standalone downloads. The processor checks the cache before creating files and sends the resulting MediaArtifact. JobExecutor owns cleanup.
-
-URL recognition, source settings, and download specifications live in the service packages: `download/youtube`, `download/instagram`, `download/vk`, and `download/threads`. `SourceRegistry` registers one adapter per platform. An adapter can support playlists independently of media planning. Media sources implement standalone downloads, indexed post items, or both. They supply a primary plan for the video or post and an optional audio plan. A detected audio stream alone does not enable audio extraction. The planner matches the submitted URL once and reuses that adapter for playlist detection and media choices. A canonical URL can be resolved separately. Menu and cover requests use `inspect` to list formats without applying a selector. Workers pass the saved single-item plan to preparation and the preflight-approved plan to download. The preset name identifies the cache variant. Extractor settings are optional for direct downloads. VK wall posts and covers omit them, while Instagram retains its yt-dlp fallback. Saved menus and jobs keep their flat fields, using an empty selector and argument list when no extractor is needed. YouTube chooses audio client options from the output type independently of saved yt-dlp flags. Sources with identical metadata paths share the implementation. The menu catalog can become stale while a job waits. Execution checks the saved selection once and passes that preparation to the downloader. Both playlist delivery modes pass the saved source to the adapter even without extractor settings. YouTube applies its legacy 96K fallback only when the saved selector is missing or blank. YouTube playlists use one flat listing and download each uncached track directly without a separate metadata command. Shared planning and media handlers use those contracts; yt-dlp command arguments are assembled outside the common workflows.
-
-Execution depends on contracts for storage, delivery, cache, and notifications. JPA entities, saved JSON formats, and Telegram SDK types stay in their adapters. Menus and jobs share a typed DownloadPlan (SinglePlan or PlaylistPlan). SourceRef identifies the resource by platform and URLs. SourceRequest keeps the cache variant and optional ExtractorSettings for the selected format and arguments. JobExecutor runs the matching processor and releases the workspace before recording the result. JobLifecycle reports progress and retries only the final database transition with the same delivery receipt. Single results may adjust the cache key. Playlist results carry confirmed counts and failed positions. Cached single downloads skip workspace creation. Each playlist occupies one queue slot. Its checkpoints use the original track positions, including repeated tracks. Audio messages resume from recorded results and merge newly persisted tracks in memory. ZIP attempts rebuild local files. Both modes use the same progress and failure accounting. Audio-message playlists look up pending track IDs in two bulk reads at most. Completed single audio takes priority over matching playlist items on the same platform. ZIP delivery always needs local files.
-
-A single cache hit requires the same platform, resource key, output type and saved stream selector (including the audio stream for merged video). The key keeps the preset and menu variant, the cover version, and the language and Telegram delivery profiles where applicable. Posts also version the receipt format. Existing keys and receipts remain readable. Chat deliveries keep the reply target. Inline edits use a cached `file_id` directly or upload a new file to the storage chat first. Posts, photo groups and playlists require a chat destination. `TelegramInput` distinguishes local paths from stored Telegram file IDs. Cloud uploads use multipart files and local Bot API uploads use shared-volume URIs. Stored IDs bypass disk access and video probing. Only an explicit invalid file ID before the first successful Telegram request triggers a fresh download. A later album failure, an incomplete response or an uncertain network outcome stops delivery without replaying earlier messages. Standard tagged YouTube MP3s share a key per video and bitrate in both directions. Custom playlist encodings only reuse matching playlist settings. Retry ancestry lives in retryOfJobId. Retrying a playlist reuses staged tracks and checks missing tracks individually, without reusing a whole playlist receipt. Process, track and archive monitors share a cancellable size scan. AudioDownloader checks the file on disk for single tracks, playlist messages and ZIP entries. Only playlist items use the playlist workspace monitor. The caller owns progress, delivery and cleanup. Both track and archive workspaces allow three times the upload limit for temporary files and require 64 MiB of free space. Menu and playlist failures carry technical reasons. Telegram selects localized messages. Saved playlist failures marked `classified` keep their original retry policy on reload. Older rows still use diagnostic text. PostgreSQL failure diagnostics are limited to 1,000 UTF-16 units and exclude NUL. If the database rejects a failure record, the worker tries once with a fixed diagnostic under the same processing-state guard. This never replays delivery. If both writes fail, recovery requires writable storage and a restart. Only a successful database transition triggers a final notification. The workflow supplies canonical track links and retry counts from confirmed batches and typed failures. Telegram renders the summary without reloading the job. Progress checks the live status under the edit lock. The admin error summary counts failed jobs by cause after the failure is persisted. Cancellation does not increment a failure counter. Menu selection and release save a new session snapshot under the row lock. A failed retry can release only its own saved selection time. DownloadJob is a read-only snapshot with its own copy of the playlist results. JobStore applies status transitions and checkpoints without changing snapshots held by workers. The store locks each incoming Telegram update ID and checks for duplicates in the insert transaction. Playlist retries lock the source job and check for an existing child before creating another job. DownloadJobService handles creation and retry rules. Workers, progress reporters and cancellation handlers use JobStore directly. JpaJobStore owns transaction boundaries for individual reads and writes. The store inserts a CreateDownloadJobCommand and returns a DownloadJob with a database-assigned ID. Status checks select only the status column and skip media and playlist data. PlaylistBatches sends up to ten staged tracks at a time, waits one second between requests and replies only on the first request. TelegramMediaSender validates one response per call. Before the next request, PostgreSQL records the exact confirmed positions. Restart skips delivered positions. A failed delivery can reuse staged file IDs on retry. If Telegram accepts a batch and the process stops before the checkpoint commits, that batch may be sent again. The storage layer preserves the original flat menu JSON and job columns. If fresh metadata changes the MP3 bitrate, completion saves the receipt and the corrected cache key atomically. Job creation owns initial cache-key finalization; execution and retries use saved selections and typed failures. Architecture tests enforce the boundaries and exercise fixture sources with independent delivery implementations.
-
-| Source | Supported actions |
-| --- | --- |
-| YouTube video; VK video or clip | Video quality options, audio, cover |
-| YouTube playlist | Audio messages or ZIP; all tracks up to 100, otherwise the first or last 100 |
-| Instagram single video | Full post, video quality options, audio, cover |
-| Instagram photos or mixed carousel | Full post |
-| VK wall post, including text-only posts | Full post |
-| Threads single video | Video quality options |
-| Threads video collection | Ordered video album |
-
-Options depend on available metadata and upload limits. When several video formats have the same resolution, the menu prefers one that fits the upload limit. Video, audio and playlist estimates use decimal kilobits per second and round up to whole bytes. Audio requires a usable duration estimate. The menu and preflight choose the highest supported bitrate that fits 14/15 of the upload limit. A playlist range with missing durations has no size estimate. Covers require a thumbnail and have a two-minute download deadline. Posts and video albums retain up to 20 supported media items in source order, including duplicates. Full posts, video albums, and playlists require a private chat. Download selections are saved separately from temporary source preparation, so menu policy does not change an already saved selection.
-
-For YouTube format menus, video and audio downloads, and playlists, yt-dlp selects its default player clients. A configured PO Token provider is available to those clients.
-For YouTube video quality options, the bot follows the extractor's audio-language ranking. It prefers the marked original track at each resolution, then uses codec compatibility and bitrate to choose between equally ranked tracks.
-
-## Stack
-
-Kotlin, Java 21, Spring Boot, PostgreSQL, yt-dlp, FFmpeg, and Docker Compose.
-
-## Self-hosting
-
-Run your own instance with a Telegram bot token. Deployment configuration is provided in [Docker Compose](docker-compose.yml) and the [environment example](.env.example).
-If an update fails after switching configuration, the deploy workflow restores the previous environment and Compose files together and waits for the previous services to run.
-
-The responsive web dashboard combines activity charts with a compact system sidebar. Charts switch between the last 14 days and all recorded history, grouped by UTC month; monthly active users are counted uniquely within each month. Audience details, all-time totals, diagnostics, source switches, and database backup controls expand on demand.
-
-When yt-dlp exits with an error or times out, the bot saves the stage, available version and format details, exit code, and diagnostic signals such as HTTP 403, a missing YouTube PO token, or a signature challenge failure. It summarizes stderr and removes URLs from the terminal error before saving it.
+[Telegram](https://t.me/nicknorthern) · [GitHub](https://github.com/nkudrin713) · [i@nkudrin.ru](mailto:i@nkudrin.ru)

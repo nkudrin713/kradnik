@@ -38,11 +38,13 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
     override fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = YtDlpSelections.select(spec, selection)
 
     override fun resolve(url: String): PlatformDownloadSpecs {
-        val mediaUrl = parseInstagramMediaUrl(url)
+        val media = parseInstagramMediaUrl(url)
+        val normalized = media?.normalized
+            ?: parseInstagramShareUrl(url)?.toString()
             ?: throw UnsupportedUrlException("Instagram URL is not supported")
-        val ref = SourceRef(platform, mediaUrl.original, mediaUrl.normalized)
-
-        val cacheKeyPrefix = "instagram:${mediaUrl.key}"
+        val ref = SourceRef(platform, url.trim(), normalized)
+        val identity = media?.key ?: "share:${normalized.substringAfter("/share/")}"
+        val cacheKeyPrefix = "instagram:$identity"
         return PlatformDownloadSpecs(
             primary = ResultKeyFactory.single(
                 ref,
@@ -67,11 +69,14 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
     }
 
     override suspend fun inspect(request: SourceRequest): InstagramPreparedSource {
+        val share = parseInstagramShareUrl(request.ref.originalUrl)
+        val canonical = share?.let { instagram.resolveShare(it) }
+        val source = if (canonical == null) request else request.copy(ref = SourceRef(platform, canonical, canonical))
         val prepared = try {
-            instagram.prepare(request)
+            instagram.prepare(source)
         } catch (embedError: InstagramEmbedException) {
             val metadata = try {
-                ytDlp.extractImageMetadata(request)
+                ytDlp.extractImageMetadata(source)
             } catch (fallbackError: YtDlpException) {
                 if (fallbackError.reason != DownloadFailureReason.SOURCE_FAILED) {
                     fallbackError.addSuppressed(embedError)
@@ -80,9 +85,9 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
                 embedError.addSuppressed(fallbackError)
                 throw embedError
             }
-            instagram.prepareFromMetadata(request, metadata) ?: throw embedError
+            instagram.prepareFromMetadata(source, metadata) ?: throw embedError
         }
-        return InstagramPreparedSource(prepared)
+        return InstagramPreparedSource(prepared, canonical)
     }
 
     override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
@@ -105,7 +110,10 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
     }
 }
 
-data class InstagramPreparedSource(val content: InstagramPreparedDownload) : PreparedPostSource {
+data class InstagramPreparedSource(
+    val content: InstagramPreparedDownload,
+    override val canonicalUrl: String? = null,
+) : PreparedPostSource {
     override val options get() = if (metadata.contentType == MediaContentType.VIDEO) PostOptions.POST_AND_MEDIA else PostOptions.POST_ONLY
     override val post = SourcePost(
         content.items.mapIndexed { index, item -> SourcePostItem(item.kind, index.toString()) },

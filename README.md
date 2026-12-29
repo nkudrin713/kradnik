@@ -7,13 +7,13 @@ Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Thr
 ## Features
 
 - Choose video quality, save thumbnails, or extract audio as MP3.
-- Burn subtitles into videos up to two minutes long.
+- Burn subtitles into videos up to two minutes long. Kradnik prefers matching authored captions. Otherwise it detects Russian or English from the audio with TinyLID and generates subtitles locally with TinyASR. If recognition fails or finds no speech, the bot sends the video without subtitles and shows a notice.
 - Save full posts with text, photos, and videos.
 - Download YouTube playlists as individual MP3 tracks or a single ZIP archive.
 
 ## Tech stack
 
-Kotlin, Java 21, Spring Boot, PostgreSQL, Telegram Bot API, yt-dlp, FFmpeg, GigaAM, Whisper, and Docker Compose.
+Kotlin, Java 21, Spring Boot, PostgreSQL, Telegram Bot API, yt-dlp, FFmpeg, [TinyASR](https://github.com/dkaraush/tinyasr) and Docker Compose.
 
 ## Contact
 

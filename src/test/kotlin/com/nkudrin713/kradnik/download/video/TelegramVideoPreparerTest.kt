@@ -213,64 +213,42 @@ class TelegramVideoPreparerTest {
     }
 
     @Test
-    fun skipsCaptionRequestWhenNoAuthoredTrackMatches(@TempDir directory: Path) = runTest {
+    fun usesSameRecognizerWithoutTrustingLanguageTags(@TempDir directory: Path) = runTest {
         val plan = SinglePlan(SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, "url", "url"), "video"), OutputType.VIDEO, "key", subtitles = true)
         val commands = mutableListOf<Command>()
         coEvery { processRunner.run(capture(commands)) } answers {
-            if ("gigaam" in firstArg<Command>().args) {
-                directory.resolve("gigaam.srt").writeText("1\n00:00:00,000 --> 00:00:01,000\nHello")
+            val cmd = firstArg<Command>()
+            if ("tinyasr" in cmd.args) {
+                requireNotNull(cmd.workingDir).resolve("speech.srt").writeText("1\n00:00:00,000 --> 00:00:01,000\nHello")
             }
             processResult()
         }
-        var requests = 0
-        SubtitleTracks(processRunner).prepare(1, plan, directory.resolve("raw.mp4"), directory, MediaMetadata(audioLanguage = "ru")) { _, _ ->
-            requests++
-            null
-        }
-        assertEquals(0, requests)
-        assertEquals(2, commands.size)
-        assertEquals(true, "gigaam" in commands.last().args)
-    }
-
-    @Test
-    fun choosesRecognizerByAudioLanguageAndFallsBackOnProcessFailure(@TempDir directory: Path) = runTest {
-        val plan = SinglePlan(SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, "url", "url"), "video"), OutputType.VIDEO, "key", subtitles = true)
-        val stages = mutableListOf<String>()
-        var failGiga = false
-        var detected = "ru"
-        coEvery { processRunner.run(any()) } answers {
-            val cmd = firstArg<Command>()
-            val stage = if ("-dl" in cmd.args) "language" else cmd.args[cmd.args.indexOf("--") + 1]
-            assertEquals("100", cmd.args[cmd.args.indexOf("-l") + 1])
-            stages.add(stage)
-            when (stage) {
-                "language" -> processResult(output = "whisper_full_with_state: auto-detected language: $detected (p = 0.99)")
-
-                "gigaam", "whisper-cli" -> {
-                    val name = if (stage == "gigaam") "gigaam.srt" else "speech.srt"
-                    requireNotNull(cmd.workingDir).resolve(name).writeText("1\n00:00:00,000 --> 00:00:01,000\n$stage")
-                    processResult(if (stage == "gigaam" && failGiga) 1 else 0)
-                }
-
-                else -> processResult()
-            }
-        }
-        suspend fun check(language: String?, vararg expected: String) {
-            stages.clear()
+        for (language in listOf(null, "und", "en", "ru-RU")) {
+            commands.clear()
             val workspace = java.nio.file.Files.createTempDirectory(directory, "job")
             SubtitleTracks(processRunner).prepare(1, plan, workspace.resolve("raw.mp4"), workspace, MediaMetadata(audioLanguage = language)) { _, _ ->
                 error("No authored captions")
             }
-            assertEquals(listOf("ffmpeg") + expected, stages)
-            assertEquals(expected.last(), java.nio.file.Files.readAllLines(workspace.resolve("track.srt")).last())
+            assertEquals(2, commands.size)
+            assertEquals(true, "ffmpeg" in commands.first().args)
+            assertEquals(listOf("-f", "s16le", "speech.pcm"), commands.first().args.takeLast(3))
+            assertEquals(listOf("-n", "19", "cpulimit", "-l", "100", "--", "tinyasr"), commands.last().args)
+            assertEquals("Hello", java.nio.file.Files.readAllLines(workspace.resolve("track.srt")).last())
         }
-        check("ru-RU", "gigaam")
-        check("en", "whisper-cli")
-        check(null, "language", "gigaam")
-        detected = "de"
-        check("und", "language", "whisper-cli")
-        failGiga = true
-        check("ru", "gigaam", "whisper-cli")
+    }
+
+    @Test
+    fun rejectsEmptyOrFailedRecognition(@TempDir directory: Path) = runTest {
+        val plan = SinglePlan(SourceRequest(SourceRef(DownloadPlatform.YOUTUBE, "url", "url"), "video"), OutputType.VIDEO, "key", subtitles = true)
+        for (exit in listOf(0, 1)) {
+            coEvery { processRunner.run(any()) } answers {
+                processResult(if ("tinyasr" in firstArg<Command>().args) exit else 0)
+            }
+            directory.resolve("speech.srt").writeText(if (exit == 0) "" else "1\n00:00:00,000 --> 00:00:01,000\nPartial")
+            assertFailsWith<VideoPrepareException> {
+                SubtitleTracks(processRunner).prepare(1, plan, directory.resolve("raw.mp4"), directory, MediaMetadata()) { _, _ -> null }
+            }
+        }
     }
 
     private fun verticalMetadata(): VideoMetadata {

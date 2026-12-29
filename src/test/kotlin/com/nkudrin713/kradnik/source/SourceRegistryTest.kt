@@ -4,7 +4,6 @@ import com.nkudrin713.kradnik.download.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.CoverDownloader
 import com.nkudrin713.kradnik.download.DownloadPreflightService
 import com.nkudrin713.kradnik.download.DownloadedFile
-import com.nkudrin713.kradnik.download.JobProgress
 import com.nkudrin713.kradnik.download.MediaArtifact
 import com.nkudrin713.kradnik.download.OutputType
 import com.nkudrin713.kradnik.download.PostMediaKind
@@ -80,7 +79,7 @@ class SourceRegistryTest {
         coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns metadata
         coEvery { coverDownloader.download(thumbnailUrl, outputDir) } returns file
 
-        assertEquals(MediaArtifact.Document(file.file), downloader().produce(spec, outputDir, 1, JobProgress {}))
+        assertEquals(MediaArtifact.Document(file.file), downloader().produce(spec, outputDir, 1) {})
     }
 
     @Test
@@ -91,7 +90,7 @@ class SourceRegistryTest {
         }
 
         assertFailsWith<IllegalArgumentException> {
-            downloader().produce(spec, Path.of("/tmp/cover"), 1, JobProgress {})
+            downloader().produce(spec, Path.of("/tmp/cover"), 1) {}
         }
     }
 
@@ -108,7 +107,7 @@ class SourceRegistryTest {
     @Test
     fun instagramUsesDirectVideoButYtDlpForAudio() = runTest {
         val video = spec(DownloadPlatform.INSTAGRAM)
-        val prepared = mockk<com.nkudrin713.kradnik.source.instagram.InstagramPreparedDownload>(relaxed = true) {
+        val prepared = mockk<InstagramPreparedDownload>(relaxed = true) {
             every { items } returns listOf(InstagramMedia(PostMediaKind.VIDEO, null))
             every { metadata } returns mockk(relaxed = true)
             every { mediaUri } returns java.net.URI("https://cdn.instagram.com/video.mp4")
@@ -128,7 +127,7 @@ class SourceRegistryTest {
     @Test
     fun instagramWithoutDirectUrlUsesYtDlp() = runTest {
         val spec = spec(DownloadPlatform.INSTAGRAM)
-        val prepared = mockk<com.nkudrin713.kradnik.source.instagram.InstagramPreparedDownload>(relaxed = true) {
+        val prepared = mockk<InstagramPreparedDownload>(relaxed = true) {
             every { items } returns listOf(InstagramMedia(PostMediaKind.VIDEO, null))
             every { metadata } returns mockk(relaxed = true)
             every { mediaUri } returns null

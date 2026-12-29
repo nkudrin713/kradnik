@@ -23,7 +23,7 @@ object ResultKeyFactory {
 
     private val bitrateSuffix = Regex(":audio:[0-9]+K$")
 
-    fun coverSuffix(): String = "cover:v1"
+    const val COVER_SUFFIX = "cover:v1"
     fun subtitles(base: String): String = "$base:subs:v2"
     fun subtitleFallback(base: String): String = "$base:fallback"
     fun audioLanguage(base: String): String = "$base:audio-language:v1"

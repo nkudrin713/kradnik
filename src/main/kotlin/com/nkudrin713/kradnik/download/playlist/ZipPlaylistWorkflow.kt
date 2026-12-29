@@ -96,8 +96,10 @@ class ZipPlaylistWorkflow(
             tracker.finished(entry)
             PlaylistLocalFile(entry, file.file)
         }
-        if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
-        if (!jobs.savePlaylistFailures(jobId, tracker.failures)) return null
+        val saved = withContext(Dispatchers.IO) {
+            jobs.statusOf(jobId) == DownloadJobStatus.PROCESSING && jobs.savePlaylistFailures(jobId, tracker.failures)
+        }
+        if (!saved) return null
         if (files.isEmpty()) throw PlaylistEmptyException(tracker.failures)
         progress.update(DownloadPhase.PACKING)
         val archive = try {
@@ -109,7 +111,7 @@ class ZipPlaylistWorkflow(
         } catch (error: Exception) {
             throw PlaylistOperationException(DownloadFailureReason.ARCHIVE_FAILED, error)
         }
-        if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
+        if (withContext(Dispatchers.IO) { jobs.statusOf(jobId) } != DownloadJobStatus.PROCESSING) return null
         currentCoroutineContext().ensureActive()
         progress.update(DownloadPhase.UPLOADING)
         val fileId = try {

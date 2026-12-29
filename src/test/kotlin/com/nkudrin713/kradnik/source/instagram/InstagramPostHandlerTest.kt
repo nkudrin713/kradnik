@@ -6,7 +6,6 @@ import com.nkudrin713.kradnik.download.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.DownloadPreflightService
 import com.nkudrin713.kradnik.download.DownloadRejectedException
 import com.nkudrin713.kradnik.download.DownloadedFile
-import com.nkudrin713.kradnik.download.JobProgress
 import com.nkudrin713.kradnik.download.MediaArtifact
 import com.nkudrin713.kradnik.download.OutputType
 import com.nkudrin713.kradnik.download.PostHandler
@@ -60,7 +59,7 @@ class InstagramPostHandlerTest {
             DownloadedFile(arg<Path>(3).resolve("source"), 100)
         }
         coEvery { videos.prepare(any(), any(), 1) } answers { DownloadedFile(arg<Path>(1).resolve("telegram-video.mp4"), 120) }
-        val result = handler.produce(request, dir, 1, JobProgress {}) as MediaArtifact.Post
+        val result = handler.produce(request, dir, 1) {} as MediaArtifact.Post
         assertEquals(listOf(PostMediaKind.VIDEO, PostMediaKind.PHOTO, PostMediaKind.VIDEO), result.items.map { it.kind })
         assertEquals(listOf("item-1", "item-2", "item-3"), result.items.map { it.file.parent.fileName.toString() })
         coVerify(exactly = 2) { videos.prepare(any(), any(), 1) }
@@ -71,10 +70,10 @@ class InstagramPostHandlerTest {
         coEvery { source.prepare(request) } returns prepared
         coEvery { source.downloadPostItem(any(), any(), any(), any()) } answers { DownloadedFile(arg<Path>(3).resolve("source"), 600) }
         coEvery { videos.prepare(any(), any(), any()) } answers { firstArg() }
-        assertFailsWith<DownloadRejectedException> { handler.produce(request, dir, 1, JobProgress {}) }
+        assertFailsWith<DownloadRejectedException> { handler.produce(request, dir, 1) {} }
         coVerify(exactly = 0) { source.downloadPostItem(any(), any(), 2, any()) }
         coEvery { source.downloadPostItem(any(), any(), 0, any()) } throws CancellationException("cancelled")
-        assertFailsWith<CancellationException> { handler.produce(request, dir, 1, JobProgress {}) }
+        assertFailsWith<CancellationException> { handler.produce(request, dir, 1) {} }
     }
 
     @Test

@@ -39,6 +39,7 @@ import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -131,7 +132,7 @@ class DownloadJobProcessorTest {
         coEvery { engine.download(any(), any(), any()) } returns DownloadedFile(root.resolve("large"), 101)
         processor().process(job)
         verify { jobs.fail(job.id, any()) }
-        verify { telegram.editFailure(com.nkudrin713.kradnik.telegram.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, MessageKey.STATUS_REJECTED_TOO_LARGE), any(), job.recipient.language, 1) }
+        verify { telegram.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, MessageKey.STATUS_REJECTED_TOO_LARGE), any(), job.recipient.language, 1) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -184,9 +185,14 @@ class DownloadJobProcessorTest {
 
     @Test
     fun shutdownCancelsRecoveryWithoutFailingOrResending() = runTest {
-        every { jobs.complete(job.id, "file") } throws TransientDataAccessResourceException("offline")
+        val retriesExhausted = CompletableDeferred<Unit>()
+        var attempts = 0
+        every { jobs.complete(job.id, "file") } answers {
+            if (++attempts == 3) retriesExhausted.complete(Unit)
+            throw TransientDataAccessResourceException("offline")
+        }
         val execution = launch { processor().process(job) }
-        kotlinx.coroutines.delay(4_000)
+        retriesExhausted.await()
         execution.cancelAndJoin()
 
         coVerify(exactly = 1) { sender.send(any(), any()) }
@@ -341,7 +347,7 @@ class DownloadJobProcessorTest {
         coEvery { engine.prepare(any()) } throws
             com.nkudrin713.kradnik.source.ytdlp.YtDlpAuthenticationRequiredException("login needed")
         processor().process(job)
-        verify { telegram.editFailure(com.nkudrin713.kradnik.telegram.MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, MessageKey.STATUS_AUTHENTICATION_REQUIRED), any(), job.recipient.language, 1) }
+        verify { telegram.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, MessageKey.STATUS_AUTHENTICATION_REQUIRED), any(), job.recipient.language, 1) }
         verify { jobs.fail(job.id, "login needed") }
     }
 

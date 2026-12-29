@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.seconds
 
 @Component
 class AudioMessagesPlaylistWorkflow(
@@ -51,7 +52,7 @@ class AudioMessagesPlaylistWorkflow(
         val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries)
         val pending = tracker.pending
         val keys = pending.associate { it.sourceId to entryDownloader.cacheKey(it, request.source) }
-        val cached = jobs.findAudio(keys, request.source)
+        val cached = withContext(Dispatchers.IO) { jobs.findAudio(keys, request.source) }
         val missing = pending.filterNot { it.sourceId in cached }
         if (missing.isNotEmpty()) {
             try {
@@ -71,7 +72,7 @@ class AudioMessagesPlaylistWorkflow(
             tracker.finished(entry, failure)
             result.takeIf { failure == null }
         }
-        if (jobs.statusOf(jobId) != DownloadJobStatus.PROCESSING) return null
+        if (withContext(Dispatchers.IO) { jobs.statusOf(jobId) } != DownloadJobStatus.PROCESSING) return null
         val successful = (tracker.ready + staged).sortedBy { it.position }
         if (successful.isEmpty()) throw PlaylistEmptyException(tracker.failures)
         progress.update(DownloadPhase.UPLOADING)
@@ -127,7 +128,7 @@ class AudioMessagesPlaylistWorkflow(
 internal class PlaylistBatches(private val jobs: JobStore, private val delivery: TelegramPlaylistSender) {
     suspend fun send(jobId: Long, context: DeliveryContext.Chat, tracks: List<PlaylistTrack>, confirmed: (Int) -> Unit = {}) {
         tracks.chunked(PlaylistTrack.MAX_BATCH_SIZE).forEachIndexed { index, batch ->
-            if (index > 0) delay(1000)
+            if (index > 0) delay(1.seconds)
             currentCoroutineContext().ensureActive()
             val destination = if (index == 0) context else context.copy(replyToMessageId = null)
             val sent = delivery.sendAudioBatch(destination, batch)

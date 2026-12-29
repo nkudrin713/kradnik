@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.springframework.stereotype.Component
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val MIN_FREE_BYTES = 64L * 1024 * 1024
 
@@ -38,7 +39,7 @@ internal suspend fun <T> monitorWorkspace(check: suspend () -> Unit, action: sus
     check()
     val monitor = launch {
         while (true) {
-            delay(250)
+            delay(250.milliseconds)
             check()
         }
     }

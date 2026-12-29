@@ -70,8 +70,8 @@ class DownloadChoiceService(
         command: CreateDownloadChoiceSessionCommand,
         options: List<DownloadChoiceOptionSnapshot> = emptyList(),
         retryUrl: String? = null,
-    ): DownloadChoiceSession = repository.save(
-        DownloadChoiceSession(
+    ): DownloadChoiceSession {
+        val session = DownloadChoiceSession(
             telegramUserId = command.recipient.userId,
             telegramChatId = command.recipient.chatId,
             telegramUpdateId = command.telegramUpdateId,
@@ -82,8 +82,9 @@ class DownloadChoiceService(
             options = options,
             retryUrl = retryUrl,
             cleanupAfter = clock.instant().plus(consumedSessionTtl),
-        ),
-    )
+        )
+        return repository.save(DownloadChoiceSessionEntity(session)).snapshot()
+    }
 
     /** Retry and cancellation claim the menu immediately. Downloads wait for the status message. */
     @Transactional
@@ -93,9 +94,11 @@ class DownloadChoiceService(
             else -> repository.findByToken(command.token)
         } ?: return DownloadChoiceSelection.Invalid
         val now = clock.instant()
-        // Keep the preview independent of changes to the managed entity before enqueue.
-        return when (val selection = validate(session.copy(), command, now)) {
-            is DownloadChoiceSelection.Retry -> selection.copy(session = session.consume(now))
+        return when (val selection = validate(session.snapshot(), command, now)) {
+            is DownloadChoiceSelection.Retry -> {
+                session.consume(now)
+                selection.copy(session = session.snapshot())
+            }
 
             is DownloadChoiceSelection.Cancelled -> {
                 session.consume(now)
@@ -110,7 +113,7 @@ class DownloadChoiceService(
     fun enqueue(ready: DownloadChoiceSelection.Ready, status: MessageAddress): DownloadJob? {
         val session = repository.findForUpdate(ready.command.token) ?: return null
         val now = clock.instant()
-        val current = validate(session, ready.command, now) as? DownloadChoiceSelection.Ready ?: return null
+        val current = validate(session.snapshot(), ready.command, now) as? DownloadChoiceSelection.Ready ?: return null
         if (current.option != ready.option || session.telegramUpdateId != ready.session.telegramUpdateId) return null
         when (status) {
             is MessageAddress.Chat -> if (session.telegramInlineMessageId != null || status.chatId != session.telegramChatId) return null
@@ -181,10 +184,9 @@ class DownloadChoiceService(
     }
 
     // Compare retry claims at the same precision as PostgreSQL timestamps.
-    private fun DownloadChoiceSession.consume(now: Instant): DownloadChoiceSession {
-        val claimed = copy(selectedAt = now.truncatedTo(ChronoUnit.MICROS), cleanupAfter = now.plus(consumedSessionTtl))
-        repository.save(claimed)
-        return claimed
+    private fun DownloadChoiceSessionEntity.consume(now: Instant) {
+        selectedAt = now.truncatedTo(ChronoUnit.MICROS)
+        cleanupAfter = now.plus(consumedSessionTtl)
     }
 
     /** Only a failed attempt to reopen a menu needs compensation. */
@@ -192,7 +194,7 @@ class DownloadChoiceService(
     fun releaseRetry(retry: DownloadChoiceSelection.Retry) {
         val session = repository.findForUpdate(retry.session.token) ?: return
         if (session.retryUrl != retry.url || session.selectedAt != retry.session.selectedAt) return
-        repository.save(session.copy(selectedAt = null))
+        session.selectedAt = null
     }
 
     /**

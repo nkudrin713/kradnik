@@ -25,13 +25,14 @@ flowchart LR
     Handler[Telegram handler] --> Menu[choice]
     Menu -->|Inspect URL| Source[source]
     Sender -->|Save failed download for retry| Menu
+    Menu -->|Persist menu| Session[(DownloadChoiceSessionEntity)]
     Menu -->|Confirm selection| Queue[queue]
     Queue -->|Claim job| Download[download]
     Download -->|Fetch files| Source
     Download --> Sender[Telegram sender]
 ```
 
-`DownloadChoiceService` checks the menu under a row lock before creating a job. `JobExecutor` dispatches singles and playlists. `JobLifecycle` records the result before publishing final status updates.
+`DownloadChoiceService` returns immutable `DownloadChoiceSession` snapshots to Telegram handlers. It locks and revalidates the stored menu before creating a job and marking the selection in the same transaction. `JobExecutor` dispatches singles and playlists. `JobLifecycle` records the result before publishing final status updates.
 
 ## Contact
 

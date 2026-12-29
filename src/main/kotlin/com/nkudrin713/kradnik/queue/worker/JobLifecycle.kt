@@ -19,7 +19,9 @@ import com.nkudrin713.kradnik.queue.retryJobDatabaseOperation
 import com.nkudrin713.kradnik.source.SourceRegistry
 import com.nkudrin713.kradnik.telegram.sender.TelegramJobProgress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Component
@@ -65,7 +67,7 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: Telegr
             if (writeError is CancellationException || writeError is InterruptedException || writeError.isConnectionFailure() || !writeError.isDatabaseFailure()) throw writeError
             // A rejected diagnostic must not strand a claimed job. The same state guard protects cancellation.
             logger.error("JOB[{}] could not store failure details", job.id, writeError)
-            jobs.fail(job.id, "Failure details unavailable")
+            withContext(Dispatchers.IO) { jobs.fail(job.id, "Failure details unavailable") }
         }
         if (!recorded) return false
         val reason = when {
@@ -97,7 +99,7 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: Telegr
         while (true) {
             delay(5.seconds)
             try {
-                if (jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING) transition()
+                if (withContext(Dispatchers.IO) { jobs.statusOf(job.id) } == DownloadJobStatus.PROCESSING) transition()
                 return
             } catch (error: Exception) {
                 if (!error.isConnectionFailure()) throw error

@@ -5,7 +5,6 @@ import com.nkudrin713.kradnik.download.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.DownloadFailure
 import com.nkudrin713.kradnik.download.DownloadPreflightService
 import com.nkudrin713.kradnik.download.DownloadedFile
-import com.nkudrin713.kradnik.download.JobProgress
 import com.nkudrin713.kradnik.download.MediaArtifact
 import com.nkudrin713.kradnik.download.OutputType
 import com.nkudrin713.kradnik.download.PostHandler
@@ -50,7 +49,7 @@ class VkSourceAdapterTest {
             DownloadPreflightService(AudioUploadPlanner(limits), limits),
             mockk(),
         )
-        val artifact = handler.produce(SinglePlan(source, OutputType.POST, "key", "Stale menu text"), directory, 1, JobProgress {})
+        val artifact = handler.produce(SinglePlan(source, OutputType.POST, "key", "Stale menu text"), directory, 1) {}
         assertEquals(MediaArtifact.Post(emptyList(), "Fresh post text"), artifact)
         coVerify(exactly = 0) { media.downloadPhoto(any(), any(), any()) }
         coVerify(exactly = 0) { ytDlp.download(any(), any()) }

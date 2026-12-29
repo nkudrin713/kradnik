@@ -84,11 +84,12 @@ class TelegramVideoPreparer(
         val metadata = videoMetadataProbe.probe(file.file)
         if (!subtitlePolicy.allows(metadata.durationSeconds?.toBigDecimal())) return null
         return try {
-            val directory = Files.createTempDirectory(outputDir, "subtitles-")
+            val directory = withContext(Dispatchers.IO) { Files.createTempDirectory(outputDir, "subtitles-") }
             tracks.prepare(jobId, plan, file.file, directory, media, captions)
             val video = transcode(file, metadata, emptySet(), directory, jobId, subtitles = true)
             // The local Bot API runs as a different user and cannot traverse the private track directory.
-            video.copy(file = Files.move(video.file, outputDir.resolve("${directory.fileName}.mp4")))
+            val output = withContext(Dispatchers.IO) { Files.move(video.file, outputDir.resolve("${directory.fileName}.mp4")) }
+            video.copy(file = output)
         } catch (error: CancellationException) {
             throw error
         } catch (error: InterruptedException) {

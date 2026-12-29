@@ -2,8 +2,9 @@ package com.nkudrin713.kradnik.queue.worker
 
 import com.nkudrin713.kradnik.download.AudioDownloader
 import com.nkudrin713.kradnik.download.DeliveryResult
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
 import com.nkudrin713.kradnik.download.DownloadedFile
-import com.nkudrin713.kradnik.download.JobProgress
 import com.nkudrin713.kradnik.download.PlaylistAudioEntry
 import com.nkudrin713.kradnik.download.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.PlaylistItemFailure
@@ -95,7 +96,7 @@ class PlaylistJobProcessorTest {
         coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
         verify(exactly = 0) { jobs.findById(1) }
         verify { jobs.complete(job.id, "playlist:2") }
-        verify { telegram.editFinalMessage(com.nkudrin713.kradnik.telegram.MessageAddress.Chat(20, 22), "✅ Sent 2 of 2") }
+        verify { telegram.editFinalMessage(MessageAddress.Chat(20, 22), "✅ Sent 2 of 2") }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -110,7 +111,7 @@ class PlaylistJobProcessorTest {
         )
         val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, WorkDirCleaner(root.toString()))
         coEvery { fileSender.sendAudioBatch(any(), any()) } returns listOf("last")
-        val result = workflow.run(1, plan, saved, DeliveryContext.Chat(20), root, JobProgress {})
+        val result = workflow.run(1, plan, saved, DeliveryContext.Chat(20), root) {}
         assertEquals(DeliveryResult.Playlist("playlist:2", 2, listOf(saved.last())), result)
         coVerify(exactly = 1) { fileSender.sendAudioBatch(any(), listOf(PlaylistTrack(12, "last", "Title"))) }
         verify(exactly = 1) { jobs.confirmPlaylistBatch(1, setOf(12)) }
@@ -150,7 +151,7 @@ class PlaylistJobProcessorTest {
         val workflow = AudioMessagesPlaylistWorkflow(jobs, AudioDownloader(testSourceRegistry()), fileSender, WorkDirCleaner(root.toString()))
 
         kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
-            workflow.run(1, plan, emptyList(), DeliveryContext.Chat(20), root, com.nkudrin713.kradnik.download.JobProgress {})
+            workflow.run(1, plan, emptyList(), DeliveryContext.Chat(20), root) {}
         }
         coVerify(exactly = 0) { fileSender.sendAudioBatch(any(), any()) }
     }
@@ -205,9 +206,9 @@ class PlaylistJobProcessorTest {
             true
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {
-            val spec = firstArg<com.nkudrin713.kradnik.source.SourceRequest>()
+            val spec = firstArg<SourceRequest>()
             if (!hasSuccess || spec.ref.originalUrl.endsWith("two")) {
-                throw com.nkudrin713.kradnik.download.DownloadFailure(com.nkudrin713.kradnik.download.DownloadFailureReason.SOURCE_UNAVAILABLE, "Private video", playlistFailure = com.nkudrin713.kradnik.download.PlaylistItemFailure.PRIVATE)
+                throw DownloadFailure(DownloadFailureReason.SOURCE_UNAVAILABLE, "Private video", playlistFailure = PlaylistItemFailure.PRIVATE)
             }
             DownloadedFile(Files.write(secondArg<Path>().resolve("track.mp3"), byteArrayOf(1)), 1)
         }
@@ -219,7 +220,7 @@ class PlaylistJobProcessorTest {
         if (hasSuccess) {
             verify {
                 telegram.editFinalMessage(
-                    com.nkudrin713.kradnik.telegram.MessageAddress.Chat(20, 22),
+                    MessageAddress.Chat(20, 22),
                     match { it.contains("2. <a href=\"https://www.youtube.com/watch?v=two\">Two</a>") && it.contains("private", ignoreCase = true) },
                     html = true,
                 )
@@ -227,7 +228,7 @@ class PlaylistJobProcessorTest {
         } else {
             verify {
                 telegram.editPlaylistReport(
-                    com.nkudrin713.kradnik.telegram.MessageAddress.Chat(20, 22),
+                    MessageAddress.Chat(20, 22),
                     match { it.contains("2. <a href=\"https://www.youtube.com/watch?v=two\">Two</a>") && it.contains("private", ignoreCase = true) },
                     1,
                     job.recipient.language,
@@ -294,7 +295,7 @@ class PlaylistJobProcessorTest {
             true
         }
         coEvery { ytDlp.download(any(), any(), audioOptions) } answers {
-            val spec = firstArg<com.nkudrin713.kradnik.source.SourceRequest>()
+            val spec = firstArg<SourceRequest>()
             assertEquals(listOf("--audio-quality", "96K"), spec.requireExtractor().extraArgs.drop(3).take(2))
             val path = Files.write(secondArg<Path>().resolve("track.mp3"), byteArrayOf(1))
             DownloadedFile(path, 1)

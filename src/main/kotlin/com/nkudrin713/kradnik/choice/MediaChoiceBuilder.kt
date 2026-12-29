@@ -160,7 +160,7 @@ class MediaChoiceBuilder(
             label = messages.text(language, MessageKey.CHOICE_COVER),
             sizeBytes = null,
             approximateSize = false,
-            cacheKeySuffix = ResultKeyFactory.coverSuffix(),
+            cacheKeySuffix = ResultKeyFactory.COVER_SUFFIX,
             language = language,
         )
     }

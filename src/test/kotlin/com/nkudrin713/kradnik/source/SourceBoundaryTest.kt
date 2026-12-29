@@ -50,8 +50,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -173,7 +175,7 @@ class SourceBoundaryTest {
         val workflow = AudioMessagesPlaylistWorkflow(store, AudioDownloader(SourceRegistry(listOf(source)), limits), delivery, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
-            workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.Chat(job.recipient.chatId, job.recipient.requestMessageId), root, JobProgress {})
+            workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.Chat(job.recipient.chatId, job.recipient.requestMessageId), root) {}
         }
 
         assertEquals(PlaylistItemFailure.PRIVATE, failure.failures.single().failure)
@@ -213,7 +215,7 @@ class SourceBoundaryTest {
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk())
         val spec = source.select(source.spec, MediaSelection.Post("Text"))
 
-        val artifact = handler.produce(spec, directory, 1, JobProgress {}) as MediaArtifact.Post
+        val artifact = handler.produce(spec, directory, 1) {} as MediaArtifact.Post
 
         assertEquals("Text", artifact.text)
         assertEquals(listOf("first", "second", "first"), artifact.items.map { Files.readString(it.file) })
@@ -223,7 +225,7 @@ class SourceBoundaryTest {
         val smallLimits = TelegramUploadLimits(10)
         val limitedHandler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(smallLimits), smallLimits), mockk())
         assertFailsWith<DownloadRejectedException> {
-            limitedHandler.produce(spec, directory.resolve("limited"), 2, JobProgress {})
+            limitedHandler.produce(spec, directory.resolve("limited"), 2) {}
         }
         assertEquals(listOf("first", "second"), source.downloadedReferences)
     }
@@ -326,8 +328,10 @@ class SourceBoundaryTest {
         override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
             val reference = prepared.post.items[index].reference
             downloadedReferences += reference
-            val file = Files.writeString(directory.resolve("photo.jpg"), reference)
-            return DownloadedFile(file, Files.size(file))
+            return withContext(Dispatchers.IO) {
+                val file = Files.writeString(directory.resolve("photo.jpg"), reference)
+                DownloadedFile(file, Files.size(file))
+            }
         }
     }
 
@@ -355,8 +359,10 @@ class SourceBoundaryTest {
             assertEquals(null, source.extractor)
             failure?.let { throw it }
             downloaded = true
-            val file = Files.write(directory.resolve("audio.bin"), byteArrayOf(1, 2, 3))
-            return DownloadedFile(file, Files.size(file))
+            return withContext(Dispatchers.IO) {
+                val file = Files.write(directory.resolve("audio.bin"), byteArrayOf(1, 2, 3))
+                DownloadedFile(file, Files.size(file))
+            }
         }
     }
 }

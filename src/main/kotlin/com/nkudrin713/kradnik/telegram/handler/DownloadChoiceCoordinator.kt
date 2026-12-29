@@ -22,7 +22,9 @@ import com.nkudrin713.kradnik.telegram.sender.failureMessage
 import com.nkudrin713.kradnik.telegram.sender.messageKey
 import jakarta.annotation.PreDestroy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.util.concurrent.ArrayBlockingQueue
@@ -122,7 +124,7 @@ class DownloadChoiceCoordinator(
     ) {
         try {
             val plan = planner.plan(command.url, command.language)
-            val session = sessionService.create(command.sessionCommand(messageAddress), plan)
+            val session = withContext(Dispatchers.IO) { sessionService.create(command.sessionCommand(messageAddress), plan) }
             telegramSender.editDownloadChoice(
                 address = messageAddress,
                 sessionToken = session.token,

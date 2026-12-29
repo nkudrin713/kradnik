@@ -1,7 +1,9 @@
 package com.nkudrin713.kradnik.workspace
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -16,7 +18,7 @@ internal suspend fun workspaceExceedsLimit(
     maxBytes: Long,
     maxFileBytes: Long = maxBytes,
     countLinkedFiles: Boolean = true,
-): Boolean {
+): Boolean = withContext(Dispatchers.IO) {
     val context = currentCoroutineContext()
     var remaining = maxBytes
     var exceeded = false
@@ -51,5 +53,5 @@ internal suspend fun workspaceExceedsLimit(
             }
         },
     )
-    return exceeded
+    exceeded
 }

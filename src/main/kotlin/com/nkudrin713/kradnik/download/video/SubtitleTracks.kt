@@ -5,6 +5,8 @@ import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
 import com.nkudrin713.kradnik.source.MediaMetadata
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -80,7 +82,7 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
             cache[key] = text
             text
         }
-        Files.writeString(directory.resolve("track.srt"), track)
+        withContext(Dispatchers.IO) { Files.writeString(directory.resolve("track.srt"), track) }
     }
 
     private fun read(path: Path): String? {

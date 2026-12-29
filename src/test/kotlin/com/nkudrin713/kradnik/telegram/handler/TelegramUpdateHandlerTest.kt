@@ -38,7 +38,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun deletesPinServiceMessage() {
-        val update = updateWithPinnedMessage(chatId = 100, messageId = 200)
+        val update = updateWithPinnedMessage()
         every { telegramSender.deleteMessage(100, 200) } just runs
 
         handler().handle(update)
@@ -50,7 +50,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun continuesWhenPinServiceMessageCannotBeDeleted() {
-        val update = updateWithPinnedMessage(chatId = 100, messageId = 200)
+        val update = updateWithPinnedMessage()
         every { telegramSender.deleteMessage(100, 200) } throws IllegalStateException("deletion failed")
 
         handler().handle(update)
@@ -254,11 +254,11 @@ class TelegramUpdateHandlerTest {
         )
     }
 
-    private fun updateWithPinnedMessage(chatId: Long, messageId: Int): Update {
+    private fun updateWithPinnedMessage(): Update {
         val message = mockk<Message> {
             every { pinnedMessage() } returns mockk()
-            every { chat() } returns mockk<Chat> { every { id() } returns chatId }
-            every { messageId() } returns messageId
+            every { chat() } returns mockk<Chat> { every { id() } returns 100L }
+            every { messageId() } returns 200
         }
         return mockk {
             every { guestMessage() } returns null

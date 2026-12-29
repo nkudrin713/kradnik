@@ -161,8 +161,8 @@ class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMe
     private fun invalid(message: String): Nothing = throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, message)
 
     private companion object {
-        val ALIAS_LINK = Regex("\\[#alias\\|([^|\\]\\r\\n]*)\\|(https?://[^\\s|\\[\\]]+)\\]")
-        val EXTERNAL_LINK = Regex("\\[(https?://[^\\s|\\[\\]]+)\\|([^|\\]\\r\\n]*)\\]")
+        val ALIAS_LINK = Regex("\\[#alias\\|([^|\\]\\r\\n]*)\\|(https?://[^\\s|\\[\\]]+)]")
+        val EXTERNAL_LINK = Regex("\\[(https?://[^\\s|\\[\\]]+)\\|([^|\\]\\r\\n]*)]")
     }
 }
 

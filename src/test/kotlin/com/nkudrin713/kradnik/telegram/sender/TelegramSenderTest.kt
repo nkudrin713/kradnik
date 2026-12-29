@@ -56,7 +56,7 @@ class TelegramSenderTest {
     @Test
     fun sendsMessage() {
         val request = slot<BaseRequest<*, *>>()
-        every { bot.execute(capture(request)) } returns sendResponse(10)
+        every { bot.execute(capture(request)) } returns sendResponse()
 
         sender.sendMessage(100, "text")
 
@@ -90,7 +90,7 @@ class TelegramSenderTest {
     @Test
     fun sendsStatusAndReturnsMessageId() {
         val request = slot<BaseRequest<*, *>>()
-        every { bot.execute(capture(request)) } returns sendResponse(10)
+        every { bot.execute(capture(request)) } returns sendResponse()
 
         sender.sendStatus(100, TelegramDownloadStatus.QUEUED) shouldBe 10
 
@@ -247,11 +247,11 @@ class TelegramSenderTest {
         }
     }
 
-    private fun sendResponse(messageId: Int): SendResponse {
+    private fun sendResponse(): SendResponse {
         return mockk {
             every { isOk } returns true
             every { message() } returns mockk<Message> {
-                every { messageId() } returns messageId
+                every { messageId() } returns 10
             }
         }
     }

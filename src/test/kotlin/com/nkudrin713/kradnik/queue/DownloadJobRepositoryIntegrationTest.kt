@@ -10,6 +10,7 @@ import com.nkudrin713.kradnik.choice.DownloadChoiceOptionSnapshot
 import com.nkudrin713.kradnik.choice.DownloadChoiceSelection
 import com.nkudrin713.kradnik.choice.DownloadChoiceService
 import com.nkudrin713.kradnik.choice.DownloadChoiceSession
+import com.nkudrin713.kradnik.choice.DownloadChoiceSessionEntity
 import com.nkudrin713.kradnik.choice.DownloadChoiceSessionRepository
 import com.nkudrin713.kradnik.choice.SelectDownloadChoiceCommand
 import com.nkudrin713.kradnik.download.DownloadPlan
@@ -206,6 +207,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertNotNull(choiceSessionRepository.findById(saved.token).orElseThrow().selectedAt)
         assertEquals(DownloadChoiceSelection.AlreadySelected, sessions.select(command))
         sessions.releaseRetry(retry)
+        assertNotNull(retry.session.selectedAt)
         assertNull(choiceSessionRepository.findById(saved.token).orElseThrow().selectedAt)
         assertTrue(sessions.select(command) is DownloadChoiceSelection.Retry)
     }
@@ -1063,7 +1065,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
 
     private fun persistJob(job: DownloadJobEntity): DownloadJob = repository.saveAndFlush(job).toJob()
 
-    private fun persistSession(session: DownloadChoiceSession): DownloadChoiceSession = choiceSessionRepository.saveAndFlush(session)
+    private fun persistSession(session: DownloadChoiceSession): DownloadChoiceSession = choiceSessionRepository.saveAndFlush(DownloadChoiceSessionEntity(session)).snapshot()
 
     private fun job(cacheKey: String, userId: Long = 1, language: BotLanguage = BotLanguage.EN, select: SinglePlan.() -> DownloadPlan = { this }): DownloadJobEntity {
         val command = CreateDownloadJobCommand(
@@ -1075,7 +1077,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
                     extractor = ExtractorSettings(formatSelector = "format"),
                 ),
                 cacheKey = cacheKey,
-            ).select(),
+            ).let(select),
         )
         return DownloadJobEntity.from(command)
     }
@@ -1097,7 +1099,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
 
 @TestConfiguration
 @EnableAutoConfiguration
-@EntityScan(basePackageClasses = [DownloadJobEntity::class, DownloadChoiceSession::class, TelegramUserPreference::class])
+@EntityScan(basePackageClasses = [DownloadJobEntity::class, DownloadChoiceSessionEntity::class, TelegramUserPreference::class])
 @EnableJpaRepositories(
     basePackageClasses = [
         DownloadJobRepository::class,

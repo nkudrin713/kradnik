@@ -6,7 +6,6 @@ import com.nkudrin713.kradnik.download.AudioUploadPlanner
 import com.nkudrin713.kradnik.download.DownloadPreflightService
 import com.nkudrin713.kradnik.download.DownloadRejectedException
 import com.nkudrin713.kradnik.download.DownloadedFile
-import com.nkudrin713.kradnik.download.JobProgress
 import com.nkudrin713.kradnik.download.MediaArtifact
 import com.nkudrin713.kradnik.download.OutputType
 import com.nkudrin713.kradnik.download.PostHandler
@@ -46,7 +45,7 @@ class ThreadsSourceAdapterTest {
         val limits = TelegramUploadLimits(1_000)
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
 
-        val result = handler.produce(SinglePlan(source, OutputType.POST, "key"), directory, 1, JobProgress {}) as MediaArtifact.Post
+        val result = handler.produce(SinglePlan(source, OutputType.POST, "key"), directory, 1) {} as MediaArtifact.Post
 
         assertEquals(listOf("item-1", "item-2"), result.items.map { it.file.parent.fileName.toString() })
         for (position in 1..2) {
@@ -74,8 +73,8 @@ class ThreadsSourceAdapterTest {
         val limits = TelegramUploadLimits(1_000)
         val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
         val request = SinglePlan(source, OutputType.POST, "key")
-        assertFailsWith<DownloadRejectedException> { handler.produce(request, directory, 1, JobProgress {}) }
+        assertFailsWith<DownloadRejectedException> { handler.produce(request, directory, 1) {} }
         coEvery { ytDlp.download(any(), any(), any()) } throws CancellationException("cancelled")
-        assertFailsWith<CancellationException> { handler.produce(request, directory, 1, JobProgress {}) }
+        assertFailsWith<CancellationException> { handler.produce(request, directory, 1) {} }
     }
 }

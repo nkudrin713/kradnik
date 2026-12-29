@@ -23,7 +23,7 @@ class TelegramDonationSenderTest {
     @Test
     fun sendsDonationMessage() {
         val requests = mutableListOf<BaseRequest<*, *>>()
-        every { bot.execute(capture(requests)) } returns sendResponse(10)
+        every { bot.execute(capture(requests)) } returns sendResponse()
 
         sender.sendMessage(100, "https://example.com/donate")
 
@@ -39,7 +39,7 @@ class TelegramDonationSenderTest {
     @Test
     fun createsAndPinsDonationMessage() {
         val requests = mutableListOf<BaseRequest<*, *>>()
-        every { bot.execute(capture(requests)) } returnsMany listOf(sendResponse(10), okResponse())
+        every { bot.execute(capture(requests)) } returnsMany listOf(sendResponse(), okResponse())
 
         sender.sendPin("@channel", "https://example.com/donate") shouldBe 10
 
@@ -63,7 +63,7 @@ class TelegramDonationSenderTest {
     fun repinsWhenDonationMessageIsUnchanged() {
         val requests = mutableListOf<BaseRequest<*, *>>()
         every { bot.execute(capture(requests)) } returnsMany listOf(
-            failedResponse(400, "Bad Request: message is not modified"),
+            messageNotModifiedResponse(),
             okResponse(),
             okResponse(),
         )
@@ -80,20 +80,20 @@ class TelegramDonationSenderTest {
         }
     }
 
-    private fun sendResponse(messageId: Int): SendResponse {
+    private fun sendResponse(): SendResponse {
         return mockk {
             every { isOk } returns true
             every { message() } returns mockk<Message> {
-                every { messageId() } returns messageId
+                every { messageId() } returns 10
             }
         }
     }
 
-    private fun failedResponse(errorCode: Int, description: String): BaseResponse {
+    private fun messageNotModifiedResponse(): BaseResponse {
         return mockk {
             every { isOk } returns false
-            every { errorCode() } returns errorCode
-            every { description() } returns description
+            every { errorCode() } returns 400
+            every { description() } returns "Bad Request: message is not modified"
             every { parameters() } returns null
         }
     }

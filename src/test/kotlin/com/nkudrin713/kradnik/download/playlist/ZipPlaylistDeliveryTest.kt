@@ -95,7 +95,7 @@ class ZipPlaylistDeliveryTest {
         verify { telegram.editPlaylistProgress(any(), "📦 Creating ZIP archive", 1, job.recipient.language, any()) }
         verify {
             telegram.editPlaylistReport(
-                com.nkudrin713.kradnik.telegram.MessageAddress.Chat(20, 22),
+                MessageAddress.Chat(20, 22),
                 match { "2. <a href=" in it && "Track 2" in it && "Recording unavailable" in it },
                 1,
                 job.recipient.language,

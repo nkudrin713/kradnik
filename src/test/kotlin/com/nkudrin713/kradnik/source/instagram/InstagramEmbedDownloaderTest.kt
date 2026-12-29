@@ -2,7 +2,6 @@ package com.nkudrin713.kradnik.source.instagram
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.nkudrin713.kradnik.download.DownloadedFile
-import com.nkudrin713.kradnik.download.OutputType
 import com.nkudrin713.kradnik.download.PostMediaKind
 import com.nkudrin713.kradnik.source.DownloadPlatform
 import com.nkudrin713.kradnik.source.ExtractorSettings
@@ -245,10 +244,7 @@ class InstagramEmbedDownloaderTest {
         )
     }
 
-    private fun request(
-        url: String,
-        outputType: OutputType = OutputType.VIDEO,
-    ): SourceRequest {
+    private fun request(url: String): SourceRequest {
         return SourceRequest(SourceRef(DownloadPlatform.INSTAGRAM, url, url), "instagram", ExtractorSettings("format"))
     }
 

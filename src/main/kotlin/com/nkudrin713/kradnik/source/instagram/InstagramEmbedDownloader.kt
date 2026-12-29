@@ -334,7 +334,7 @@ class InstagramEmbedDownloader(
 
     private companion object {
         private val EMBED_PAYLOAD_REGEX = Regex(
-            pattern = "\"init\",\\[\\],\\[(.*?)\\]\\],",
+            pattern = "\"init\",\\[],\\[(.*?)]],",
             option = RegexOption.DOT_MATCHES_ALL,
         )
         private const val CONTEXT_JSON = "contextJSON"

@@ -90,5 +90,5 @@ internal class AdminTestClock(private var now: Instant = Instant.parse("2026-09-
     }
     override fun instant(): Instant = now
     override fun getZone(): ZoneId = ZoneOffset.UTC
-    override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
+    override fun withZone(zone: ZoneId): Clock = fixed(now, zone)
 }

@@ -65,7 +65,7 @@ class TelegramMediaSenderTest {
         file.writeText("video")
         val request = slot<SendVideo>()
         coEvery { videoMetadataProbe.probe(file) } returns VideoMetadata(1920, 1080, "1:1", "16:9")
-        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = video("video-id", 456))
+        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = videoFixture())
 
         val result = sender.sendVideo(
             chatId = 100,
@@ -83,7 +83,7 @@ class TelegramMediaSenderTest {
     @Test
     fun sendsCachedVideo() = runTest {
         val request = slot<SendVideo>()
-        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = video("video-id", 456))
+        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = videoFixture())
 
         val result = sender.sendVideo(
             chatId = 100,
@@ -285,7 +285,7 @@ class TelegramMediaSenderTest {
         val file = tempDir.resolve("cover.jpg")
         file.writeText("cover")
         val request = slot<SendDocument>()
-        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(document = document("cover-id", 456))
+        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(document = documentFixture())
 
         val result = sender.sendDocument(100, TelegramInput.Local(file), replyToMessageId = 200)
 
@@ -297,7 +297,7 @@ class TelegramMediaSenderTest {
     @Test
     fun sendsCachedCoverDocument() = runTest {
         val request = slot<SendDocument>()
-        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(document = document("cover-id", 456))
+        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(document = documentFixture())
 
         val result = sender.sendDocument(100, TelegramInput.Stored("cached-id"), replyToMessageId = 200)
 
@@ -366,7 +366,7 @@ class TelegramMediaSenderTest {
         file.writeText("video")
         val request = slot<SendVideo>()
         coEvery { videoMetadataProbe.probe(file) } returns VideoMetadata(1920, 1080, "1:1", "16:9")
-        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = video("video-id", 456))
+        coEvery { apiClient.executeIo(capture(request), any()) } returns sendResponse(video = videoFixture())
         val localSender = TelegramMediaSender(
             apiClient = apiClient,
             videoMetadataProbe = videoMetadataProbe,
@@ -449,18 +449,18 @@ class TelegramMediaSenderTest {
         }
     }
 
-    private fun video(fileId: String, fileSize: Long): Video {
-        return Video(fileId, "unique", 1920, 1080, 60, null, emptyList(), null, null, null, fileSize)
+    private fun videoFixture(): Video {
+        return Video("video-id", "unique", 1920, 1080, 60, null, emptyList(), null, null, null, 456L)
     }
 
     private fun audio(fileId: String, fileSize: Long): Audio {
         return Audio(fileId, "unique", null, null, null, null, null, fileSize, null)
     }
 
-    private fun document(fileId: String, fileSize: Long): Document {
+    private fun documentFixture(): Document {
         return mockk {
-            every { fileId() } returns fileId
-            every { fileSize() } returns fileSize
+            every { fileId() } returns "cover-id"
+            every { fileSize() } returns 456L
         }
     }
 }

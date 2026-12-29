@@ -43,7 +43,7 @@ class DownloadRequestMapperTest {
         val converter = PlaylistAudioEntriesJsonConverter()
         val entries = converter.convertToEntityAttribute("""[{"position":3,"videoId":"legacy-id","url":"https://youtu.be/legacy-id","title":"Saved title","durationSeconds":60}]""")
         assertEquals("legacy-id", entries.single().sourceId)
-        assertEquals(com.nkudrin713.kradnik.source.DownloadPlatform.YOUTUBE, entries.single().platform)
+        assertEquals(DownloadPlatform.YOUTUBE, entries.single().platform)
         val json = converter.convertToDatabaseColumn(entries)
         kotlin.test.assertTrue("\"videoId\"" in json)
         kotlin.test.assertFalse("\"sourceId\"" in json)

@@ -42,7 +42,7 @@ internal class YtDlpDiagnostics(private val result: ProcessExecutionResult, priv
         val SIGNALS = mapOf(
             "gvs_token_retrieved" to Regex("""\[debug] \[youtube].*Retrieved a gvs PO Token"""),
             "gvs_token_missing" to Regex("""GVS PO Token which was not provided|Unable to fetch GVS PO Token"""),
-            "token_provider_warning" to Regex("""(?m)^(?:WARNING|ERROR): .*\[pot(?::bgutil[^\]]*)?]"""),
+            "token_provider_warning" to Regex("""(?m)^(?:WARNING|ERROR): .*\[pot(?::bgutil[^]]*)?]"""),
             "sabr_formats_skipped" to Regex("""forcing SABR streaming|SABR-only streaming experiment"""),
             "signature_challenge_failed" to Regex("""challenge solving failed|signature extraction failed|nsig extraction failed"""),
             "images_only" to Regex("""Only images are available"""),

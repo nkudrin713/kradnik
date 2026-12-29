@@ -2,6 +2,7 @@ package com.nkudrin713.kradnik.queue
 
 import com.nkudrin713.kradnik.choice.DownloadChoiceOptionsJsonConverter
 import com.nkudrin713.kradnik.choice.DownloadChoiceSession
+import com.nkudrin713.kradnik.choice.DownloadChoiceSessionEntity
 import com.nkudrin713.kradnik.choice.DownloadChoiceSessionRepository
 import com.nkudrin713.kradnik.download.DownloadWorkloadType
 import com.nkudrin713.kradnik.process.Command
@@ -50,7 +51,7 @@ class JobRestartIntegrationTest {
         val session = DownloadChoiceSession(telegramUserId = 1, telegramChatId = 2, telegramMenuMessageId = 3, options = options)
         val plan = options.single().spec
         val id = openContext().use { context ->
-            context.getBean(DownloadChoiceSessionRepository::class.java).saveAndFlush(session)
+            context.getBean(DownloadChoiceSessionRepository::class.java).saveAndFlush(DownloadChoiceSessionEntity(session))
             val command = CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = plan)
             assertNotNull(context.getBean(DownloadJobService::class.java).createJob(command)).id
         }

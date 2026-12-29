@@ -20,6 +20,7 @@ import com.pengrad.telegrambot.request.SendPhoto
 import com.pengrad.telegrambot.request.SendVideo
 import kotlinx.coroutines.delay
 import org.springframework.stereotype.Component
+import kotlin.time.Duration.Companion.seconds
 
 /** Sends ordinary photo/video albums and returns ordered, typed file references for repeat delivery. */
 @Component
@@ -62,7 +63,7 @@ class TelegramPostSender(
         val groups = items.chunked(if (items.size == 11) 9 else 10)
         val caption = text?.takeIf { items.isNotEmpty() && it.length + (if (groups.size > 1) 5 else 0) <= 1024 }
         for ((index, group) in groups.withIndex()) {
-            if (index > 0) delay(1000)
+            if (index > 0) delay(1.seconds)
             val reply = context.replyToMessageId?.takeIf { index == 0 }?.let { ReplyParameters(it).allowSendingWithoutReply(true) }
             val groupCaption = buildString {
                 if (index == 0 && caption != null) append(caption)

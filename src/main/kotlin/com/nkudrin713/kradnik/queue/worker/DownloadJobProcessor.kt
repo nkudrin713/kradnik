@@ -18,6 +18,8 @@ import com.nkudrin713.kradnik.source.SourceRegistry
 import com.nkudrin713.kradnik.telegram.sender.DeliveryContext
 import com.nkudrin713.kradnik.telegram.sender.TelegramFileSender
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 
@@ -31,10 +33,12 @@ class DownloadJobProcessor(
 ) {
     suspend fun cached(job: DownloadJob, request: SinglePlan): DeliveryResult.Single? {
         val match = if (request.outputType == OutputType.AUDIO) sources.media(request.platform).playlistAudioMatch(request) else null
-        val receipt = if (match == null) {
-            cache.find(request)
-        } else {
-            cache.findAudio(mapOf(match.sourceId to request.cacheKey), match.source)[match.sourceId]
+        val receipt = withContext(Dispatchers.IO) {
+            if (match == null) {
+                cache.find(request)
+            } else {
+                cache.findAudio(mapOf(match.sourceId to request.cacheKey), match.source)[match.sourceId]
+            }
         } ?: return null
         return deliver { sender.sendCached(DeliveryContext.fromJob(job), request.outputType, receipt) }?.let(DeliveryResult::Single)
     }

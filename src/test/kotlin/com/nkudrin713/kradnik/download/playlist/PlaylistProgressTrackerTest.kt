@@ -15,7 +15,7 @@ class PlaylistProgressTrackerTest {
     fun restoresByPositionEvenWhenTracksRepeatAndResultsArriveOutOfOrder() {
         val entries = listOf(3, 8, 12).map { PlaylistAudioEntry(it, "same", "url", "Track", null) }
         val saved = listOf(PlaylistAudioResult(12, "last"), PlaylistAudioResult(3, error = "missing"))
-        val tracker = PlaylistProgressTracker(entries, JobProgress {}, saved)
+        val tracker = PlaylistProgressTracker(entries, {}, saved)
         assertEquals(listOf(entries[1]), tracker.pending)
         assertEquals(listOf(saved.first()), tracker.ready)
         tracker.finished(entries[1])

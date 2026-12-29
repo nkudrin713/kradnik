@@ -3,6 +3,7 @@ HELP.md
 .gradle
 build/
 /docs/
+/.agents/
 .deploy/
 backups/
 !gradle/wrapper/gradle-wrapper.jar

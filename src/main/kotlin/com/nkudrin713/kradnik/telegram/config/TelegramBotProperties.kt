@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.telegram.config
 
-import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.net.URI
 import java.time.Duration

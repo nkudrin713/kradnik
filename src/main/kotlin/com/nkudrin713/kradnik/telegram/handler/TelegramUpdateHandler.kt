@@ -1,25 +1,20 @@
 package com.nkudrin713.kradnik.telegram.handler
 
-import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
 import com.nkudrin713.kradnik.telegram.CallbackContext
-import com.nkudrin713.kradnik.telegram.DOWNLOAD_CALLBACK_PREFIX
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
-import com.nkudrin713.kradnik.telegram.DownloadJobAction
-import com.nkudrin713.kradnik.telegram.DownloadJobCallback
-import com.nkudrin713.kradnik.telegram.JOB_CALLBACK_PREFIX
-import com.nkudrin713.kradnik.telegram.LANGUAGE_CALLBACK_PREFIX
-import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
-import com.nkudrin713.kradnik.telegram.TelegramDonationSender
-import com.nkudrin713.kradnik.telegram.TelegramLanguageSelector
-import com.nkudrin713.kradnik.telegram.TelegramSender
+import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.UserActivity
-import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
-import com.nkudrin713.kradnik.telegram.parseLanguageCallback
+import com.nkudrin713.kradnik.telegram.sender.TelegramDonationSender
+import com.nkudrin713.kradnik.telegram.sender.TelegramSender
+import com.nkudrin713.kradnik.telegram.view.DOWNLOAD_CALLBACK_PREFIX
+import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
+import com.nkudrin713.kradnik.telegram.view.DownloadJobAction
+import com.nkudrin713.kradnik.telegram.view.DownloadJobCallback
+import com.nkudrin713.kradnik.telegram.view.JOB_CALLBACK_PREFIX
 import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.Message
 import com.pengrad.telegrambot.model.Update
@@ -28,7 +23,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
 /**
- * Routes updates received by [TelegramPollingService][com.nkudrin713.kradnik.telegram.TelegramPollingService] to
+ * Routes updates received by [TelegramPollingService][com.nkudrin713.kradnik.telegram.handler.TelegramPollingService] to
  * command responses, [DownloadChoiceCoordinator] for direct and guest links, or
  * [DownloadChoiceHandler] for callbacks. Pinned-service messages are removed, and unsupported text receives the short
  * link prompt without entering download preparation.

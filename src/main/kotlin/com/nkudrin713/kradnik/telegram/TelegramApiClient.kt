@@ -11,7 +11,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Executes Telegram SDK requests for [TelegramSender] and [TelegramMediaSender].
+ * Executes Telegram SDK requests and checks API responses.
  * Unsuccessful responses become [TelegramSendException]. Media requests are cancelled with their worker.
  */
 @Component
@@ -68,7 +68,7 @@ class TelegramApiClient(
 
 /**
  * Carries a failed [TelegramApiClient] response classified for stale cached-file recovery, unchanged messages,
- * or terminal handling. [DownloadJobProcessor][com.nkudrin713.kradnik.download.processing.DownloadJobProcessor] uses
+ * or terminal handling. [DownloadJobProcessor][com.nkudrin713.kradnik.queue.worker.DownloadJobProcessor] uses
  * the classification without parsing Telegram error text again.
  */
 class TelegramSendException(

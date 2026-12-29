@@ -1,5 +1,7 @@
 package com.nkudrin713.kradnik.localization
 
+import jakarta.persistence.AttributeConverter
+import jakarta.persistence.Converter
 import java.util.Locale
 
 enum class BotLanguage(
@@ -16,4 +18,11 @@ enum class BotLanguage(
             return entries.firstOrNull { it.code == code?.lowercase() }
         }
     }
+}
+
+@Converter
+class BotLanguageConverter : AttributeConverter<BotLanguage, String> {
+    override fun convertToDatabaseColumn(attribute: BotLanguage?): String? = attribute?.code
+
+    override fun convertToEntityAttribute(dbData: String?): BotLanguage? = dbData?.let(BotLanguage::fromCode)
 }

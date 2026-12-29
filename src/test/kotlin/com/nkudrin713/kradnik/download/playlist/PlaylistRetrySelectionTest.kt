@@ -1,10 +1,11 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.diagnostics.PlaylistFailureDiagnostics
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
-import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.retryableEntries
+import com.nkudrin713.kradnik.source.PlaylistFailureDiagnostics
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,7 +48,7 @@ class PlaylistRetrySelectionTest {
         )
 
         val restored = results.map(PlaylistFailureDiagnostics::normalizeSavedResult)
-        assertEquals(listOf(4, 5, 7), PlaylistRetrySelection.entries(entries, restored).map { it.position })
+        assertEquals(listOf(4, 5, 7), entries.retryableEntries(restored).map { it.position })
         assertEquals(PlaylistItemFailure.GEO_BLOCKED, PlaylistFailureDiagnostics.normalizeSavedResult(results[2]).failure)
     }
 }

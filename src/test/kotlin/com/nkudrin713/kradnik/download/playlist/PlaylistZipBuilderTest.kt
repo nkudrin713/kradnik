@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistSizeLimitException
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files

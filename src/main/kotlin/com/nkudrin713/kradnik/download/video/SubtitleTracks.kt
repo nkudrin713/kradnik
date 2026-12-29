@@ -1,9 +1,9 @@
 package com.nkudrin713.kradnik.download.video
 
-import com.nkudrin713.kradnik.download.domain.MediaMetadata
-import com.nkudrin713.kradnik.download.domain.SinglePlan
+import com.nkudrin713.kradnik.download.SinglePlan
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
+import com.nkudrin713.kradnik.source.MediaMetadata
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value

@@ -1,18 +1,14 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.SourceRegistry
-import com.nkudrin713.kradnik.download.domain.DownloadFailure
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadJob
-import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
-import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
-import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
-import com.nkudrin713.kradnik.download.domain.PlaylistItemState
-import com.nkudrin713.kradnik.download.domain.PlaylistPlan
-import com.nkudrin713.kradnik.download.progress.FailedTrack
-import com.nkudrin713.kradnik.download.progress.PlaylistSummary
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.FailedTrack
+import com.nkudrin713.kradnik.download.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.PlaylistPlan
+import com.nkudrin713.kradnik.download.PlaylistSummary
+import com.nkudrin713.kradnik.source.SourceRegistry
 
 fun SourceRegistry.playlistSummary(plan: PlaylistPlan, successful: Int, failures: List<PlaylistAudioResult>): PlaylistSummary {
     val entries = plan.entries.associateBy { it.position }
@@ -21,26 +17,6 @@ fun SourceRegistry.playlistSummary(plan: PlaylistPlan, successful: Int, failures
         FailedTrack(entry.position, entry.title, playlistSource(entry.platform).playlistItemUrl(entry), failure.failure ?: PlaylistItemFailure.UNKNOWN)
     }
     return PlaylistSummary(successful, entries.size, tracks, tracks.count { it.reason.retryable }, plan.deliveryMode == PlaylistDeliveryMode.ZIP)
-}
-
-object PlaylistRetrySelection {
-    fun entries(job: DownloadJob): List<PlaylistAudioEntry> {
-        val plan = job.playlistPlan()
-        val resume = plan.deliveryMode == PlaylistDeliveryMode.AUDIO_MESSAGES && job.status == DownloadJobStatus.FAILED
-        return entries(plan.entries, job.playlistResults, resume)
-    }
-
-    fun entries(entries: List<PlaylistAudioEntry>, results: List<PlaylistAudioResult>, resume: Boolean = false): List<PlaylistAudioEntry> {
-        val byPosition = results.associateBy { it.position }
-        return entries.filter { entry ->
-            val result = byPosition[entry.position]
-            when (result?.state) {
-                PlaylistItemState.FAILED -> (result.failure ?: PlaylistItemFailure.UNKNOWN).retryable
-                PlaylistItemState.STAGED -> resume
-                PlaylistItemState.DELIVERED, null -> false
-            }
-        }
-    }
 }
 
 class PlaylistEmptyException(val failures: List<PlaylistAudioResult>) : IllegalStateException("No playlist items could be downloaded")

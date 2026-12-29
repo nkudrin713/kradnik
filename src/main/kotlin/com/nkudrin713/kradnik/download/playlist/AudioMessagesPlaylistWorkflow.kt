@@ -1,23 +1,23 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.audio.AudioDownloader
-import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
-import com.nkudrin713.kradnik.download.delivery.DeliveryContext
-import com.nkudrin713.kradnik.download.delivery.DeliveryResult
-import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
-import com.nkudrin713.kradnik.download.delivery.PlaylistTrack
-import com.nkudrin713.kradnik.download.delivery.ResultCache
-import com.nkudrin713.kradnik.download.domain.DownloadFailure
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
-import com.nkudrin713.kradnik.download.domain.PlaylistItemState
-import com.nkudrin713.kradnik.download.domain.PlaylistPlan
-import com.nkudrin713.kradnik.download.progress.DownloadPhase
-import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.service.JobStore
-import com.nkudrin713.kradnik.download.service.retryJobDatabaseOperation
+import com.nkudrin713.kradnik.download.AudioDownloader
+import com.nkudrin713.kradnik.download.DeliveryResult
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.DownloadPhase
+import com.nkudrin713.kradnik.download.JobProgress
+import com.nkudrin713.kradnik.download.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.PlaylistItemState
+import com.nkudrin713.kradnik.download.PlaylistPlan
+import com.nkudrin713.kradnik.download.retryableEntries
+import com.nkudrin713.kradnik.queue.DownloadJobStatus
+import com.nkudrin713.kradnik.queue.JobStore
+import com.nkudrin713.kradnik.queue.retryJobDatabaseOperation
+import com.nkudrin713.kradnik.telegram.PlaylistTrack
+import com.nkudrin713.kradnik.telegram.sender.DeliveryContext
+import com.nkudrin713.kradnik.telegram.sender.TelegramPlaylistSender
+import com.nkudrin713.kradnik.workspace.WorkDirCleaner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,8 +33,7 @@ import java.nio.file.Path
 class AudioMessagesPlaylistWorkflow(
     private val jobs: JobStore,
     private val entryDownloader: AudioDownloader,
-    private val telegramFileSender: PlaylistDelivery,
-    private val cache: ResultCache,
+    private val telegramFileSender: TelegramPlaylistSender,
     private val workDirCleaner: WorkDirCleaner,
     private val items: PlaylistItems = PlaylistItems(),
 ) {
@@ -52,7 +51,7 @@ class AudioMessagesPlaylistWorkflow(
         val tracker = PlaylistProgressTracker(request.entries, progress, completedEntries)
         val pending = tracker.pending
         val keys = pending.associate { it.sourceId to entryDownloader.cacheKey(it, request.source) }
-        val cached = cache.findAudio(keys, request.source)
+        val cached = jobs.findAudio(keys, request.source)
         val missing = pending.filterNot { it.sourceId in cached }
         if (missing.isNotEmpty()) {
             try {
@@ -88,7 +87,7 @@ class AudioMessagesPlaylistWorkflow(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            val retryable = PlaylistRetrySelection.entries(request.entries, tracker.failures).size
+            val retryable = request.entries.retryableEntries(tracker.failures).size
             throw PlaylistOperationException(DownloadFailureReason.DELIVERY_FAILED, error, remaining + retryable)
         }
         return tracker.summary(receipt)
@@ -125,9 +124,9 @@ class AudioMessagesPlaylistWorkflow(
 }
 
 /** A confirmed batch is checkpointed before another request can start. */
-internal class PlaylistBatches(private val jobs: JobStore, private val delivery: PlaylistDelivery) {
-    suspend fun send(jobId: Long, context: DeliveryContext.Chat, tracks: List<PlaylistTrack>, confirmed: (Int) -> Unit = {}): List<String> {
-        return tracks.chunked(PlaylistTrack.MAX_BATCH_SIZE).flatMapIndexed { index, batch ->
+internal class PlaylistBatches(private val jobs: JobStore, private val delivery: TelegramPlaylistSender) {
+    suspend fun send(jobId: Long, context: DeliveryContext.Chat, tracks: List<PlaylistTrack>, confirmed: (Int) -> Unit = {}) {
+        tracks.chunked(PlaylistTrack.MAX_BATCH_SIZE).forEachIndexed { index, batch ->
             if (index > 0) delay(1000)
             currentCoroutineContext().ensureActive()
             val destination = if (index == 0) context else context.copy(replyToMessageId = null)
@@ -137,7 +136,6 @@ internal class PlaylistBatches(private val jobs: JobStore, private val delivery:
             val saved = retryJobDatabaseOperation { jobs.confirmPlaylistBatch(jobId, positions) }
             if (!saved) throw CancellationException("Playlist is no longer processing")
             confirmed(batch.size)
-            sent
         }
     }
 }

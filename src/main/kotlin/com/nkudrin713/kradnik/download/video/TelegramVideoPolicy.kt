@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.video
 
-import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
 import org.springframework.stereotype.Component
 
 @Component

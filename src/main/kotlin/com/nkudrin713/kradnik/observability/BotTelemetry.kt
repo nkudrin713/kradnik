@@ -1,7 +1,7 @@
 package com.nkudrin713.kradnik.observability
 
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.progress.DownloadPhase
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.DownloadPhase
 
 /** Stable execution-boundary contract. Implementations must only update bounded memory, never perform I/O. */
 interface BotTelemetry {

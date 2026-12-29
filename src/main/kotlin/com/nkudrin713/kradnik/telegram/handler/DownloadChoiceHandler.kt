@@ -1,31 +1,25 @@
 package com.nkudrin713.kradnik.telegram.handler
 
-import com.nkudrin713.kradnik.download.choice.CANCEL_OPTION_KEY
-import com.nkudrin713.kradnik.download.choice.CancelDownloadChoiceCommand
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceCancellation
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
-import com.nkudrin713.kradnik.download.choice.SelectDownloadChoiceCommand
-import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
+import com.nkudrin713.kradnik.choice.DownloadChoiceSelection
+import com.nkudrin713.kradnik.choice.DownloadChoiceService
+import com.nkudrin713.kradnik.choice.SelectDownloadChoiceCommand
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
+import com.nkudrin713.kradnik.source.PlatformDisabledException
 import com.nkudrin713.kradnik.telegram.CallbackContext
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
-import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
-import com.nkudrin713.kradnik.telegram.TelegramDownloadStarter
-import com.nkudrin713.kradnik.telegram.TelegramDownloadStatus
-import com.nkudrin713.kradnik.telegram.TelegramSender
-import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
+import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
+import com.nkudrin713.kradnik.telegram.sender.TelegramDownloadStatus
+import com.nkudrin713.kradnik.telegram.sender.TelegramSender
+import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
 /** Validates menu actions and reports the committed outcome to Telegram. */
 @Component
 class DownloadChoiceHandler(
-    private val sessionService: DownloadChoiceSessionService,
+    private val sessionService: DownloadChoiceService,
     private val telegramDownloadStarter: TelegramDownloadStarter,
     private val telegramSender: TelegramSender,
     private val preferenceService: TelegramUserPreferenceService,
@@ -43,22 +37,20 @@ class DownloadChoiceHandler(
                 MessageKey.CHOICE_MENU_INVALID,
                 showAlert = true,
             )
-        if (callback.optionKey == CANCEL_OPTION_KEY) {
-            cancelMenu(context, callback, address, fallbackLanguage)
-            return
-        }
         val selection = sessionService.select(
-            SelectDownloadChoiceCommand(
-                token = callback.sessionToken,
-                optionKey = callback.optionKey,
-                telegramUserId = context.userId,
-                telegramChatId = (address as? MessageAddress.Chat)?.chatId,
-                telegramMenuMessageId = (address as? MessageAddress.Chat)?.messageId,
-                telegramInlineMessageId = (address as? MessageAddress.Inline)?.inlineMessageId,
-            ),
+            SelectDownloadChoiceCommand(callback.sessionToken, callback.optionKey, context.userId, address),
         )
 
         when (selection) {
+            is DownloadChoiceSelection.Cancelled -> {
+                telegramSender.answerCallback(context.id)
+                if (address is MessageAddress.Chat) {
+                    deleteMenuBestEffort(address.chatId, address.messageId)
+                } else {
+                    telegramSender.editStatus(address, TelegramDownloadStatus.CANCELLED, selection.language)
+                }
+            }
+
             is DownloadChoiceSelection.Toggle -> {
                 telegramSender.answerCallback(context.id)
                 val session = selection.session
@@ -107,53 +99,6 @@ class DownloadChoiceHandler(
             )
 
             DownloadChoiceSelection.Invalid -> answer(
-                context.id,
-                fallbackLanguage,
-                MessageKey.CHOICE_MENU_INVALID,
-                showAlert = true,
-            )
-        }
-    }
-
-    private fun cancelMenu(
-        context: CallbackContext,
-        callback: DownloadChoiceCallback,
-        address: MessageAddress,
-        fallbackLanguage: BotLanguage,
-    ) {
-        val result = sessionService.cancel(
-            CancelDownloadChoiceCommand(
-                token = callback.sessionToken,
-                telegramUserId = context.userId,
-                telegramChatId = (address as? MessageAddress.Chat)?.chatId,
-                telegramMenuMessageId = (address as? MessageAddress.Chat)?.messageId,
-                telegramInlineMessageId = (address as? MessageAddress.Inline)?.inlineMessageId,
-            ),
-        )
-        when (result) {
-            is DownloadChoiceCancellation.Cancelled -> {
-                telegramSender.answerCallback(context.id)
-                if (address is MessageAddress.Chat) {
-                    deleteMenuBestEffort(address.chatId, address.messageId)
-                } else {
-                    telegramSender.editStatus(address, TelegramDownloadStatus.CANCELLED, result.language)
-                }
-            }
-
-            DownloadChoiceCancellation.NotOwner -> answer(
-                context.id,
-                fallbackLanguage,
-                MessageKey.CHOICE_NOT_OWNER,
-                showAlert = true,
-            )
-
-            DownloadChoiceCancellation.AlreadySelected -> answer(
-                context.id,
-                fallbackLanguage,
-                MessageKey.CHOICE_ALREADY_SELECTED,
-            )
-
-            DownloadChoiceCancellation.Invalid -> answer(
                 context.id,
                 fallbackLanguage,
                 MessageKey.CHOICE_MENU_INVALID,

@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistAudioEntry
 import com.nkudrin713.kradnik.observability.BotTelemetry
 import com.nkudrin713.kradnik.observability.RuntimeError
 import kotlinx.coroutines.CancellationException

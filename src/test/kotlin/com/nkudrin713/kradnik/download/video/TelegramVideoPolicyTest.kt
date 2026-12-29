@@ -1,6 +1,6 @@
 package com.nkudrin713.kradnik.download.video
 
-import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

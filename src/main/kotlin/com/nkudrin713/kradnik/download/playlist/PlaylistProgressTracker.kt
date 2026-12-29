@@ -1,11 +1,11 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.delivery.DeliveryResult
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
-import com.nkudrin713.kradnik.download.domain.PlaylistItemState
-import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.progress.PlaylistProgress
+import com.nkudrin713.kradnik.download.DeliveryResult
+import com.nkudrin713.kradnik.download.JobProgress
+import com.nkudrin713.kradnik.download.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.PlaylistItemState
+import com.nkudrin713.kradnik.download.PlaylistProgress
 
 /** Owned by one attempt; serialized updates cannot publish an older count after a newer one. */
 class PlaylistProgressTracker(

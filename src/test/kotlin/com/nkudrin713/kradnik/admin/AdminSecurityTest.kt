@@ -1,8 +1,8 @@
 package com.nkudrin713.kradnik.admin
 
-import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.platform.PlatformAvailability
-import com.nkudrin713.kradnik.download.platform.PlatformStatus
+import com.nkudrin713.kradnik.source.DownloadPlatform
+import com.nkudrin713.kradnik.source.PlatformAvailability
+import com.nkudrin713.kradnik.source.PlatformStatus
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`

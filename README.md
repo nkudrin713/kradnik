@@ -15,6 +15,22 @@ Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Thr
 
 Kotlin, Java 21, Spring Boot, PostgreSQL, Telegram Bot API, yt-dlp, FFmpeg, [TinyASR](https://github.com/dkaraush/tinyasr) and Docker Compose.
 
+## Code map
+
+Follow a request from `telegram/handler` through the format menu in `choice`, the PostgreSQL queue in `queue` and media processing in `download`. Platform adapters live in `source`.
+
+```mermaid
+flowchart LR
+    Handler[Telegram handler] --> Menu[choice]
+    Menu -->|Inspect URL| Source[source]
+    Menu -->|Confirm selection| Queue[queue]
+    Queue -->|Claim job| Download[download]
+    Download -->|Fetch files| Source
+    Download --> Sender[Telegram sender]
+```
+
+`DownloadChoiceService` checks the menu under a row lock before creating a job. `JobExecutor` dispatches singles and playlists. `JobLifecycle` records the result before publishing final status updates.
+
 ## Contact
 
 [Telegram](https://t.me/nicknorthern) · [GitHub](https://github.com/nkudrin713) · [i@nkudrin.ru](mailto:i@nkudrin.ru)

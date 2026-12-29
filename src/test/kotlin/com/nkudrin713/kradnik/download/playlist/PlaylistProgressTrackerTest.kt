@@ -1,11 +1,11 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioEntry
-import com.nkudrin713.kradnik.download.domain.PlaylistAudioResult
-import com.nkudrin713.kradnik.download.domain.PlaylistItemFailure
-import com.nkudrin713.kradnik.download.progress.DownloadPhase
-import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.progress.PlaylistProgress
+import com.nkudrin713.kradnik.download.DownloadPhase
+import com.nkudrin713.kradnik.download.JobProgress
+import com.nkudrin713.kradnik.download.PlaylistAudioEntry
+import com.nkudrin713.kradnik.download.PlaylistAudioResult
+import com.nkudrin713.kradnik.download.PlaylistItemFailure
+import com.nkudrin713.kradnik.download.PlaylistProgress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

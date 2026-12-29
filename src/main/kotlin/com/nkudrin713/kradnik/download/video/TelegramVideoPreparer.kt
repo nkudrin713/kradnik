@@ -1,12 +1,12 @@
 package com.nkudrin713.kradnik.download.video
 
-import com.nkudrin713.kradnik.download.domain.DownloadFailure
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadedFile
-import com.nkudrin713.kradnik.download.domain.MediaMetadata
-import com.nkudrin713.kradnik.download.domain.SinglePlan
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.DownloadedFile
+import com.nkudrin713.kradnik.download.SinglePlan
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
+import com.nkudrin713.kradnik.source.MediaMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,7 +24,7 @@ import java.time.Duration as JavaDuration
  * Probes downloaded media with [VideoMetadataProbe] and applies [TelegramVideoPolicy] before upload.
  * Incompatible video is transcoded through [ProcessRunner] and then
  * probed and evaluated again; only a second accepted result is returned to
- * [DownloadJobProcessor][com.nkudrin713.kradnik.download.processing.DownloadJobProcessor].
+ * [DownloadJobProcessor][com.nkudrin713.kradnik.queue.worker.DownloadJobProcessor].
  */
 @Service
 class TelegramVideoPreparer(

@@ -1,15 +1,13 @@
 package com.nkudrin713.kradnik.telegram.handler
 
-import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.service.DownloadCancellation
-import com.nkudrin713.kradnik.download.service.DownloadCancellationService
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
+import com.nkudrin713.kradnik.queue.DownloadCancellation
+import com.nkudrin713.kradnik.queue.DownloadCancellationService
 import com.nkudrin713.kradnik.telegram.CallbackContext
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
-import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
-import com.nkudrin713.kradnik.telegram.TelegramSender
-import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
+import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
+import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import org.springframework.stereotype.Component
 
 @Component

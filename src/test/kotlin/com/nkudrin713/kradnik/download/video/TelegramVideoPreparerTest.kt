@@ -1,16 +1,16 @@
 package com.nkudrin713.kradnik.download.video
 
-import com.nkudrin713.kradnik.download.domain.DownloadedFile
-import com.nkudrin713.kradnik.download.domain.MediaMetadata
-import com.nkudrin713.kradnik.download.domain.OutputType
-import com.nkudrin713.kradnik.download.domain.SinglePlan
-import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.source.SourceRef
-import com.nkudrin713.kradnik.download.source.SourceRequest
+import com.nkudrin713.kradnik.download.DownloadedFile
+import com.nkudrin713.kradnik.download.OutputType
+import com.nkudrin713.kradnik.download.SinglePlan
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessExecutionResult
 import com.nkudrin713.kradnik.process.ProcessRunner
+import com.nkudrin713.kradnik.source.DownloadPlatform
+import com.nkudrin713.kradnik.source.MediaMetadata
+import com.nkudrin713.kradnik.source.SourceRef
+import com.nkudrin713.kradnik.source.SourceRequest
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk

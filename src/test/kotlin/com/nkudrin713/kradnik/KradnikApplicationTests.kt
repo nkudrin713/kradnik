@@ -1,11 +1,11 @@
 package com.nkudrin713.kradnik
 
-import com.nkudrin713.kradnik.download.repository.DownloadJobRepository
-import com.nkudrin713.kradnik.download.repository.JpaDownloadChoiceSessionRepository
+import com.nkudrin713.kradnik.choice.DownloadChoiceSessionRepository
 import com.nkudrin713.kradnik.process.ProcessRunner
-import com.nkudrin713.kradnik.telegram.TelegramPollingService
+import com.nkudrin713.kradnik.queue.DownloadJobRepository
+import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceRepository
 import com.nkudrin713.kradnik.telegram.config.TelegramCommandsInitializer
-import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceRepository
+import com.nkudrin713.kradnik.telegram.handler.TelegramPollingService
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest
@@ -39,7 +39,7 @@ class KradnikApplicationTests {
         fun downloadJobRepository(): DownloadJobRepository = mockk(relaxed = true)
 
         @Bean
-        fun downloadChoiceSessionRepository(): JpaDownloadChoiceSessionRepository = mockk(relaxed = true)
+        fun downloadChoiceSessionRepository(): DownloadChoiceSessionRepository = mockk(relaxed = true)
 
         @Bean
         fun telegramUserPreferenceRepository(): TelegramUserPreferenceRepository = mockk(relaxed = true)

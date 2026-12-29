@@ -1,0 +1,81 @@
+package com.nkudrin713.kradnik.source.threads
+
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import com.nkudrin713.kradnik.download.AudioUploadPlanner
+import com.nkudrin713.kradnik.download.DownloadPreflightService
+import com.nkudrin713.kradnik.download.DownloadRejectedException
+import com.nkudrin713.kradnik.download.DownloadedFile
+import com.nkudrin713.kradnik.download.JobProgress
+import com.nkudrin713.kradnik.download.MediaArtifact
+import com.nkudrin713.kradnik.download.OutputType
+import com.nkudrin713.kradnik.download.PostHandler
+import com.nkudrin713.kradnik.download.SinglePlan
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
+import com.nkudrin713.kradnik.source.SourceRegistry
+import com.nkudrin713.kradnik.source.testSourceRegistry
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpMetadataDto
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpService
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class ThreadsSourceAdapterTest {
+    private val ytDlp = mockk<YtDlpService>()
+    private val adapter = ThreadsSourceAdapter(ytDlp)
+    private val engine = SourceRegistry(listOf(adapter))
+    private val source = testSourceRegistry().resolve("https://threads.com/t/POST").primary.source
+    private val metadata = jacksonObjectMapper().readValue<YtDlpMetadataDto>(
+        """{"id":"POST","webpage_url":"https://www.threads.com/t/POST/","entries":[{"id":"POST_6"},{"id":"POST_9"}]}""",
+    )
+
+    @Test
+    fun downloadsFilteredVideosByOrdinalAndPreparesSeparateFiles(@TempDir directory: Path) = runTest {
+        coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
+        coEvery { ytDlp.download(any(), any(), any()) } answers { DownloadedFile(arg<Path>(1).resolve("video.mp4"), 100) }
+        val videos = mockk<TelegramVideoPreparer>()
+        coEvery { videos.prepare(any(), any(), 1) } answers { firstArg() }
+        val limits = TelegramUploadLimits(1_000)
+        val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
+
+        val result = handler.produce(SinglePlan(source, OutputType.POST, "key"), directory, 1, JobProgress {}) as MediaArtifact.Post
+
+        assertEquals(listOf("item-1", "item-2"), result.items.map { it.file.parent.fileName.toString() })
+        for (position in 1..2) {
+            val args = source.requireExtractor().extraArgs + listOf("--playlist-items", position.toString())
+            val expected = source.copy(extractor = source.requireExtractor().copy(extraArgs = args))
+            coVerify { ytDlp.download(expected, directory.resolve("item-$position"), any()) }
+        }
+    }
+
+    @Test
+    fun singleVideoPathRejectsCarouselInsteadOfReturningItsLastFile(@TempDir directory: Path) = runTest {
+        coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
+        val plan = SinglePlan(source, OutputType.VIDEO, "key")
+        val prepared = engine.prepare(plan)
+        assertFailsWith<IllegalArgumentException> { engine.download(plan, prepared, directory) }
+        coVerify(exactly = 0) { ytDlp.download(any(), any(), any()) }
+    }
+
+    @Test
+    fun albumKeepsExistingTotalSizeAndCancellationLimits(@TempDir directory: Path) = runTest {
+        coEvery { ytDlp.extractPostMetadata(source, any()) } returns metadata
+        coEvery { ytDlp.download(any(), any(), any()) } answers { DownloadedFile(arg<Path>(1).resolve("video.mp4"), 600) }
+        val videos = mockk<TelegramVideoPreparer>()
+        coEvery { videos.prepare(any(), any(), 1) } answers { firstArg() }
+        val limits = TelegramUploadLimits(1_000)
+        val handler = PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), videos)
+        val request = SinglePlan(source, OutputType.POST, "key")
+        assertFailsWith<DownloadRejectedException> { handler.produce(request, directory, 1, JobProgress {}) }
+        coEvery { ytDlp.download(any(), any(), any()) } throws CancellationException("cancelled")
+        assertFailsWith<CancellationException> { handler.produce(request, directory, 1, JobProgress {}) }
+    }
+}

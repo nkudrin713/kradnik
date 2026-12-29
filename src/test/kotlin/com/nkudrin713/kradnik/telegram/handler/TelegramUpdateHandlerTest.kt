@@ -1,19 +1,16 @@
 package com.nkudrin713.kradnik.telegram.handler
 
-import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.domain.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.telegram.CallbackContext
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
-import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
-import com.nkudrin713.kradnik.telegram.TelegramDonationSender
-import com.nkudrin713.kradnik.telegram.TelegramLanguageSelector
-import com.nkudrin713.kradnik.telegram.TelegramSender
+import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.UserActivity
-import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
-import com.nkudrin713.kradnik.telegram.localization.telegramMessages
+import com.nkudrin713.kradnik.telegram.sender.TelegramDonationSender
+import com.nkudrin713.kradnik.telegram.sender.TelegramSender
+import com.nkudrin713.kradnik.telegram.telegramMessages
+import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
 import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.Chat
 import com.pengrad.telegrambot.model.Message

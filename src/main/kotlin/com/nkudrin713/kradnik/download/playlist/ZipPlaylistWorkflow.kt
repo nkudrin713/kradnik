@@ -1,18 +1,21 @@
 package com.nkudrin713.kradnik.download.playlist
 
-import com.nkudrin713.kradnik.download.audio.AudioDownloader
-import com.nkudrin713.kradnik.download.cleanup.WorkDirCleaner
-import com.nkudrin713.kradnik.download.delivery.DeliveryContext
-import com.nkudrin713.kradnik.download.delivery.DeliveryResult
-import com.nkudrin713.kradnik.download.delivery.PlaylistDelivery
-import com.nkudrin713.kradnik.download.domain.DownloadFailure
-import com.nkudrin713.kradnik.download.domain.DownloadFailureReason
-import com.nkudrin713.kradnik.download.domain.DownloadJobStatus
-import com.nkudrin713.kradnik.download.domain.PlaylistPlan
-import com.nkudrin713.kradnik.download.limit.TelegramUploadLimits
-import com.nkudrin713.kradnik.download.progress.DownloadPhase
-import com.nkudrin713.kradnik.download.progress.JobProgress
-import com.nkudrin713.kradnik.download.service.JobStore
+import com.nkudrin713.kradnik.download.AudioDownloader
+import com.nkudrin713.kradnik.download.DeliveryResult
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.DownloadPhase
+import com.nkudrin713.kradnik.download.JobProgress
+import com.nkudrin713.kradnik.download.PlaylistPlan
+import com.nkudrin713.kradnik.download.PlaylistSizeLimitException
+import com.nkudrin713.kradnik.download.PlaylistWorkspaceBudget
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
+import com.nkudrin713.kradnik.download.monitorWorkspace
+import com.nkudrin713.kradnik.queue.DownloadJobStatus
+import com.nkudrin713.kradnik.queue.JobStore
+import com.nkudrin713.kradnik.telegram.sender.DeliveryContext
+import com.nkudrin713.kradnik.telegram.sender.TelegramPlaylistSender
+import com.nkudrin713.kradnik.workspace.WorkDirCleaner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -34,7 +37,7 @@ class ZipPlaylistWorkflow(
     private val jobs: JobStore,
     private val entryDownloader: AudioDownloader,
     private val zipBuilder: PlaylistZipBuilder,
-    private val telegramMediaSender: PlaylistDelivery,
+    private val telegramMediaSender: TelegramPlaylistSender,
     private val uploadLimits: TelegramUploadLimits,
     private val workDirCleaner: WorkDirCleaner,
     private val budget: PlaylistWorkspaceBudget,

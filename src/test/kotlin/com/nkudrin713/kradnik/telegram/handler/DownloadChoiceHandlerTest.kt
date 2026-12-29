@@ -1,31 +1,27 @@
 package com.nkudrin713.kradnik.telegram.handler
 
-import com.nkudrin713.kradnik.download.choice.CANCEL_OPTION_KEY
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceCancellation
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceOptionSnapshot
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceSelection
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceSession
-import com.nkudrin713.kradnik.download.choice.DownloadChoiceSessionService
-import com.nkudrin713.kradnik.download.choice.REPEAT_LAST_OPTION_KEY
-import com.nkudrin713.kradnik.download.choice.SelectDownloadChoiceCommand
-import com.nkudrin713.kradnik.download.delivery.MessageAddress
-import com.nkudrin713.kradnik.download.domain.OutputType
-import com.nkudrin713.kradnik.download.domain.SinglePlan
-import com.nkudrin713.kradnik.download.platform.DownloadPlatform
-import com.nkudrin713.kradnik.download.platform.PlatformDisabledException
-import com.nkudrin713.kradnik.download.source.ExtractorSettings
-import com.nkudrin713.kradnik.download.source.SourceRef
-import com.nkudrin713.kradnik.download.source.SourceRequest
+import com.nkudrin713.kradnik.choice.CANCEL_OPTION_KEY
+import com.nkudrin713.kradnik.choice.DownloadChoiceOptionSnapshot
+import com.nkudrin713.kradnik.choice.DownloadChoiceSelection
+import com.nkudrin713.kradnik.choice.DownloadChoiceService
+import com.nkudrin713.kradnik.choice.DownloadChoiceSession
+import com.nkudrin713.kradnik.choice.REPEAT_LAST_OPTION_KEY
+import com.nkudrin713.kradnik.choice.SelectDownloadChoiceCommand
+import com.nkudrin713.kradnik.download.OutputType
+import com.nkudrin713.kradnik.download.SinglePlan
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
+import com.nkudrin713.kradnik.source.DownloadPlatform
+import com.nkudrin713.kradnik.source.ExtractorSettings
+import com.nkudrin713.kradnik.source.PlatformDisabledException
+import com.nkudrin713.kradnik.source.SourceRef
+import com.nkudrin713.kradnik.source.SourceRequest
 import com.nkudrin713.kradnik.telegram.CallbackContext
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCallback
-import com.nkudrin713.kradnik.telegram.DownloadChoiceCoordinator
-import com.nkudrin713.kradnik.telegram.PrepareDownloadChoiceCommand
-import com.nkudrin713.kradnik.telegram.TelegramDownloadStarter
-import com.nkudrin713.kradnik.telegram.TelegramSender
-import com.nkudrin713.kradnik.telegram.localization.TelegramUserPreferenceService
-import com.nkudrin713.kradnik.telegram.localization.telegramMessages
+import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
+import com.nkudrin713.kradnik.telegram.sender.TelegramSender
+import com.nkudrin713.kradnik.telegram.telegramMessages
+import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -37,7 +33,7 @@ import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
 class DownloadChoiceHandlerTest {
-    private val sessionService: DownloadChoiceSessionService = mockk()
+    private val sessionService: DownloadChoiceService = mockk()
     private val starter: TelegramDownloadStarter = mockk()
     private val telegramSender: TelegramSender = mockk()
     private val preferenceService: TelegramUserPreferenceService = mockk()
@@ -129,14 +125,14 @@ class DownloadChoiceHandlerTest {
     @Test
     fun cancelsAndDeletesDirectMenu() {
         every { preferenceService.resolveLanguage(300) } returns BotLanguage.RU
-        every { sessionService.cancel(any()) } returns DownloadChoiceCancellation.Cancelled(BotLanguage.RU)
+        every { sessionService.select(any()) } returns DownloadChoiceSelection.Cancelled(BotLanguage.RU)
         every { telegramSender.answerCallback("callback-id", null, false) } just runs
         every { telegramSender.deleteMessage(100, 500) } just runs
 
         choose(300, CANCEL_OPTION_KEY)
 
         verify { telegramSender.deleteMessage(100, 500) }
-        verify(exactly = 0) { sessionService.select(any()) }
+        verify { sessionService.select(SelectDownloadChoiceCommand(token, CANCEL_OPTION_KEY, 300, MessageAddress.Chat(100, 500))) }
         verify(exactly = 0) { starter.start(any(), any()) }
     }
 
@@ -197,7 +193,7 @@ class DownloadChoiceHandlerTest {
             ),
         )
         return DownloadChoiceSelection.Ready(
-            command = SelectDownloadChoiceCommand(token, option.key, 300, 100, 500),
+            command = SelectDownloadChoiceCommand(token, option.key, 300, MessageAddress.Chat(100, 500)),
             session = DownloadChoiceSession(
                 token = token,
                 telegramUserId = 300,

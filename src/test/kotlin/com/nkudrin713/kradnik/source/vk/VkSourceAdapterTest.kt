@@ -1,0 +1,155 @@
+package com.nkudrin713.kradnik.source.vk
+
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.nkudrin713.kradnik.download.AudioUploadPlanner
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadPreflightService
+import com.nkudrin713.kradnik.download.DownloadedFile
+import com.nkudrin713.kradnik.download.JobProgress
+import com.nkudrin713.kradnik.download.MediaArtifact
+import com.nkudrin713.kradnik.download.OutputType
+import com.nkudrin713.kradnik.download.PostHandler
+import com.nkudrin713.kradnik.download.PostMediaKind
+import com.nkudrin713.kradnik.download.SinglePlan
+import com.nkudrin713.kradnik.download.TelegramUploadLimits
+import com.nkudrin713.kradnik.source.HttpMediaDownloader
+import com.nkudrin713.kradnik.source.MediaMetadata
+import com.nkudrin713.kradnik.source.SourceRegistry
+import com.nkudrin713.kradnik.source.testSourceRegistry
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpPreparedSource
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpService
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.io.TempDir
+import java.net.URI
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class VkSourceAdapterTest {
+    private val client = mockk<VkPostClient>()
+    private val media = mockk<HttpMediaDownloader>()
+    private val ytDlp = mockk<YtDlpService>()
+    private val adapter = VkSourceAdapter(client, media, ytDlp)
+    private val mapper = jacksonObjectMapper()
+    private val source = testSourceRegistry().resolve("https://vk.ru/wall-1_2").primary.source
+    private val photo = """{"type":"photo","photo":{"sizes":[{"url":"https://sun9-1.userapi.com/small.jpg","width":100,"height":100},{"url":"https://sun9-1.userapi.com/full.jpg","width":1200,"height":800}]}}"""
+    private val video = """{"type":"video","video":{"owner_id":-7,"id":9,"access_key":"abc123"}}"""
+
+    @Test
+    fun commonPostHandlerUsesFreshTextForVkTextOnlyResults(@TempDir directory: Path) = runTest {
+        coEvery { client.fetch("-1_2") } returns mapper.readTree("""{"text":"Fresh post text","attachments":[]}""")
+        val limits = TelegramUploadLimits(1000)
+        val handler = PostHandler(
+            SourceRegistry(listOf(adapter)),
+            DownloadPreflightService(AudioUploadPlanner(limits), limits),
+            mockk(),
+        )
+        val artifact = handler.produce(SinglePlan(source, OutputType.POST, "key", "Stale menu text"), directory, 1, JobProgress {})
+        assertEquals(MediaArtifact.Post(emptyList(), "Fresh post text"), artifact)
+        coVerify(exactly = 0) { media.downloadPhoto(any(), any(), any()) }
+        coVerify(exactly = 0) { ytDlp.download(any(), any()) }
+    }
+
+    @Test
+    fun preservesMixedOrderDuplicatesAndOnlySelectedAttachmentTypes(@TempDir directory: Path) = runTest {
+        coEvery { client.fetch("-1_2") } returns mapper.readTree("""{"text":"A &amp; B<br>second line","attachments":[$photo,{"type":"audio"},$video,{"type":"doc"},$photo]}""")
+        val post = adapter.inspect(source) as VkPreparedSource
+        assertEquals("A & B\nsecond line", post.post.text)
+        assertEquals(listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO, PostMediaKind.PHOTO), post.mediaKinds)
+        assertEquals(post.items[0], post.items[2])
+        assertEquals("https://vk.com/wall-1_2", post.canonicalUrl)
+        val result = DownloadedFile(directory.resolve("photo.jpg"), 100)
+        coEvery { media.downloadPhoto(any(), any(), any()) } returns result
+        assertEquals(result, adapter.downloadPostItem(source, post, 0, directory))
+        coVerify { media.downloadPhoto(URI("https://sun9-1.userapi.com/full.jpg"), directory.resolve("photo.jpg"), Duration.ofMinutes(10)) }
+        coEvery { ytDlp.download(any(), directory) } returns result
+        adapter.downloadPostItem(source, post, 1, directory)
+        val videoSource = testSourceRegistry().resolve("https://vk.com/video-7_9?list=abc123").primary.source
+        coVerify { ytDlp.download(videoSource, directory) }
+    }
+
+    @Test
+    fun convertsVkLinksToFullUrlsAndPreservesDescriptiveLabels() = runTest {
+        val url = "https://disk.yandex.ru/d/3S2lzjyhiRmT7Q"
+        val examples = mapOf(
+            "👉[#alias|disk.yandex.ru/d/3S2lzjyh...|$url]" to "👉$url",
+            "[#alias|https://disk.yandex.ru/d/3S2lzjyh…|$url]" to url,
+            "[#alias|$url|$url]" to url,
+            "[#alias|disk.yandex.ru/d/3S2lzjyhiRmT7Q|$url]" to url,
+            "[#alias||$url]" to url,
+            "[#alias|Скачать фотографии|$url]" to "Скачать фотографии: $url",
+            "[$url|Скачать фотографии]" to "Скачать фотографии: $url",
+            "[$url|disk.yandex.ru/d/3S2lzjyh...]" to url,
+            "[#alias|disk|$url]" to "disk: $url",
+            "[#alias|Другой адрес...|$url]" to "Другой адрес...: $url",
+        )
+        for ((text, expected) in examples) {
+            coEvery { client.fetch(any()) } returns mapper.createObjectNode().put("text", text)
+            assertEquals(expected, (adapter.inspect(source) as VkPreparedSource).post.text, text)
+        }
+    }
+
+    @Test
+    fun convertsMultipleLinksAlongsideHtmlAndPlainUrls() = runTest {
+        val text = "<b>Фотографии</b><br>[#alias|Альбом|https://example.org/photos?a=1&amp;b=2]\n[https://example.org/video|Видео]\nhttps://example.org/plain"
+        coEvery { client.fetch(any()) } returns mapper.createObjectNode().put("text", text)
+        assertEquals(
+            "Фотографии\nАльбом: https://example.org/photos?a=1&b=2\nВидео: https://example.org/video\nhttps://example.org/plain",
+            (adapter.inspect(source) as VkPreparedSource).post.text,
+        )
+    }
+
+    @Test
+    fun preservesUnrecognizedAndMalformedLinkMarkup() = runTest {
+        val text = "[id123|Автор] [#unknown|Подпись|https://example.org] [#alias|Нет адреса] [#alias|Адрес|https://] [#alias|Адрес|https://example.org|лишнее] [#alias|Файл|ftp://example.org/file]"
+        coEvery { client.fetch(any()) } returns mapper.createObjectNode().put("text", text)
+        assertEquals(text, (adapter.inspect(source) as VkPreparedSource).post.text)
+    }
+
+    @Test
+    fun includesRepostedTextAndMediaWithoutFollowingLinks() = runTest {
+        coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"Comment","attachments":[{"type":"link","link":{"url":"https://example.org"}}],"copy_history":[{"text":"Original<br>post","attachments":[$photo,$video]}]}""")
+        val prepared = adapter.prepare(SinglePlan(source, OutputType.POST, "key")) as VkPreparedSource
+        assertEquals("Comment\n\nOriginal\npost", prepared.post.text)
+        assertEquals(listOf(PostMediaKind.PHOTO, PostMediaKind.VIDEO), prepared.mediaKinds)
+    }
+
+    @Test
+    fun supportsTextOnlyAndMediaWithoutTextButRejectsEmptyPost() = runTest {
+        coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"Just text","attachments":[{"type":"audio"}]}""")
+        assertEquals(emptyList(), (adapter.inspect(source) as VkPreparedSource).items)
+        coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"","attachments":[$photo]}""")
+        assertNull((adapter.inspect(source) as VkPreparedSource).post.text)
+        coEvery { client.fetch(any()) } returns mapper.readTree("""{"text":"","attachments":[{"type":"audio"}]}""")
+        assertFailsWith<DownloadFailure> { adapter.inspect(source) }
+    }
+
+    @Test
+    fun rejectsMissingSupportedMediaUnexpectedHostsAndOversizedCollections() = runTest {
+        val invalid = listOf(
+            """{"attachments":[{"type":"photo","photo":{}}]}""",
+            """{"attachments":[{"type":"video","video":{}}]}""",
+            """{"attachments":[${photo.replace("sun9-1.userapi.com", "localhost")}]}""",
+            "{\"attachments\":[${List(21) { photo }.joinToString(",")}]}",
+        )
+        for (json in invalid) {
+            coEvery { client.fetch(any()) } returns mapper.readTree(json)
+            assertFailsWith<DownloadFailure> { adapter.prepare(SinglePlan(source, OutputType.POST, "key")) }
+        }
+    }
+
+    @Test
+    fun preparesStandaloneVideoWithoutRequestingWall() = runTest {
+        val request = testSourceRegistry().resolve("https://vk.com/video-1_2").primary.source
+        val prepared = YtDlpPreparedSource(MediaMetadata())
+        coEvery { ytDlp.extractCatalogMetadata(request) } returns mapper.treeToValue(mapper.readTree("{}"), com.nkudrin713.kradnik.source.ytdlp.YtDlpMetadataDto::class.java)
+        assertEquals(prepared, adapter.inspect(request))
+        coVerify(exactly = 0) { client.fetch(any()) }
+    }
+}

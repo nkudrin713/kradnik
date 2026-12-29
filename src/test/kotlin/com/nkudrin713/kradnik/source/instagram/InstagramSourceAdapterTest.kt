@@ -1,0 +1,46 @@
+package com.nkudrin713.kradnik.source.instagram
+
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpException
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpService
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+
+class InstagramSourceAdapterTest {
+    private val instagram = mockk<InstagramEmbedDownloader>()
+    private val ytDlp = mockk<YtDlpService>()
+    private val adapter = InstagramSourceAdapter(instagram, ytDlp)
+    private val request = adapter.resolve("https://www.instagram.com/reel/TEST/").primary.source
+
+    @Test
+    fun preservesSpecificFallbackFailureAndEmbedDiagnostic() = runTest {
+        for (reason in listOf(DownloadFailureReason.AUTHENTICATION_REQUIRED, DownloadFailureReason.SOURCE_RATE_LIMITED, DownloadFailureReason.SOURCE_TIMEOUT, DownloadFailureReason.SOURCE_UNAVAILABLE)) {
+            val embed = InstagramContentUnavailableException()
+            val fallback = YtDlpException("Detailed fallback error", reason)
+            coEvery { instagram.prepare(request) } throws embed
+            coEvery { ytDlp.extractImageMetadata(request) } throws fallback
+
+            val actual = assertFailsWith<YtDlpException> { adapter.inspect(request) }
+
+            assertSame(fallback, actual)
+            assertSame(embed, actual.suppressed.single())
+        }
+    }
+
+    @Test
+    fun unknownFallbackFailureKeepsOriginalUnavailableReason() = runTest {
+        val embed = InstagramContentUnavailableException()
+        val fallback = YtDlpException("Unknown failure")
+        coEvery { instagram.prepare(request) } throws embed
+        coEvery { ytDlp.extractImageMetadata(request) } throws fallback
+
+        val actual = assertFailsWith<InstagramContentUnavailableException> { adapter.inspect(request) }
+
+        assertSame(embed, actual)
+        assertSame(fallback, actual.suppressed.single())
+    }
+}

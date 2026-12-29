@@ -1,0 +1,171 @@
+package com.nkudrin713.kradnik.source.vk
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.nkudrin713.kradnik.download.DownloadFailure
+import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.DownloadedFile
+import com.nkudrin713.kradnik.download.OutputType
+import com.nkudrin713.kradnik.download.PostMediaKind
+import com.nkudrin713.kradnik.download.ResultKeyFactory
+import com.nkudrin713.kradnik.download.SinglePlan
+import com.nkudrin713.kradnik.source.DownloadPlatform
+import com.nkudrin713.kradnik.source.ExtractorSettings
+import com.nkudrin713.kradnik.source.HttpMediaDownloader
+import com.nkudrin713.kradnik.source.MediaContentType
+import com.nkudrin713.kradnik.source.MediaMetadata
+import com.nkudrin713.kradnik.source.PlatformDownloadSpecs
+import com.nkudrin713.kradnik.source.PostSourceAdapter
+import com.nkudrin713.kradnik.source.PreparedPostSource
+import com.nkudrin713.kradnik.source.PreparedSource
+import com.nkudrin713.kradnik.source.SourcePost
+import com.nkudrin713.kradnik.source.SourcePostItem
+import com.nkudrin713.kradnik.source.SourceRef
+import com.nkudrin713.kradnik.source.SourceRequest
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpPreparedSource
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpPresets
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpService
+import com.nkudrin713.kradnik.source.ytdlp.toMediaMetadata
+import org.springframework.stereotype.Component
+import org.springframework.web.util.HtmlUtils
+import java.net.URI
+import java.nio.file.Path
+import java.time.Duration
+
+internal const val VK_VIDEO_PRESET = "vk_mobile_video"
+internal const val VK_AUDIO_PRESET = "vk_audio"
+
+@Component
+class VkSourceAdapter(private val posts: VkPostClient, private val media: HttpMediaDownloader, private val ytDlp: YtDlpService) : PostSourceAdapter {
+    override val platform = DownloadPlatform.VK
+    override fun supports(url: String): Boolean = isVkHost(url)
+
+    override fun resolve(url: String): PlatformDownloadSpecs {
+        val media = parseVkMediaUrl(url)
+        val ref = SourceRef(platform, media.original, media.normalized)
+        if (media.type == "wall") {
+            val spec = ResultKeyFactory.single(ref, "vk:wall:${media.id}", OutputType.POST, "vk_post")
+            return PlatformDownloadSpecs(spec)
+        }
+
+        val cacheKeyPrefix = "vk:${media.type}:${media.id}"
+        return PlatformDownloadSpecs(
+            primary = ResultKeyFactory.single(
+                ref,
+                cacheKeyPrefix,
+                OutputType.VIDEO,
+                presetName = VK_VIDEO_PRESET,
+                extractor = ExtractorSettings(
+                    formatSelector = "bv[height<=1280][vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/" +
+                        "b[height<=1280][vcodec^=avc1][ext=mp4]/" +
+                        "b[height<=1280]/best",
+                    extraArgs = YtDlpPresets.MERGE_MP4_ARGS,
+                ),
+            ),
+            audio = ResultKeyFactory.single(
+                ref,
+                cacheKeyPrefix,
+                OutputType.AUDIO,
+                VK_AUDIO_PRESET,
+                ExtractorSettings(YtDlpPresets.AUDIO_FORMAT_WITH_VIDEO_FALLBACK, YtDlpPresets.MP3_AUDIO_ARGS),
+            ),
+        )
+    }
+
+    override suspend fun inspect(request: SourceRequest): PreparedSource = preparePostOrNull(request)
+        ?: YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request).toMediaMetadata())
+
+    override suspend fun prepare(plan: SinglePlan): PreparedSource = preparePostOrNull(plan.source)
+        ?: YtDlpPreparedSource(ytDlp.extractMetadata(plan.source).toMediaMetadata())
+
+    private suspend fun preparePostOrNull(request: SourceRequest): VkPreparedSource? {
+        val url = parseVkPostUrl(request.ref.normalizedUrl) ?: return null
+        val item = posts.fetch(url.id)
+        val items = mutableListOf<SourcePostItem>()
+        val text = mutableListOf<String>()
+        collect(item, items, text, 0)
+        val postText = text.joinToString("\n\n").takeIf(String::isNotBlank)
+        if (items.isEmpty() && postText == null) invalid("VK post contains no supported content")
+        val post = SourcePost(items, postText)
+        return VkPreparedSource(
+            MediaMetadata(title = "VK wall${url.id}", description = postText, contentType = if (items.all { it.kind == PostMediaKind.PHOTO }) MediaContentType.IMAGES else MediaContentType.CAROUSEL),
+            url.normalized,
+            post,
+        )
+    }
+
+    override suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
+        require(prepared is YtDlpPreparedSource)
+        return ytDlp.download(plan.source, directory)
+    }
+
+    override suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
+        require(prepared is VkPreparedSource)
+        val item = prepared.items[index]
+        return when (item.kind) {
+            PostMediaKind.PHOTO -> media.downloadPhoto(URI(item.reference), directory.resolve("photo.jpg"), Duration.ofMinutes(10))
+
+            PostMediaKind.VIDEO -> {
+                val video = resolve(item.reference).primary
+                ytDlp.download(video.source, directory)
+            }
+        }
+    }
+
+    private fun collect(item: JsonNode, items: MutableList<SourcePostItem>, texts: MutableList<String>, depth: Int) {
+        if (depth > 5) invalid("VK repost nesting exceeds limit")
+        item.path("text").asText("").let(::plainText).takeIf(String::isNotBlank)?.let(texts::add)
+        for (attachment in item.path("attachments")) {
+            val type = attachment.path("type").asText()
+            when (type) {
+                "photo" -> {
+                    val photo = attachment.path("photo")
+                    val sizes = photo.path("sizes").toList() + listOf(photo.path("orig_photo"))
+                    val url = sizes.filter { it.path("url").isTextual }.maxByOrNull { it.path("width").asLong() * it.path("height").asLong() }
+                        ?.path("url")?.asText() ?: invalid("VK photo URL is missing")
+                    val uri = runCatching { URI(url) }.getOrNull() ?: invalid("Invalid VK photo URL")
+                    if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.host?.let { it == "userapi.com" || it.endsWith(".userapi.com") } != true) invalid("Unexpected VK photo host")
+                    items += SourcePostItem(PostMediaKind.PHOTO, uri.toString())
+                }
+
+                "video", "clip" -> {
+                    val video = attachment.path(type)
+                    val id = "${video.path("owner_id").asText()}_${video.path("id").asText()}"
+                    if (!id.matches(Regex("-?[1-9]\\d*_[1-9]\\d*"))) invalid("VK video identity is missing")
+                    val access = video.path("access_key").asText("")
+                    if (!access.matches(Regex("[A-Za-z0-9_-]*"))) invalid("Invalid VK video access key")
+                    items += SourcePostItem(PostMediaKind.VIDEO, "https://vk.com/video$id" + if (access.isNotEmpty()) "?list=$access" else "")
+                }
+            }
+            if (items.size > 20) invalid("VK post exceeds 20 media items")
+        }
+        for (original in item.path("copy_history")) collect(original, items, texts, depth + 1)
+    }
+
+    private fun plainText(value: String): String {
+        val text = HtmlUtils.htmlUnescape(value.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n").replace(Regex("<[^>]+>"), ""))
+        return text.replace(ALIAS_LINK) { linkText(it.groupValues[1], it.groupValues[2]) ?: it.value }
+            .replace(EXTERNAL_LINK) { linkText(it.groupValues[2], it.groupValues[1]) ?: it.value }
+            .trim()
+    }
+
+    private fun linkText(label: String, url: String): String? {
+        if (runCatching { URI(url).host }.getOrNull().isNullOrBlank()) return null
+        val title = label.trim()
+        val address = title.removePrefix("https://").removePrefix("http://").removeSuffix("...").removeSuffix("…")
+        val target = url.substringAfter("://")
+        val shortened = title.endsWith("...") || title.endsWith("…")
+        val urlLabel = address == target || (shortened && address.isNotEmpty() && target.startsWith(address))
+        return if (title.isEmpty() || urlLabel) url else "$title: $url"
+    }
+
+    private fun invalid(message: String): Nothing = throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, message)
+
+    private companion object {
+        val ALIAS_LINK = Regex("\\[#alias\\|([^|\\]\\r\\n]*)\\|(https?://[^\\s|\\[\\]]+)\\]")
+        val EXTERNAL_LINK = Regex("\\[(https?://[^\\s|\\[\\]]+)\\|([^|\\]\\r\\n]*)\\]")
+    }
+}
+
+data class VkPreparedSource(override val metadata: MediaMetadata, override val canonicalUrl: String, override val post: SourcePost) : PreparedPostSource {
+    val items: List<SourcePostItem> get() = post.items
+}

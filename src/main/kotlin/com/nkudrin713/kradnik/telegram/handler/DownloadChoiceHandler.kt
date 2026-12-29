@@ -38,7 +38,7 @@ class DownloadChoiceHandler(
                 showAlert = true,
             )
         val selection = sessionService.select(
-            SelectDownloadChoiceCommand(callback.sessionToken, callback.optionKey, context.userId, address),
+            SelectDownloadChoiceCommand(callback.sessionToken, callback.optionKey, context.userId, address, context.updateId),
         )
 
         when (selection) {

@@ -29,9 +29,12 @@ object ResultKeyFactory {
     fun audioLanguage(base: String): String = "$base:audio-language:v1"
     fun playlistAudio(base: String): String = base.removeSuffix(":zip")
     fun playlistZip(base: String): String = "$base:zip"
-    fun forNewJob(menuKey: String, output: OutputType): String = when (output) {
-        OutputType.VIDEO -> TelegramVideoPolicy.versionCacheKey(menuKey)
-        OutputType.POST -> TelegramVideoPolicy.versionCacheKey("$menuKey:post:v2")
-        else -> menuKey
+    fun forNewJob(menuKey: String, output: OutputType): String {
+        val suffix = when (output) {
+            OutputType.VIDEO -> TelegramVideoPolicy.versionCacheKey("")
+            OutputType.POST -> TelegramVideoPolicy.versionCacheKey(":post:v2")
+            else -> return menuKey
+        }
+        return if (menuKey.endsWith(suffix)) menuKey else menuKey + suffix
     }
 }

@@ -201,7 +201,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val saved = persistSession(
             DownloadChoiceSession(telegramUserId = 10, telegramChatId = 20, telegramMenuMessageId = 30, retryUrl = "https://youtu.be/original"),
         )
-        val command = SelectDownloadChoiceCommand(saved.token, "repeat", 10, MessageAddress.Chat(20, 30))
+        val command = SelectDownloadChoiceCommand(saved.token, "repeat", 10, MessageAddress.Chat(20, 30), 1000)
         val retry = sessions.select(command) as DownloadChoiceSelection.Retry
         assertNotNull(choiceSessionRepository.findById(saved.token).orElseThrow().selectedAt)
         assertEquals(DownloadChoiceSelection.AlreadySelected, sessions.select(command))
@@ -224,7 +224,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
                 cleanupAfter = Instant.now().plusSeconds(60),
             ),
         )
-        return sessions.select(SelectDownloadChoiceCommand(saved.token, option.key, 10, MessageAddress.Chat(20, 30))) as DownloadChoiceSelection.Ready
+        return sessions.select(SelectDownloadChoiceCommand(saved.token, option.key, 10, MessageAddress.Chat(20, 30), 1000)) as DownloadChoiceSelection.Ready
     }
 
     @Test

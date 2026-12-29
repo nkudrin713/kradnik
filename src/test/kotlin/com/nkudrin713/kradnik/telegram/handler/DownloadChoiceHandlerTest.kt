@@ -132,7 +132,7 @@ class DownloadChoiceHandlerTest {
         choose(300, CANCEL_OPTION_KEY)
 
         verify { telegramSender.deleteMessage(100, 500) }
-        verify { sessionService.select(SelectDownloadChoiceCommand(token, CANCEL_OPTION_KEY, 300, MessageAddress.Chat(100, 500))) }
+        verify { sessionService.select(SelectDownloadChoiceCommand(token, CANCEL_OPTION_KEY, 300, MessageAddress.Chat(100, 500), 1000)) }
         verify(exactly = 0) { starter.start(any(), any()) }
     }
 
@@ -193,7 +193,7 @@ class DownloadChoiceHandlerTest {
             ),
         )
         return DownloadChoiceSelection.Ready(
-            command = SelectDownloadChoiceCommand(token, option.key, 300, MessageAddress.Chat(100, 500)),
+            command = SelectDownloadChoiceCommand(token, option.key, 300, MessageAddress.Chat(100, 500), 1000),
             session = DownloadChoiceSession(
                 token = token,
                 telegramUserId = 300,

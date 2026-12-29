@@ -52,6 +52,20 @@ class DownloadChoiceService(
     @Transactional
     fun createRetry(command: CreateDownloadChoiceSessionCommand, url: String): DownloadChoiceSession = save(command, retryUrl = url)
 
+    @Transactional
+    fun createDownloadRetry(command: CreateDownloadChoiceSessionCommand, spec: DownloadPlan): DownloadChoiceSession {
+        val option = DownloadChoiceOptionSnapshot(
+            key = REPEAT_LAST_OPTION_KEY,
+            label = messages.text(command.recipient.language, MessageKey.ACTION_REPEAT_LAST),
+            sizeBytes = null,
+            approximateSize = false,
+            available = true,
+            unavailableReason = null,
+            spec = spec,
+        )
+        return save(command, options = listOf(option))
+    }
+
     private fun save(
         command: CreateDownloadChoiceSessionCommand,
         options: List<DownloadChoiceOptionSnapshot> = emptyList(),
@@ -107,7 +121,7 @@ class DownloadChoiceService(
             CreateDownloadJobCommand(
                 recipient = JobRecipient(session.telegramUserId, session.telegramChatId, session.telegramRequestMessageId, session.language),
                 statusAddress = status,
-                telegramUpdateId = session.telegramUpdateId,
+                telegramUpdateId = if (current.option.key == REPEAT_LAST_OPTION_KEY) ready.command.callbackUpdateId else session.telegramUpdateId,
                 spec = current.option.spec,
             ),
         ) ?: return null
@@ -205,6 +219,7 @@ data class SelectDownloadChoiceCommand(
     val optionKey: String,
     val telegramUserId: Long,
     val address: MessageAddress,
+    val callbackUpdateId: Int,
 )
 
 sealed interface DownloadChoiceSelection {

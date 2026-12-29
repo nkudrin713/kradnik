@@ -65,6 +65,8 @@ class DownloadJobServiceTest {
             val command = command().let { it.copy(spec = (it.spec as SinglePlan).copy(outputType = type)) }
             val created = requireNotNull(service.createJob(command))
             assertEquals(key, created.spec.cacheKey)
+            val repeated = assertNotNull(service.createJob(command.copy(spec = created.spec, telegramUpdateId = 1000)))
+            assertEquals(created.spec, repeated.spec)
             assertEquals("cache-key", command.spec.cacheKey)
             assertEquals(command.spec.source.requireExtractor().formatSelector, created.spec.source.requireExtractor().formatSelector)
             assertEquals(command.spec.source.requireExtractor().extraArgs, created.spec.source.requireExtractor().extraArgs)

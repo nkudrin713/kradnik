@@ -8,6 +8,7 @@ Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Thr
 
 - Choose video quality, save thumbnails, or extract audio as MP3.
 - Burn subtitles into videos up to two minutes long. Kradnik prefers matching authored captions. Otherwise it detects Russian or English from the audio with TinyLID and generates subtitles locally with TinyASR. If recognition fails or finds no speech, the bot sends the video without subtitles and shows a notice.
+- Retry a failed download with the same format and subtitle setting without reopening the menu.
 - Save full posts with text, photos, and videos.
 - Download YouTube playlists as individual MP3 tracks or a single ZIP archive.
 
@@ -23,6 +24,7 @@ Follow a request from `telegram/handler` through the format menu in `choice`, th
 flowchart LR
     Handler[Telegram handler] --> Menu[choice]
     Menu -->|Inspect URL| Source[source]
+    Sender -->|Save failed download for retry| Menu
     Menu -->|Confirm selection| Queue[queue]
     Queue -->|Claim job| Download[download]
     Download -->|Fetch files| Source

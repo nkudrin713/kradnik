@@ -19,6 +19,7 @@ import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.nio.charset.Charset
 import java.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Reads the exact public wall item, excluding replies and recommended posts. No credentials are used. */
 @Component
@@ -28,7 +29,7 @@ class VkPostClient {
 
     suspend fun fetch(id: String): JsonNode = try {
         withContext(Dispatchers.IO) {
-            withTimeout(30_000) {
+            withTimeout(30_000.milliseconds) {
                 require(id.matches(Regex("-?[1-9]\\d*_[1-9]\\d*")))
                 runInterruptible(Dispatchers.IO) {
                     val request = HttpRequest.newBuilder(URI("https://vk.com/wkview.php"))

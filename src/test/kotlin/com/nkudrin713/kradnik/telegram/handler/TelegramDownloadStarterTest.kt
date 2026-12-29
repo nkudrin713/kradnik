@@ -153,7 +153,7 @@ class TelegramDownloadStarterTest {
     ) {
         val session = DownloadChoiceSession(telegramUserId = 300, telegramChatId = 100, telegramUpdateId = 400, telegramRequestMessageId = 200)
         val option = DownloadChoiceOptionSnapshot("video", "Video", null, false, true, null, spec(outputType))
-        val command = SelectDownloadChoiceCommand(session.token, option.key, 300, MessageAddress.Chat(100, 500))
+        val command = SelectDownloadChoiceCommand(session.token, option.key, 300, MessageAddress.Chat(100, 500), 1000)
         starter.start(DownloadChoiceSelection.Ready(command, session, option), messageAddress)
     }
 

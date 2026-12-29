@@ -117,9 +117,9 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
     }
 
     private fun retryToken(job: DownloadJob, address: MessageAddress): UUID? = try {
-        retrySessions.createRetry(
+        retrySessions.createDownloadRetry(
             CreateDownloadChoiceSessionCommand(job.recipient, job.telegramUpdateId ?: 0, address),
-            job.spec.source.ref.originalUrl,
+            job.spec,
         ).token
     } catch (error: Exception) {
         logger.warn("JOB[{}] retry button persistence failed", job.id, error)

@@ -68,7 +68,25 @@ class DownloadChoiceServiceTest {
     }
 
     @Test
-    fun storesFailedRequestWithoutReusingItsSelectedOption() {
+    fun repeatsSavedDownloadWithSubtitlesUsingCallbackUpdateId() {
+        val spec = (option().spec as SinglePlan).copy(subtitles = true, cacheKey = "subtitled")
+        val saved = service.createDownloadRetry(createCommand(), spec)
+        val converter = DownloadChoiceOptionsJsonConverter()
+        val session = saved.copy(
+            options = converter.convertToEntityAttribute(converter.convertToDatabaseColumn(saved.options)),
+            createdAt = now,
+        )
+        every { repository.findForUpdate(session.token) } returns session
+        every { jobs.createJob(any()) } returns mockk()
+
+        val command = selectCommand(session.token).copy(optionKey = REPEAT_LAST_OPTION_KEY)
+        val ready = assertIs<DownloadChoiceSelection.Ready>(service.select(command))
+        assertNotNull(service.enqueue(ready, MessageAddress.Chat(100, 777)))
+        verify(exactly = 1) { jobs.createJob(match { it.spec == spec && it.telegramUpdateId == command.callbackUpdateId }) }
+    }
+
+    @Test
+    fun storesUrlWhenFormatLookupFails() {
         every { repository.save(any<DownloadChoiceSession>()) } answers { firstArg() }
         val result = service.createRetry(createCommand(BotLanguage.RU), "https://youtu.be/id")
         assertEquals("https://youtu.be/id", result.retryUrl)
@@ -215,7 +233,7 @@ class DownloadChoiceServiceTest {
     fun cancelsInlineSessionAtItsOriginalMessageAndConsumesItOnce() {
         val session = session().copy(telegramInlineMessageId = "original")
         every { repository.findForUpdate(session.token) } returns session
-        val command = SelectDownloadChoiceCommand(session.token, CANCEL_OPTION_KEY, 300, MessageAddress.Inline("original"))
+        val command = SelectDownloadChoiceCommand(session.token, CANCEL_OPTION_KEY, 300, MessageAddress.Inline("original"), 1000)
 
         assertIs<DownloadChoiceSelection.Cancelled>(service.select(command))
         val consumed = session.copy(selectedAt = now, cleanupAfter = now.plus(Duration.ofMinutes(30)))
@@ -406,7 +424,7 @@ class DownloadChoiceServiceTest {
         MessageAddress.Chat(100, 500),
     )
 
-    private fun selectCommand(token: UUID) = SelectDownloadChoiceCommand(token, "video_720", 300, MessageAddress.Chat(100, 500))
+    private fun selectCommand(token: UUID) = SelectDownloadChoiceCommand(token, "video_720", 300, MessageAddress.Chat(100, 500), 1000)
 
     private fun session(option: DownloadChoiceOptionSnapshot = option()): DownloadChoiceSession {
         return DownloadChoiceSession(

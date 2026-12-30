@@ -49,3 +49,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+production.env
+secrets.env
+release.env

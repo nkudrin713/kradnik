@@ -137,6 +137,11 @@ tasks.jacocoTestCoverageVerification {
     }
 }
 
+val deploymentTest by tasks.registering(Exec::class) {
+    commandLine("python3", "-B", "-m", "unittest", "discover", "-s", "deploy")
+}
+
 tasks.check {
+    dependsOn(deploymentTest)
     dependsOn(tasks.jacocoTestCoverageVerification)
 }

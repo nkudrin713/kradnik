@@ -1,0 +1,128 @@
+name: kradnik-prod
+
+x-runtime: &runtime
+  image: ${APP_IMAGE:?required}
+  restart: unless-stopped
+  stop_grace_period: 75s
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import os,time,sys; sys.exit(time.time()-os.stat('/tmp/kradnik-ready').st_mtime>15)"]
+    interval: 5s
+    timeout: 3s
+    start_period: 45s
+    retries: 5
+
+x-settings: &settings
+  BOT_VERSION: ${BOT_VERSION:?required}
+  POSTGRES_DB: kradnik_prod
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?required}
+  TELEGRAM_FILE_STORAGE_CHAT_ID: ${TELEGRAM_FILE_STORAGE_CHAT_ID:?required}
+  TELEGRAM_BOT_API_URL: http://telegram-bot-api:8081/bot
+  TELEGRAM_BOT_FILE_API_URL: http://telegram-bot-api:8081/file/bot
+  TELEGRAM_MAX_UPLOAD_BYTES: "2000000000"
+  YOUTUBE_PO_TOKEN_PROVIDER_URL: http://youtube-pot-provider:4416
+  DOWNLOAD_WORK_DIR: /var/lib/kradnik/media
+  DOWNLOAD_CLUSTER_PLAYLISTS: ${DOWNLOAD_CLUSTER_PLAYLISTS:-1}
+  DOWNLOAD_CLUSTER_SINGLES: ${DOWNLOAD_CLUSTER_SINGLES:-0}
+  DOWNLOAD_WORKERS: ${DOWNLOAD_WORKERS:?required}
+  DOWNLOAD_PLAYLIST_WORKERS: ${DOWNLOAD_PLAYLIST_WORKERS:?required}
+  DOWNLOAD_PLAYLIST_ITEM_PARALLELISM: ${DOWNLOAD_PLAYLIST_ITEM_PARALLELISM:?required}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-8}
+  KRADNIK_HEALTH_FILE: /tmp/kradnik-ready
+  TELEMETRY_ENABLED: ${ADMIN_ENABLED:?required}
+
+services:
+  app:
+    <<: *runtime
+    container_name: kradnik-prod-app
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      <<: *settings
+      KRADNIK_ROLE: BOT
+      ADMIN_ENABLED: ${ADMIN_ENABLED}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:?required}
+    volumes:
+      - media-work:/var/lib/kradnik/media
+      - type: bind
+        source: ../../backups
+        target: /var/lib/kradnik/backups
+        bind:
+          create_host_path: false
+
+  worker:
+    <<: *runtime
+    scale: ${WORKER_REPLICAS:?required}
+    cpus: ${WORKER_CPUS:-0}
+    mem_limit: ${WORKER_MEMORY:-0}
+    environment:
+      <<: *settings
+      KRADNIK_ROLE: WORKER
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+    volumes:
+      - media-work:/var/lib/kradnik/media
+
+  telegram-bot-api:
+    image: ghcr.io/nkudrin713/kradnik-telegram-bot-api:adfd7f6a8e990272851777eeb3ae0def4216f161
+    container_name: kradnik-prod-telegram-bot-api
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:?required}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:?required}
+    volumes:
+      - telegram-bot-api-data:/var/lib/telegram-bot-api
+      - media-work:/var/lib/kradnik/media:ro
+    tmpfs:
+      - /tmp/telegram-bot-api:size=64m,mode=0700,uid=101,gid=101
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  youtube-pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:1.3.2-deno
+    container_name: kradnik-prod-youtube-pot-provider
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "deno",
+          "eval",
+          "--no-config",
+          "const connection = await Deno.connect({ hostname: '127.0.0.1', port: 4416 }); connection.close();",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: kradnik-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kradnik_prod
+      POSTGRES_USER: kradnik
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+    external: true
+    name: kradnik-prod-postgres-data
+  telegram-bot-api-data:
+    external: true
+    name: kradnik-prod-telegram-bot-api-data
+  media-work:
+    external: true
+    name: kradnik-prod-media-work

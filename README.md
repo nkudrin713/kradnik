@@ -22,17 +22,23 @@ Follow a request from `telegram/handler` through the format menu in `choice`, th
 
 ```mermaid
 flowchart LR
-    Handler[Telegram handler] --> Menu[choice]
+    Handler[BOT · Telegram handler] --> Menu[choice]
     Menu -->|Inspect URL| Source[source]
     Sender -->|Save failed download for retry| Menu
     Menu -->|Persist menu| Session[(DownloadChoiceSessionEntity)]
-    Menu -->|Confirm selection| Queue[queue]
-    Queue -->|Claim job| Download[download]
+    Menu -->|Confirm selection| Queue[(PostgreSQL queue)]
+    Queue -->|NOTIFY and atomic claim| Download[WORKER · download]
     Download -->|Fetch files| Source
     Download --> Sender[Telegram sender]
 ```
 
 `DownloadChoiceService` returns immutable `DownloadChoiceSession` snapshots to Telegram handlers. It locks and revalidates the stored menu before creating a job and marking the selection in the same transaction. `JobExecutor` dispatches singles and playlists. `JobLifecycle` records the result before publishing final status updates.
+
+## Scaling
+
+Compose runs one bot and one worker by default. Set `WORKER_REPLICAS` to scale downloads. PostgreSQL stores jobs and wakes workers with `LISTEN/NOTIFY`. A standalone JVM defaults to `KRADNIK_ROLE=ALL`.
+
+See [deployment, upgrades and worker limits](SCALING.md) before switching from a single instance.
 
 ## Contact
 

@@ -5,6 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import java.net.URI
 import java.time.Duration
 
+enum class FileTransfer { AUTO, LOCAL_PATH, MULTIPART }
+
 @ConfigurationProperties("telegram.bot")
 data class TelegramBotProperties(
     val token: String,
@@ -13,13 +15,17 @@ data class TelegramBotProperties(
     val maxUploadBytes: Long = TelegramUploadLimits.CLOUD_MAX_UPLOAD_BYTES,
     val fileStorageChatId: Long? = null,
     val connectTimeout: Duration = Duration.ofSeconds(10),
+    val fileTransferMode: FileTransfer = FileTransfer.AUTO,
     val requestTimeout: Duration = Duration.ofMinutes(60),
 ) {
     val normalizedApiUrl: String = apiUrl.trimEnd('/')
     val normalizedFileApiUrl: String = fileApiUrl.trimEnd('/')
     val localApi: Boolean = normalizedApiUrl != CLOUD_API_URL
 
+    val sharedFiles = localApi && fileTransferMode != FileTransfer.MULTIPART
+
     init {
+        require(localApi || fileTransferMode != FileTransfer.LOCAL_PATH)
         require(token.isNotBlank()) { "telegram.bot.token must not be blank" }
         require(fileStorageChatId != 0L) { "telegram.bot.file-storage-chat-id must not be zero" }
         require(maxUploadBytes in 1..TelegramUploadLimits.LOCAL_MAX_UPLOAD_BYTES) {

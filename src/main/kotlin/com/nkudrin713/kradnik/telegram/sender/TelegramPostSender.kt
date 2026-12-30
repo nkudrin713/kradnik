@@ -102,10 +102,10 @@ class TelegramPostSender(
     }
 
     private fun media(item: Item): InputMedia<*> = when (item.kind) {
-        PostMediaKind.PHOTO -> item.file.attach(properties.localApi, ::InputMediaPhoto, ::InputMediaPhoto)
+        PostMediaKind.PHOTO -> item.file.attach(properties.sharedFiles, ::InputMediaPhoto, ::InputMediaPhoto)
 
         PostMediaKind.VIDEO -> {
-            val video = item.file.attach(properties.localApi, ::InputMediaVideo, ::InputMediaVideo)
+            val video = item.file.attach(properties.sharedFiles, ::InputMediaVideo, ::InputMediaVideo)
             video.supportsStreaming(true)
             item.metadata?.let { metadata ->
                 video.width(metadata.width).height(metadata.height)
@@ -118,14 +118,14 @@ class TelegramPostSender(
     private suspend fun sendSingle(chatId: Long, item: Item, caption: String?, reply: ReplyParameters?): Message {
         val response = when (item.kind) {
             PostMediaKind.PHOTO -> {
-                val request = item.file.attach(properties.localApi, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
+                val request = item.file.attach(properties.sharedFiles, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
                 caption?.let(request::caption)
                 reply?.let(request::replyParameters)
                 api.executeIo(request)
             }
 
             PostMediaKind.VIDEO -> {
-                val request = item.file.attach(properties.localApi, { SendVideo(chatId, it) }, { SendVideo(chatId, it) })
+                val request = item.file.attach(properties.sharedFiles, { SendVideo(chatId, it) }, { SendVideo(chatId, it) })
                 request.supportsStreaming(true)
                 item.metadata?.let { metadata ->
                     request.width(metadata.width).height(metadata.height)

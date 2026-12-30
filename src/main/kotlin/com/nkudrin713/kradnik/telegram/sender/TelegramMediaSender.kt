@@ -45,7 +45,7 @@ class TelegramMediaSender(
     }
 
     suspend fun sendVideo(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null, caption: String? = null): String {
-        val request = file.attach(properties.localApi, { SendVideo(chatId, it) }, { SendVideo(chatId, it) }).supportsStreaming(true)
+        val request = file.attach(properties.sharedFiles, { SendVideo(chatId, it) }, { SendVideo(chatId, it) }).supportsStreaming(true)
         caption?.let(request::caption)
         if (file is TelegramInput.Local) {
             val metadata = videoMetadataProbe.probe(file.path)
@@ -95,7 +95,7 @@ class TelegramMediaSender(
         durationSeconds: Int? = null,
         replyToMessageId: Int? = null,
     ): String {
-        val request = file.attach(properties.localApi, { SendAudio(chatId, it) }, { SendAudio(chatId, it) })
+        val request = file.attach(properties.sharedFiles, { SendAudio(chatId, it) }, { SendAudio(chatId, it) })
         title?.let(request::title)
         performer?.let(request::performer)
         durationSeconds?.let(request::duration)
@@ -144,7 +144,7 @@ class TelegramMediaSender(
     }
 
     suspend fun sendDocument(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null): String {
-        val request = file.attach(properties.localApi, { SendDocument(chatId, it) }, { SendDocument(chatId, it) })
+        val request = file.attach(properties.sharedFiles, { SendDocument(chatId, it) }, { SendDocument(chatId, it) })
         addReplyParameters(request, replyToMessageId)
         return apiClient.executeIo(request, uploadContext(file)).message()?.document()?.fileId()
             ?: throw TelegramSendException("Telegram response does not contain document")
@@ -165,11 +165,11 @@ class TelegramMediaSender(
     private suspend fun sendPhotoBatch(chatId: Long, files: List<TelegramInput>, replyId: Int?): List<String> {
         if (files.size == 1) {
             val file = files.single()
-            val request = file.attach(properties.localApi, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
+            val request = file.attach(properties.sharedFiles, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
             addReplyParameters(request, replyId)
             return listOf(photoId(apiClient.executeIo(request, uploadContext(file)).message()))
         }
-        val media = files.map { it.attach(properties.localApi, ::InputMediaPhoto, ::InputMediaPhoto) }
+        val media = files.map { it.attach(properties.sharedFiles, ::InputMediaPhoto, ::InputMediaPhoto) }
         val request = SendMediaGroup(chatId, *media.toTypedArray())
         addReplyParameters(request, replyId)
         val messages = apiClient.executeIo(request).messages()

@@ -10,6 +10,7 @@ import java.util.Comparator
 @Component
 class WorkDirCleaner(
     @Value($$"${download.work-dir:/tmp/kradnik-downloads}") workDir: String,
+    private val jdbc: org.springframework.jdbc.core.JdbcTemplate? = null,
 ) {
     private val root = Path.of(workDir)
     private val logger = LoggerFactory.getLogger(javaClass)
@@ -24,20 +25,34 @@ class WorkDirCleaner(
      * Creates a fresh job directory beneath the configured workspace root, creating the root if necessary.
      * Fails if the job directory already exists so a new attempt cannot reuse an interrupted download.
      */
-    fun create(jobId: Long): Path {
+    fun create(jobId: Long, token: java.util.UUID? = null): Path {
         Files.createDirectories(root)
-        // A failed startup cleanup must never let yt-dlp reuse a partial download.
-        return Files.createDirectory(root.resolve(jobId.toString()))
+        if (Files.getFileStore(root).usableSpace < 64L * 1024 * 1024) {
+            throw com.nkudrin713.kradnik.download.DownloadFailure(com.nkudrin713.kradnik.download.DownloadFailureReason.DISK_FULL, "Download workspace is full")
+        }
+        return Files.createDirectory(root.resolve(if (token == null) "$jobId" else "$jobId-$token"))
     }
 
-    /**
-     * Removes entries with numeric job names before any worker starts; other root entries are left untouched.
-     * Directory traversal does not follow symlinks. Per-entry deletion failures are logged by [deleteRecursively].
-     */
+    /** Only expired workspaces from this service. A failed database lookup leaves the files untouched. */
     fun cleanInterruptedJobs() {
         if (!Files.isDirectory(root)) return
+        val cutoff = System.currentTimeMillis() - 3_600_000
         Files.list(root).use { paths ->
-            paths.filter { it.fileName.toString().toLongOrNull() != null }.forEach(::deleteRecursively)
+            paths.forEach { path ->
+                val name = path.fileName.toString()
+                val id = name.substringBefore('-').toLongOrNull() ?: return@forEach
+                if (!Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return@forEach
+                if (Files.getLastModifiedTime(path).toMillis() >= cutoff) return@forEach
+                val token = name.substringAfter('-', "")
+                if (token.isNotEmpty() && runCatching { java.util.UUID.fromString(token) }.isFailure) return@forEach
+                val live = jdbc?.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM download_jobs WHERE id = ? AND status = 'processing' AND lease_token::text = ?)",
+                    Boolean::class.java,
+                    id,
+                    token,
+                )
+                if (live == false) deleteRecursively(path)
+            }
         }
     }
 

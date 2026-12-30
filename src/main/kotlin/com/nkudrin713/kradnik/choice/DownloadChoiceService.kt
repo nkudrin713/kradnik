@@ -40,6 +40,7 @@ class DownloadChoiceService(
     private val consumedSessionTtl: Duration = Duration.ofMinutes(30),
     @param:Value($$"${download.choice-session-max-age:30d}")
     private val unselectedSessionMaxAge: Duration = Duration.ofDays(30),
+    @param:Value("\${kradnik.role:ALL}") private val role: String = "ALL",
 ) {
     init {
         require(consumedSessionTtl.isPositive) { "download.choice-session-ttl must be positive" }
@@ -204,6 +205,7 @@ class DownloadChoiceService(
     @Scheduled(fixedDelayString = $$"${download.choice-session-cleanup-delay-ms:600000}")
     @Transactional
     fun deleteExpiredSessions() {
+        if (role == "WORKER") return
         val now = clock.instant()
         repository.deleteConsumed(now)
         repository.deleteExpiredUnselected(now.minus(unselectedSessionMaxAge))

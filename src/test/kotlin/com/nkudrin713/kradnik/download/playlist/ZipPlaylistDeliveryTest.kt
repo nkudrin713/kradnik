@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.testSpec
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.queue.DownloadJob
 import com.nkudrin713.kradnik.queue.DownloadJobStatus
+import com.nkudrin713.kradnik.queue.JobClaim
 import com.nkudrin713.kradnik.queue.JobRecipient
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.queue.worker.JobExecutor
@@ -89,9 +90,9 @@ class ZipPlaylistDeliveryTest {
         processor().process(job)
 
         coVerify(exactly = 3) { downloader.download(any(), any(), job.spec.source) }
-        verify { jobs.complete(job.id, "zip-file-id") }
+        verify { jobs.complete(job.claim, "zip-file-id") }
         verify(exactly = 0) { jobs.savePlaylistResult(any(), any()) }
-        verify { jobs.savePlaylistFailures(1, match { it.map(PlaylistAudioResult::position) == listOf(2) }) }
+        verify { jobs.savePlaylistFailures(JobClaim(1, null), match { it.map(PlaylistAudioResult::position) == listOf(2) }) }
         verify { telegram.editPlaylistProgress(any(), "📦 Creating ZIP archive", 1, job.recipient.language, any()) }
         verify {
             telegram.editPlaylistReport(
@@ -110,7 +111,7 @@ class ZipPlaylistDeliveryTest {
     fun rejectsActualTotalSizeAndCleansWithoutUploading() = runBlocking {
         successfulDownloads(100)
         processor(limit = 250).process(job)
-        verify { jobs.fail(job.id, any()) }
+        verify { jobs.fail(job.claim, any()) }
         verify { telegram.editFailure(any(), telegramMessages().text(job.recipient.language, MessageKey.ERROR_PLAYLIST_ZIP_TOO_LARGE), any(), job.recipient.language, job.id) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
@@ -131,7 +132,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(match { it.position == 2 }, any(), job.spec.source) } throws IOException("Disk failure")
         processor().process(job)
-        verify { jobs.fail(job.id, "Disk failure") }
+        verify { jobs.fail(job.claim, "Disk failure") }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -141,8 +142,8 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(any(), any(), job.spec.source) } throws YtDlpException("Unavailable")
         processor().process(job)
-        verify { jobs.fail(job.id, "No playlist items could be downloaded") }
-        verify { jobs.savePlaylistFailures(1, match { it.size == 3 }) }
+        verify { jobs.fail(job.claim, "No playlist items could be downloaded") }
+        verify { jobs.savePlaylistFailures(JobClaim(1, null), match { it.size == 3 }) }
         coVerify(exactly = 0) { sender.sendDocument(any(), any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -152,7 +153,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { sender.sendDocument(any(), any(), any()) } throws IOException("Upload failed")
         processor().process(job)
-        verify { jobs.fail(job.id, "Upload failed") }
+        verify { jobs.fail(job.claim, "Upload failed") }
         verify(exactly = 0) { jobs.complete(any(), any()) }
         assertFalse(Files.exists(root.resolve("1")))
     }
@@ -180,7 +181,7 @@ class ZipPlaylistDeliveryTest {
         successfulDownloads()
         coEvery { downloader.download(any(), any(), job.spec.source) } coAnswers { awaitCancellation() }
         processor(timeout = Duration.ofMillis(100)).process(job)
-        verify { jobs.fail(job.id, "Playlist archive exceeded its time limit") }
+        verify { jobs.fail(job.claim, "Playlist archive exceeded its time limit") }
         assertFalse(Files.exists(root.resolve("1")))
     }
 
@@ -217,7 +218,7 @@ class ZipPlaylistDeliveryTest {
 
     private fun successfulDownloads(size: Int = 10) {
         every { jobs.statusOf(1) } returns DownloadJobStatus.PROCESSING
-        every { jobs.savePlaylistFailures(1, any()) } returns true
+        every { jobs.savePlaylistFailures(JobClaim(1, null), any()) } returns true
         every { jobs.complete(any(), any()) } returns true
         every { jobs.fail(any(), any()) } returns true
         coEvery { downloader.download(any(), any(), job.spec.source) } answers {

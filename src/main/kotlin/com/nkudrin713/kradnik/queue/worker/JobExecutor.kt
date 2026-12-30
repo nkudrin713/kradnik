@@ -40,7 +40,7 @@ class JobExecutor(
     }
 
     private suspend fun deliver(job: DownloadJob): DeliveryResult? {
-        val directory = lazy { cleaner.create(job.id) }
+        val directory = lazy { cleaner.create(job.id, job.claim.token) }
         try {
             return when (val plan = job.spec) {
                 is SinglePlan -> single.cached(job, plan) ?: single.download(job, plan, directory.value, lifecycle.progress(job))

@@ -32,6 +32,7 @@ import com.nkudrin713.kradnik.queue.CreateDownloadJobCommand
 import com.nkudrin713.kradnik.queue.DownloadJob
 import com.nkudrin713.kradnik.queue.DownloadJobService
 import com.nkudrin713.kradnik.queue.DownloadJobStatus
+import com.nkudrin713.kradnik.queue.JobClaim
 import com.nkudrin713.kradnik.queue.JobRecipient
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.queue.worker.DownloadJobProcessor
@@ -74,7 +75,7 @@ class SourceBoundaryTest {
         val media = SingleMediaDownloader(engine, mockk(), mockk(), mockk(), mockk(), PostHandler(engine, DownloadPreflightService(AudioUploadPlanner(limits), limits), mockk()))
         val store = mockk<JobStore>()
         every { store.insert(any()) } answers { firstArg<CreateDownloadJobCommand>().let { DownloadJob(id = 41, spec = it.spec, recipient = it.recipient) } }
-        every { store.complete(41, "custom-post-receipt") } returns true
+        every { store.complete(JobClaim(41, null), "custom-post-receipt") } returns true
         val jobs = DownloadJobService(store)
         val selected = source.select(source.spec, MediaSelection.Post("Text"))
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
@@ -95,7 +96,7 @@ class SourceBoundaryTest {
         JobExecutor(single, mockk(), JobLifecycle(store, notifications, engine), WorkDirCleaner(directory.toString())).process(job)
 
         assertEquals(listOf("first", "second", "first"), content)
-        verify(exactly = 1) { store.complete(41, "custom-post-receipt") }
+        verify(exactly = 1) { store.complete(JobClaim(41, null), "custom-post-receipt") }
         verify(exactly = 1) { notifications.completed(job) }
         assertTrue(!Files.exists(directory.resolve("41")))
     }
@@ -116,10 +117,10 @@ class SourceBoundaryTest {
         val jobs = DownloadJobService(store)
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = selected)))
         every { store.statusOf(42) } returns DownloadJobStatus.PROCESSING
-        every { store.savePlaylistResult(42, any()) } returns true
-        every { store.savePlaylistFailures(42, any()) } returns true
-        every { store.confirmPlaylistBatch(42, setOf(1, 2)) } returns true
-        every { store.complete(42, "custom-playlist-receipt") } returns true
+        every { store.savePlaylistResult(JobClaim(42, null), any()) } returns true
+        every { store.savePlaylistFailures(JobClaim(42, null), any()) } returns true
+        every { store.confirmPlaylistBatch(JobClaim(42, null), setOf(1, 2)) } returns true
+        every { store.complete(JobClaim(42, null), "custom-playlist-receipt") } returns true
         val notifications = mockk<TelegramJobProgress>(relaxed = true)
         every { notifications.forJob(job) } returns JobProgress {}
         val delivery = mockk<TelegramPlaylistSender>()
@@ -146,7 +147,7 @@ class SourceBoundaryTest {
         JobExecutor(mockk(), processor, JobLifecycle(store, notifications, engine), cleaner).process(job)
 
         assertTrue(source.downloaded)
-        verify(exactly = 1) { store.complete(42, "custom-playlist-receipt") }
+        verify(exactly = 1) { store.complete(JobClaim(42, null), "custom-playlist-receipt") }
         coVerify(exactly = if (mode == PlaylistDeliveryMode.AUDIO_MESSAGES) 1 else 0) { delivery.sendAudioBatch(any(), any()) }
         coVerify(exactly = if (mode == PlaylistDeliveryMode.ZIP) 1 else 0) { delivery.sendArchive(any(), any()) }
         assertTrue(!Files.exists(directory.resolve("42")))
@@ -166,7 +167,7 @@ class SourceBoundaryTest {
         val jobs = DownloadJobService(store)
         val job = requireNotNull(jobs.createJob(CreateDownloadJobCommand(recipient = JobRecipient(1, 2), spec = source.playlist("https://fixture.test/list", "320K"))))
         every { store.statusOf(43) } returns DownloadJobStatus.PROCESSING
-        every { store.savePlaylistResult(43, any()) } returns true
+        every { store.savePlaylistResult(JobClaim(43, null), any()) } returns true
         val delivery = mockk<TelegramPlaylistSender> { coEvery { checkStorage() } returns Unit }
         every { store.findAudio(any(), any()) } returns emptyMap()
         val limits = TelegramUploadLimits(10_000)
@@ -175,7 +176,7 @@ class SourceBoundaryTest {
         val workflow = AudioMessagesPlaylistWorkflow(store, AudioDownloader(SourceRegistry(listOf(source)), limits), delivery, cleaner)
 
         val failure = assertFailsWith<PlaylistEmptyException> {
-            workflow.run(43, job.playlistPlan(), job.playlistResults, DeliveryContext.Chat(job.recipient.chatId, job.recipient.requestMessageId), root) {}
+            workflow.run(JobClaim(43, null), job.playlistPlan(), job.playlistResults, DeliveryContext.Chat(job.recipient.chatId, job.recipient.requestMessageId), root) {}
         }
 
         assertEquals(PlaylistItemFailure.PRIVATE, failure.failures.single().failure)

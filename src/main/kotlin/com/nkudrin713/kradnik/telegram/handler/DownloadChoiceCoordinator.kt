@@ -44,6 +44,8 @@ class DownloadChoiceCoordinator(
     private val telegramSender: TelegramSender,
     private val messages: Messages,
     private val runtime: BotTelemetry = BotTelemetry.NONE,
+    private val database: org.springframework.jdbc.core.JdbcTemplate? = null,
+    @org.springframework.beans.factory.annotation.Value("\${kradnik.role:ALL}") private val role: String = "ALL",
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val executor = ThreadPoolExecutor(
@@ -57,7 +59,7 @@ class DownloadChoiceCoordinator(
     )
 
     init {
-        repeat(2) { runtime.register("metadata-${it + 1}", "metadata") }
+        if (role != "WORKER") repeat(2) { runtime.register("metadata-${it + 1}", "metadata") }
     }
 
     @PreDestroy
@@ -75,6 +77,15 @@ class DownloadChoiceCoordinator(
     }
 
     fun prepare(command: PrepareDownloadChoiceCommand) {
+        if (database?.queryForObject(
+                "SELECT EXISTS (SELECT FROM pending_menus WHERE update_id = ? UNION ALL SELECT FROM download_choice_sessions WHERE telegram_update_id = ?)",
+                Boolean::class.java,
+                command.telegramUpdateId,
+                command.telegramUpdateId,
+            ) == true
+        ) {
+            return
+        }
         val messageAddress = command.guestQueryId
             ?.let {
                 telegramSender.answerGuestMessage(
@@ -101,12 +112,36 @@ class DownloadChoiceCoordinator(
     }
 
     private fun submit(command: PrepareDownloadChoiceCommand, messageAddress: MessageAddress) {
+        val inserted = database?.update(
+            "INSERT INTO pending_menus(update_id, command_json, message_id, inline_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            command.telegramUpdateId,
+            com.nkudrin713.kradnik.queue.SavedDownloadJson.mapper.writeValueAsString(command.copy(guestQueryId = null)),
+            (messageAddress as? MessageAddress.Chat)?.messageId,
+            (messageAddress as? MessageAddress.Inline)?.inlineMessageId,
+        )
+        if (inserted != 0) dispatch(command, messageAddress)
+    }
+
+    fun resumePending() {
+        database?.query("SELECT * FROM pending_menus ORDER BY created_at") { row, _ ->
+            val command = com.nkudrin713.kradnik.queue.SavedDownloadJson.mapper.readValue(row.getString("command_json"), PrepareDownloadChoiceCommand::class.java)
+            val address = MessageAddress.from(command.telegramChatId, row.getObject("message_id") as Int?, row.getString("inline_id"))
+            dispatch(command, requireNotNull(address))
+        }
+    }
+
+    private fun finished(command: PrepareDownloadChoiceCommand) {
+        database?.update("DELETE FROM pending_menus WHERE update_id = ?", command.telegramUpdateId)
+    }
+
+    private fun dispatch(command: PrepareDownloadChoiceCommand, messageAddress: MessageAddress) {
         runtime.metadataQueue(1)
         try {
             executor.execute {
                 val id = runtime.metadataStarted()
                 try {
                     runBlocking { prepareAsync(command, messageAddress) }
+                    finished(command)
                 } finally {
                     id?.let { runtime.state(it, "IDLE") }
                 }
@@ -115,6 +150,7 @@ class DownloadChoiceCoordinator(
             runtime.metadataQueue(-1)
             runtime.error(RuntimeError.METADATA_REJECTED)
             showFailure(command, messageAddress, messages.text(command.language, MessageKey.ERROR_CHOICE_PREPARATION))
+            finished(command)
         }
     }
 

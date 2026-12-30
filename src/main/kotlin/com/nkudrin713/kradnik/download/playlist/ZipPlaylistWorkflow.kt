@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.download.PlaylistWorkspaceBudget
 import com.nkudrin713.kradnik.download.TelegramUploadLimits
 import com.nkudrin713.kradnik.download.monitorWorkspace
 import com.nkudrin713.kradnik.queue.DownloadJobStatus
+import com.nkudrin713.kradnik.queue.JobClaim
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.telegram.sender.DeliveryContext
 import com.nkudrin713.kradnik.telegram.sender.TelegramPlaylistSender
@@ -59,11 +60,11 @@ class ZipPlaylistWorkflow(
      * An empty result fails the attempt. The workflow timeout becomes an [IllegalStateException], while
      * parent cancellation propagates. The caller owns cleanup of [root], including partial files and the ZIP.
      */
-    suspend fun run(jobId: Long, request: PlaylistPlan, context: DeliveryContext.Chat, root: Path, progress: JobProgress): DeliveryResult.Playlist? {
+    suspend fun run(claim: JobClaim, request: PlaylistPlan, context: DeliveryContext.Chat, root: Path, progress: JobProgress): DeliveryResult.Playlist? {
         try {
             return withTimeout(timeout.toMillis().milliseconds) {
                 monitorWorkspace({ budget.check(root) }) {
-                    downloadAndSend(jobId, request, context, root, progress)
+                    downloadAndSend(claim, request, context, root, progress)
                 }
             }
         } catch (error: TimeoutCancellationException) {
@@ -72,11 +73,11 @@ class ZipPlaylistWorkflow(
         }
     }
 
-    private suspend fun downloadAndSend(jobId: Long, request: PlaylistPlan, context: DeliveryContext.Chat, root: Path, progress: JobProgress): DeliveryResult.Playlist? {
+    private suspend fun downloadAndSend(claim: JobClaim, request: PlaylistPlan, context: DeliveryContext.Chat, root: Path, progress: JobProgress): DeliveryResult.Playlist? {
         val totalBytes = AtomicLong()
         val tracker = PlaylistProgressTracker(request.entries, progress)
         // Local results belong to this attempt. Startup cleanup removes all files, so retries rebuild the archive.
-        val files = items.map(jobId, tracker.pending) { entry ->
+        val files = items.map(claim.id, tracker.pending) { entry ->
             tracker.started(entry)
             tracker.downloading(tracker.pending)
             val directory = withContext(Dispatchers.IO) { Files.createDirectory(root.resolve(entry.position.toString())) }
@@ -86,7 +87,7 @@ class ZipPlaylistWorkflow(
                 if (error.reason == DownloadFailureReason.TOO_LARGE) throw PlaylistSizeLimitException(error)
                 if (!error.isPlaylistSourceFailure()) throw error
                 budget.check(root)
-                logger.warn("PLAYLIST_JOB[{}] item {} unavailable: {}", jobId, entry.position, error.message, error)
+                logger.warn("PLAYLIST_JOB[{}] item {} unavailable: {}", claim.id, entry.position, error.message, error)
                 tracker.finished(entry, error.itemFailure(entry.position))
                 workDirCleaner.deleteRecursively(directory)
                 return@map null
@@ -97,7 +98,7 @@ class ZipPlaylistWorkflow(
             PlaylistLocalFile(entry, file.file)
         }
         val saved = withContext(Dispatchers.IO) {
-            jobs.statusOf(jobId) == DownloadJobStatus.PROCESSING && jobs.savePlaylistFailures(jobId, tracker.failures)
+            jobs.statusOf(claim.id) == DownloadJobStatus.PROCESSING && jobs.savePlaylistFailures(claim, tracker.failures)
         }
         if (!saved) return null
         if (files.isEmpty()) throw PlaylistEmptyException(tracker.failures)
@@ -111,7 +112,7 @@ class ZipPlaylistWorkflow(
         } catch (error: Exception) {
             throw PlaylistOperationException(DownloadFailureReason.ARCHIVE_FAILED, error)
         }
-        if (withContext(Dispatchers.IO) { jobs.statusOf(jobId) } != DownloadJobStatus.PROCESSING) return null
+        if (withContext(Dispatchers.IO) { jobs.statusOf(claim.id) } != DownloadJobStatus.PROCESSING) return null
         currentCoroutineContext().ensureActive()
         progress.update(DownloadPhase.UPLOADING)
         val fileId = try {

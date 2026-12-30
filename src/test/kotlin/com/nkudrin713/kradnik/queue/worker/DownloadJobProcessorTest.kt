@@ -15,6 +15,7 @@ import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.queue.DownloadJob
 import com.nkudrin713.kradnik.queue.DownloadJobStatus
+import com.nkudrin713.kradnik.queue.JobClaim
 import com.nkudrin713.kradnik.queue.JobRecipient
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.source.ExtractorSettings
@@ -101,10 +102,10 @@ class DownloadJobProcessorTest {
 
     @Test
     fun sendsOnceAndRetriesCompletionAfterDatabaseOutage() = runTest {
-        every { jobs.complete(job.id, "file") } throws TransientDataAccessResourceException("database offline") andThen true
+        every { jobs.complete(job.claim, "file") } throws TransientDataAccessResourceException("database offline") andThen true
         processor().process(job)
         coVerify(exactly = 1) { sender.send(any(), any()) }
-        verify(exactly = 2) { jobs.complete(job.id, "file") }
+        verify(exactly = 2) { jobs.complete(job.claim, "file") }
         verify { telegram.deleteMessage(2, 3) }
         assertFalse(root.resolve("1").exists())
     }
@@ -113,7 +114,7 @@ class DownloadJobProcessorTest {
     fun downloaderFailureMarksFailedAndCleans() = runTest {
         coEvery { engine.download(any(), any(), any()) } throws IllegalStateException("download failed")
         processor().process(job)
-        verify { jobs.fail(job.id, "download failed") }
+        verify { jobs.fail(job.claim, "download failed") }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -122,7 +123,7 @@ class DownloadJobProcessorTest {
     fun telegramFailureMarksFailedWithoutRetry() = runTest {
         coEvery { sender.send(any(), any()) } throws IllegalStateException("Telegram unavailable")
         processor().process(job)
-        verify { jobs.fail(job.id, "Telegram unavailable") }
+        verify { jobs.fail(job.claim, "Telegram unavailable") }
         coVerify(exactly = 1) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -131,7 +132,7 @@ class DownloadJobProcessorTest {
     fun rejectsOversizeFileBeforeSending() = runTest {
         coEvery { engine.download(any(), any(), any()) } returns DownloadedFile(root.resolve("large"), 101)
         processor().process(job)
-        verify { jobs.fail(job.id, any()) }
+        verify { jobs.fail(job.claim, any()) }
         verify { telegram.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, MessageKey.STATUS_REJECTED_TOO_LARGE), any(), job.recipient.language, 1) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
@@ -141,7 +142,7 @@ class DownloadJobProcessorTest {
     fun rejectsKnownOversizeBeforeDownload() = runTest {
         every { preflight.requireAllowed(any(), any()) } throws DownloadRejectedException("too large")
         processor().process(job)
-        verify { jobs.fail(job.id, "too large") }
+        verify { jobs.fail(job.claim, "too large") }
         coVerify(exactly = 0) { engine.download(any(), any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -151,7 +152,7 @@ class DownloadJobProcessorTest {
         val outage = TransientDataAccessResourceException("offline")
         var writes = 0
         var polls = 0
-        every { jobs.complete(job.id, "file") } answers {
+        every { jobs.complete(job.claim, "file") } answers {
             if (++writes <= 3) throw outage
             true
         }
@@ -173,7 +174,7 @@ class DownloadJobProcessorTest {
 
     @Test
     fun recoveryDiscardsTheReceiptIfCancellationWon() = runTest {
-        every { jobs.complete(job.id, "file") } throws TransientDataAccessResourceException("offline")
+        every { jobs.complete(job.claim, "file") } throws TransientDataAccessResourceException("offline")
         every { jobs.statusOf(job.id) } returns DownloadJobStatus.PROCESSING andThen DownloadJobStatus.CANCELLED_BY_USER
 
         processor().process(job)
@@ -187,7 +188,7 @@ class DownloadJobProcessorTest {
     fun shutdownCancelsRecoveryWithoutFailingOrResending() = runTest {
         val retriesExhausted = CompletableDeferred<Unit>()
         var attempts = 0
-        every { jobs.complete(job.id, "file") } answers {
+        every { jobs.complete(job.claim, "file") } answers {
             if (++attempts == 3) retriesExhausted.complete(Unit)
             throw TransientDataAccessResourceException("offline")
         }
@@ -205,7 +206,7 @@ class DownloadJobProcessorTest {
     fun recordsOriginalFailureWhenTheDatabaseReturns() = runTest {
         coEvery { engine.download(any(), any(), any()) } throws IllegalStateException("source failed")
         var attempts = 0
-        every { jobs.fail(job.id, "source failed") } answers {
+        every { jobs.fail(job.claim, "source failed") } answers {
             if (++attempts <= 3) throw TransientDataAccessResourceException("offline")
             true
         }
@@ -217,10 +218,10 @@ class DownloadJobProcessorTest {
 
     @Test
     fun rejectedFailureDetailsDoNotReplayDelivery() = runTest {
-        every { jobs.complete(job.id, "file") } throws IllegalStateException("write failed")
-        every { jobs.fail(job.id, "write failed") } throws org.springframework.dao.DataIntegrityViolationException("invalid diagnostic")
+        every { jobs.complete(job.claim, "file") } throws IllegalStateException("write failed")
+        every { jobs.fail(job.claim, "write failed") } throws org.springframework.dao.DataIntegrityViolationException("invalid diagnostic")
         processor().process(job)
-        verify(exactly = 1) { jobs.fail(job.id, "Failure details unavailable") }
+        verify(exactly = 1) { jobs.fail(job.claim, "Failure details unavailable") }
         coVerify(exactly = 1) { sender.send(any(), any()) }
         verify(exactly = 1) { telegram.editFailure(any(), any(), any(), any(), job.id) }
     }
@@ -228,19 +229,19 @@ class DownloadJobProcessorTest {
     @Test
     fun cancellationWinsWhileSavingFallbackDiagnostic() = runTest {
         coEvery { engine.download(any(), any(), any()) } throws IllegalStateException("download failed")
-        every { jobs.fail(job.id, "download failed") } throws org.springframework.dao.DataIntegrityViolationException("invalid diagnostic")
-        every { jobs.fail(job.id, "Failure details unavailable") } returns false
+        every { jobs.fail(job.claim, "download failed") } throws org.springframework.dao.DataIntegrityViolationException("invalid diagnostic")
+        every { jobs.fail(job.claim, "Failure details unavailable") } returns false
         processor().process(job)
-        verify(exactly = 1) { jobs.fail(job.id, "Failure details unavailable") }
+        verify(exactly = 1) { jobs.fail(job.claim, "Failure details unavailable") }
         verify(exactly = 0) { telegram.editFailure(any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun completionWriteFailureDoesNotRepeatDelivery() = runTest {
-        every { jobs.complete(job.id, "file") } throws IllegalStateException("write failed")
+        every { jobs.complete(job.claim, "file") } throws IllegalStateException("write failed")
         processor().process(job)
         coVerify(exactly = 1) { sender.send(any(), any()) }
-        verify(exactly = 1) { jobs.fail(job.id, "write failed") }
+        verify(exactly = 1) { jobs.fail(job.claim, "write failed") }
         assertFalse(root.resolve("1").exists())
     }
 
@@ -257,7 +258,7 @@ class DownloadJobProcessorTest {
     fun recordsFailureWhenInitialStatusCheckThrows() = runTest {
         every { jobs.statusOf(job.id) } throws IllegalStateException("status unavailable")
         processor().process(job)
-        verify { jobs.fail(job.id, "status unavailable") }
+        verify { jobs.fail(job.claim, "status unavailable") }
         verify(exactly = 0) { cache.find(any()) }
     }
 
@@ -281,7 +282,7 @@ class DownloadJobProcessorTest {
 
         processor().process(single)
 
-        verify { jobs.complete(single.id, "staged") }
+        verify { jobs.complete(single.claim, "staged") }
         coVerify(exactly = 0) { engine.prepare(any()) }
     }
 
@@ -290,7 +291,7 @@ class DownloadJobProcessorTest {
         every { cache.find(any()) } returns "cached"
         coEvery { sender.sendCached(DeliveryContext.fromJob(job), OutputType.AUDIO, "cached") } returns "cached"
         processor().process(job)
-        verify { jobs.complete(job.id, "cached") }
+        verify { jobs.complete(job.claim, "cached") }
         coVerify(exactly = 0) {
             engine.inspect(any())
             engine.prepare(any())
@@ -302,7 +303,7 @@ class DownloadJobProcessorTest {
     fun statusUpdateFailureDoesNotTurnSuccessfulDeliveryIntoFailure() = runTest {
         every { telegram.deleteMessage(any(), any()) } throws IllegalStateException("message gone")
         processor().process(job)
-        verify { jobs.complete(job.id, "file") }
+        verify { jobs.complete(job.claim, "file") }
         verify(exactly = 0) { jobs.fail(any(), any()) }
     }
 
@@ -312,7 +313,7 @@ class DownloadJobProcessorTest {
         coEvery { sender.sendCached(DeliveryContext.fromJob(job), OutputType.AUDIO, "stale") } returns null
         processor().process(job)
         coVerify(exactly = 1) { engine.download(any(), any(), any()) }
-        verify { jobs.complete(job.id, "file") }
+        verify { jobs.complete(job.claim, "file") }
     }
 
     @Test
@@ -323,7 +324,7 @@ class DownloadJobProcessorTest {
             description = "server unavailable",
         )
         processor().process(job)
-        verify { jobs.fail(job.id, any()) }
+        verify { jobs.fail(job.claim, any()) }
         coVerify(exactly = 0) { engine.download(any(), any(), any()) }
     }
 
@@ -339,7 +340,7 @@ class DownloadJobProcessorTest {
         coEvery { video.prepare(raw, any(), 1) } returns compatible
         processor().process(job)
         coVerify { sender.send(DeliveryContext.fromJob(job), MediaArtifact.Video(compatible.file)) }
-        verify { jobs.complete(job.id, "file") }
+        verify { jobs.complete(job.claim, "file") }
     }
 
     @Test
@@ -348,7 +349,7 @@ class DownloadJobProcessorTest {
             com.nkudrin713.kradnik.source.ytdlp.YtDlpAuthenticationRequiredException("login needed")
         processor().process(job)
         verify { telegram.editFailure(MessageAddress.Chat(2, 3), telegramMessages().text(job.recipient.language, MessageKey.STATUS_AUTHENTICATION_REQUIRED), any(), job.recipient.language, 1) }
-        verify { jobs.fail(job.id, "login needed") }
+        verify { jobs.fail(job.claim, "login needed") }
     }
 
     @Test
@@ -359,7 +360,7 @@ class DownloadJobProcessorTest {
 
         processor().process(job)
 
-        verify { jobs.fail(job.id, any()) }
+        verify { jobs.fail(job.claim, any()) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
     }
@@ -374,7 +375,7 @@ class DownloadJobProcessorTest {
 
         processor(DownloadPreflightService(AudioUploadPlanner(limits), limits)).process(job)
 
-        verify { jobs.fail(job.id, any()) }
+        verify { jobs.fail(job.claim, any()) }
         coVerify(exactly = 0) { engine.download(any(), any(), any()) }
         coVerify(exactly = 0) { sender.send(any(), any()) }
         assertFalse(root.resolve("1").exists())
@@ -392,12 +393,12 @@ class DownloadJobProcessorTest {
 
         coVerify(exactly = 1) { sender.send(any(), MediaArtifact.Photos(listOf(root.resolve("first.jpg"), root.resolve("second.jpg")))) }
         coVerify(exactly = 0) { video.prepare(any(), any(), any()) }
-        verify { jobs.complete(job.id, "file") }
+        verify { jobs.complete(job.claim, "file") }
     }
 
     @Test
     fun cancelledCompletionDoesNotDeleteStatusOrMarkFailed() = runTest {
-        every { jobs.complete(job.id, "file") } returns false
+        every { jobs.complete(job.claim, "file") } returns false
 
         processor().process(job)
 
@@ -426,11 +427,11 @@ class DownloadJobProcessorTest {
         coEvery { engine.prepare(request) } returns prepared
         every { preflight.requireAllowed(request, prepared.metadata) } returns adjusted
         coEvery { engine.download(adjusted, prepared, any()) } returns DownloadedFile(root.resolve("track.mp3").apply { writeText("audio") }, 10)
-        every { jobs.complete(1, "file", "youtube:video:id:audio:youtube_audio:audio:64K") } returns true
+        every { jobs.complete(JobClaim(1, null), "file", "youtube:video:id:audio:youtube_audio:audio:64K") } returns true
 
         processor().process(job(request))
 
-        verify { jobs.complete(1, "file", "youtube:video:id:audio:youtube_audio:audio:64K") }
+        verify { jobs.complete(JobClaim(1, null), "file", "youtube:video:id:audio:youtube_audio:audio:64K") }
         assertEquals("youtube:video:id:audio:youtube_audio:audio:128K", request.cacheKey)
     }
 
@@ -456,7 +457,7 @@ class DownloadJobProcessorTest {
         processor().process(job)
 
         coVerify { engine.download(savedSpec, prepared, any()) }
-        verify { jobs.complete(job.id, "file") }
+        verify { jobs.complete(job.claim, "file") }
         assertEquals("existing:telegram-video-h264-v1", job.spec.cacheKey)
         assertEquals(listOf("-x", "--audio-quality", "40K"), job.spec.source.requireExtractor().extraArgs)
     }
@@ -488,7 +489,7 @@ class DownloadJobProcessorTest {
             preflight.requireAllowed(postSpec, prepared.metadata)
             engine.download(postSpec, prepared, any())
             sender.send(any(), any())
-            jobs.complete(job.id, "file")
+            jobs.complete(job.claim, "file")
         }
     }
 }

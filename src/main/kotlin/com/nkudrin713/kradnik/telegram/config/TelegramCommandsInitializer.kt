@@ -19,11 +19,13 @@ import org.springframework.stereotype.Component
 class TelegramCommandsInitializer(
     private val bot: TelegramBot,
     private val messages: Messages,
+    @org.springframework.beans.factory.annotation.Value("\${kradnik.role:ALL}") private val role: String = "ALL",
 ) : ApplicationRunner {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val commandScopes = listOf(null, BotCommandScopeAllPrivateChats())
 
     override fun run(args: ApplicationArguments) {
+        if (role == "WORKER") return
         commandScopes.forEach { scope ->
             commandLanguages.forEach { language ->
                 deleteCommands(scope, language)

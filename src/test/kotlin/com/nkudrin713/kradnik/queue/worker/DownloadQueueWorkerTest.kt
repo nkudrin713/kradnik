@@ -81,7 +81,7 @@ class DownloadQueueWorkerTest {
         assertTrue(runtime.snapshot().workers.all { it.state == "STOPPED" && it.jobId == null })
         verifyOrder {
             cleaner.cleanInterruptedJobs()
-            jobs.requeueProcessingJobs()
+            jobs.recoverExpired()
             jobs.claimNext(DownloadWorkloadType.SINGLE)
         }
     }

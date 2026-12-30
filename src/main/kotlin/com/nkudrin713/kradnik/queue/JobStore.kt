@@ -11,7 +11,17 @@ import org.springframework.transaction.annotation.Transactional
 
 @Repository
 @Transactional(readOnly = true)
-class JobStore(private val repository: DownloadJobRepository) {
+class JobStore(
+    private val repository: DownloadJobRepository,
+    @org.springframework.beans.factory.annotation.Value($$"${download.cluster-singles:0}") private val singleCapacity: Int = 0,
+    @org.springframework.beans.factory.annotation.Value($$"${download.cluster-playlists:0}") private val playlistCapacity: Int = 0,
+) {
+    init {
+        require(singleCapacity >= 0 && playlistCapacity >= 0) { "Cluster capacities cannot be negative" }
+    }
+
+    val instanceId = java.util.UUID.randomUUID()
+
     fun find(request: SinglePlan): String? = repository.findCachedCompletedJob(
         request.cacheKey,
         request.platform.dbValue,
@@ -53,53 +63,59 @@ class JobStore(private val repository: DownloadJobRepository) {
 
     fun findById(jobId: Long) = repository.findById(jobId).orElse(null)?.toJob()
 
+    fun owns(claim: JobClaim) = repository.owns(claim.id, requireNotNull(claim.token))
+
     fun statusOf(jobId: Long) = repository.statusOf(jobId)
 
     @Transactional
     fun claimNext(workload: DownloadWorkloadType): DownloadJob? {
         repository.lockQueueClaims()
-        return repository.claimNext(workload.dbValue)?.toJob()
+        val capacity = if (workload == DownloadWorkloadType.SINGLE) singleCapacity else playlistCapacity
+        return repository.claimNext(workload.dbValue, instanceId, java.util.UUID.randomUUID(), capacity)?.toJob()
     }
 
     fun queuePosition(jobId: Long) = repository.queuePosition(jobId)
     fun queuedJobs() = repository.findQueue(DownloadJobStatus.QUEUED)
 
     @Transactional
-    fun requeueProcessingJobs() = repository.requeueProcessingJobs()
+    fun recoverExpired() = repository.recoverExpired()
 
     @Transactional
-    fun complete(jobId: Long, receipt: String, adjustedKey: String? = null) = repository.complete(jobId, receipt, adjustedKey) == 1
+    fun delivery(claim: JobClaim, pending: Boolean) = repository.delivery(claim.id, requireNotNull(claim.token), pending) == 1
 
     @Transactional
-    fun fail(jobId: Long, error: String): Boolean {
+    fun complete(claim: JobClaim, receipt: String, adjustedKey: String? = null) = repository.complete(claim.id, requireNotNull(claim.token), receipt, adjustedKey) == 1
+
+    @Transactional
+    fun fail(claim: JobClaim, error: String): Boolean {
         // PostgreSQL text cannot contain NUL. Keep the diagnostic boundary outside a surrogate pair.
         val diagnostic = error.take(1000).dropLastWhile { it.isHighSurrogate() }.replace('\u0000', '\uFFFD')
-        return repository.fail(jobId, diagnostic) == 1
+        return repository.fail(claim.id, requireNotNull(claim.token), diagnostic) == 1
     }
 
     @Transactional
     fun cancelByUser(jobId: Long, userId: Long) = repository.cancelByUser(jobId, userId) == 1
 
     @Transactional
-    fun savePlaylistResult(jobId: Long, result: PlaylistAudioResult): Boolean = updatePlaylist(jobId) { results ->
+    fun savePlaylistResult(claim: JobClaim, result: PlaylistAudioResult): Boolean = updatePlaylist(claim) { results ->
         if (results.any { it.position == result.position }) results else results + result
     }
 
     @Transactional
-    fun savePlaylistFailures(jobId: Long, failures: List<PlaylistAudioResult>): Boolean = updatePlaylist(jobId) {
+    fun savePlaylistFailures(claim: JobClaim, failures: List<PlaylistAudioResult>): Boolean = updatePlaylist(claim) {
         failures.filter { it.state == PlaylistItemState.FAILED }
     }
 
     @Transactional
-    fun confirmPlaylistBatch(jobId: Long, positions: Set<Int>): Boolean = updatePlaylist(jobId) { saved ->
+    fun confirmPlaylistBatch(claim: JobClaim, positions: Set<Int>): Boolean = updatePlaylist(claim, confirmed = true) { saved ->
         val batch = saved.filter { it.position in positions }
         check(batch.size == positions.size && batch.none { it.state == PlaylistItemState.FAILED }) { "Missing staged playlist track" }
         saved.map { if (it.position in positions) it.copy(state = PlaylistItemState.DELIVERED) else it }
     }
 
-    private fun updatePlaylist(jobId: Long, update: (List<PlaylistAudioResult>) -> List<PlaylistAudioResult>): Boolean {
-        val job = repository.findForUpdate(jobId) ?: return false
-        if (job.status != DownloadJobStatus.PROCESSING) return false
+    private fun updatePlaylist(claim: JobClaim, confirmed: Boolean = false, update: (List<PlaylistAudioResult>) -> List<PlaylistAudioResult>): Boolean {
+        val job = repository.lockOwned(claim.id, requireNotNull(claim.token)) ?: return false
+        if (confirmed && repository.delivery(claim.id, requireNotNull(claim.token), false) != 1) return false
         job.playlistResults = update(job.playlistResults)
         return true
     }

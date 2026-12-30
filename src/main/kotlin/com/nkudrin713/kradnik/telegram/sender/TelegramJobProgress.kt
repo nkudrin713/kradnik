@@ -37,9 +37,9 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                     DownloadPhase.PACKING -> TelegramDownloadStatus.PACKING
                     DownloadPhase.UPLOADING -> TelegramDownloadStatus.UPLOADING
                 }
-                if (job.spec is PlaylistPlan) {
+                if (job.spec is PlaylistPlan || job.claim.token != null) {
                     sender.editPlaylistProgress(address, withWarning(messages.text(job.recipient.language, status.message)), job.id, job.recipient.language) {
-                        jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING
+                        if (job.claim.token != null) jobs.owns(job.claim) else jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING
                     }
                 } else {
                     sender.editJobStatus(address, status, job.id, job.recipient.language)
@@ -62,7 +62,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
                 val active = progress.active.take(2).joinToString("\n") { "${it.position}. ${it.title.take(160)}" }
                 val detail = if (active.isBlank()) "" else "\n\n" + messages.text(job.recipient.language, MessageKey.PLAYLIST_ACTIVE_ITEMS, active)
                 val address = job.statusAddress ?: return@bestEffort
-                sender.editPlaylistProgress(address, withWarning(text + detail), job.id, job.recipient.language) { jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING }
+                sender.editPlaylistProgress(address, withWarning(text + detail), job.id, job.recipient.language) { if (job.claim.token != null) jobs.owns(job.claim) else jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING }
             }
         }
     }
@@ -71,6 +71,12 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
         if (job.spec is PlaylistPlan) return
         val address = job.statusAddress as? MessageAddress.Chat ?: return
         bestEffort(job) { sender.deleteMessage(address.chatId, address.messageId) }
+    }
+
+    fun unconfirmed(job: DownloadJob) {
+        val address = job.statusAddress ?: return
+        val text = messages.text(job.recipient.language, MessageKey.DELIVERY_UNCONFIRMED)
+        sender.editFailure(address, text, retryToken(job, address), job.recipient.language, job.id)
     }
 
     fun failed(job: DownloadJob, reason: DownloadFailureReason?, retryCount: Int = 0) {

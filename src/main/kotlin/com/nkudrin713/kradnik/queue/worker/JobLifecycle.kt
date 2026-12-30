@@ -45,11 +45,13 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: Telegr
         }
     }
 
-    suspend fun isProcessing(job: DownloadJob): Boolean = retryJobDatabaseOperation { jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING }
+    suspend fun isProcessing(job: DownloadJob): Boolean = retryJobDatabaseOperation {
+        if (job.claim.token != null) jobs.owns(job.claim) else jobs.statusOf(job.id) == DownloadJobStatus.PROCESSING
+    }
 
     suspend fun complete(job: DownloadJob, result: DeliveryResult): Boolean {
         val adjustedKey = (result as? DeliveryResult.Single)?.adjustedKey
-        if (!retryJobDatabaseOperation { jobs.complete(job.id, result.receipt, adjustedKey) }) return false
+        if (!retryJobDatabaseOperation { jobs.complete(job.claim, result.receipt, adjustedKey) }) return false
         logger.info("JOB[{}] completed", job.id)
         notify(job) {
             when (result) {
@@ -62,12 +64,12 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: Telegr
 
     suspend fun fail(job: DownloadJob, error: Exception): Boolean {
         val recorded = try {
-            retryJobDatabaseOperation { jobs.fail(job.id, error.message ?: error.javaClass.simpleName) }
+            retryJobDatabaseOperation { jobs.fail(job.claim, error.message ?: error.javaClass.simpleName) }
         } catch (writeError: Exception) {
             if (writeError is CancellationException || writeError is InterruptedException || writeError.isConnectionFailure() || !writeError.isDatabaseFailure()) throw writeError
             // A rejected diagnostic must not strand a claimed job. The same state guard protects cancellation.
             logger.error("JOB[{}] could not store failure details", job.id, writeError)
-            withContext(Dispatchers.IO) { jobs.fail(job.id, "Failure details unavailable") }
+            withContext(Dispatchers.IO) { jobs.fail(job.claim, "Failure details unavailable") }
         }
         if (!recorded) return false
         val reason = when {
@@ -77,7 +79,9 @@ class JobLifecycle(private val jobs: JobStore, private val notifications: Telegr
         }
         telemetry.error(RuntimeError.forJob(reason))
         notify(job) {
-            if (error is PlaylistEmptyException) {
+            if (generateSequence<Throwable>(error) { it.cause }.any { it is com.nkudrin713.kradnik.telegram.UnconfirmedDelivery }) {
+                notifications.unconfirmed(job)
+            } else if (error is PlaylistEmptyException) {
                 notifications.playlistSummary(job, sources.playlistSummary(job.playlistPlan(), 0, error.failures))
             } else {
                 notifications.failed(job, reason, (error as? PlaylistOperationException)?.retryCount ?: 0)

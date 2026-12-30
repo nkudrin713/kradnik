@@ -22,7 +22,7 @@ class PlaylistQueueWorkerTest {
     @Test
     fun recoveryFailurePreventsBothPoolsFromClaimingJobs() {
         val jobs = mockk<JobStore>()
-        every { jobs.requeueProcessingJobs() } throws IllegalStateException("database unavailable")
+        every { jobs.recoverExpired() } throws IllegalStateException("database unavailable")
         val worker = DownloadQueueWorker(jobs, mockk(), ActiveDownloadRegistry(), mockk(relaxed = true), workers = 1, playlistWorkers = 1)
         try {
             assertFailsWith<IllegalStateException> { worker.start() }
@@ -40,7 +40,7 @@ class PlaylistQueueWorkerTest {
         val job = DownloadJob(recipient = JobRecipient(1, 2), id = 1, spec = PlaylistPlan(testSpec().source, "playlist", emptyList()))
         val processed = CountDownLatch(1)
         val polled = CountDownLatch(1)
-        every { jobs.requeueProcessingJobs() } returns 1
+        every { jobs.recoverExpired() } returns 1
         every { jobs.claimNext(DownloadWorkloadType.SINGLE) } answers {
             polled.countDown()
             null
@@ -57,10 +57,10 @@ class PlaylistQueueWorkerTest {
         }
 
         verify(exactly = 1) { cleaner.cleanInterruptedJobs() }
-        verify(exactly = 1) { jobs.requeueProcessingJobs() }
+        verify(exactly = 1) { jobs.recoverExpired() }
         verifyOrder {
             cleaner.cleanInterruptedJobs()
-            jobs.requeueProcessingJobs()
+            jobs.recoverExpired()
             jobs.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)
         }
         coVerify(exactly = 1) { executor.process(job) }

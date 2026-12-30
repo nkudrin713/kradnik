@@ -15,19 +15,22 @@ import org.springframework.stereotype.Component
 /** N long-lived loops: each claims only when free, so waiting jobs remain in PostgreSQL. */
 @Component
 @ConditionalOnProperty(name = ["download.worker.enabled"], havingValue = "true", matchIfMissing = true)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnExpression("'\${kradnik.role:ALL}' != 'BOT'")
+@org.springframework.context.annotation.DependsOn("clusterRuntime")
 class DownloadQueueWorker(
     private val jobs: JobStore,
     private val executor: JobExecutor,
-    activeDownloads: ActiveDownloadRegistry,
+    private val activeDownloads: ActiveDownloadRegistry,
     private val workDirCleaner: WorkDirCleaner,
     @Value($$"${download.workers:3}") private val workers: Int,
     @Value($$"${download.playlist-workers:1}") private val playlistWorkers: Int,
-    @Value($$"${download.worker-delay-ms:1000}") pollDelayMs: Long = 1000,
+    @Value($$"${download.worker-delay-ms:15000}") pollDelayMs: Long = 15000,
     runtime: BotTelemetry = BotTelemetry.NONE,
+    @Value("\${download.drain-ms:0}") private val drainMs: Long = 0,
 ) {
     init {
-        require(workers > 0) { "download.workers must be positive" }
-        require(playlistWorkers > 0) { "download.playlist-workers must be positive" }
+        require(workers >= 0) { "download.workers must be non-negative" }
+        require(playlistWorkers >= 0 && workers + playlistWorkers > 0) { "download.playlist-workers must be non-negative" }
         require(pollDelayMs > 0) { "download.worker-delay-ms must be positive" }
     }
 
@@ -38,7 +41,7 @@ class DownloadQueueWorker(
     @PostConstruct
     fun start() {
         workDirCleaner.cleanInterruptedJobs()
-        val recovered = jobs.requeueProcessingJobs()
+        val recovered = jobs.recoverExpired()
         logger.info("Starting {} download and {} playlist workers; recovered {} interrupted jobs", workers, playlistWorkers, recovered)
         try {
             singles.start(jobs, DownloadWorkloadType.SINGLE, executor::process)
@@ -49,8 +52,19 @@ class DownloadQueueWorker(
         }
     }
 
+    fun signal(workload: String? = null) {
+        if (workload == null || workload == DownloadWorkloadType.SINGLE.dbValue) singles.signal()
+        if (workload == null || workload == DownloadWorkloadType.PLAYLIST_AUDIO.dbValue) playlists.signal()
+    }
+
     @PreDestroy
     fun shutdown() {
+        singles.drain()
+        playlists.drain()
+        if (drainMs > 0) {
+            val deadline = System.nanoTime() + drainMs * 1_000_000
+            while (activeDownloads.snapshot().isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(100)
+        }
         singles.interrupt()
         playlists.interrupt()
         singles.awaitTermination()

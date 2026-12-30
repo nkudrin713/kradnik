@@ -72,6 +72,7 @@ enum class MessageKey(val key: String) {
     STATUS_SOURCE_RATE_LIMITED("status.source-rate-limited"),
     STATUS_SOURCE_REQUEST_FAILED("status.source-request-failed"),
     STATUS_SOURCE_TIMEOUT("status.source-timeout"),
+    DELIVERY_UNCONFIRMED("status.delivery.unconfirmed"),
     STATUS_ERROR("status.error"),
     STATUS_CANCELLED_BY_USER("status.cancelled-by-user"),
     ACTION_CANCEL("action.cancel"),

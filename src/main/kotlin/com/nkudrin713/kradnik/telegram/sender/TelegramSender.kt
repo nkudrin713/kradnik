@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.download.DownloadWorkloadType
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
+import com.nkudrin713.kradnik.queue.worker.openSession
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramApiClient
 import com.nkudrin713.kradnik.telegram.TelegramSendException
@@ -31,11 +32,27 @@ class TelegramSender(
     private val downloadChoiceView: TelegramDownloadChoiceView,
     private val downloadJobView: TelegramDownloadJobView,
     private val messages: Messages,
+    private val environment: org.springframework.core.env.Environment? = null,
 ) {
     private val jobStatusLocks = Array(64) { Any() }
 
+    // Keep HTTP outside database transactions. Closing the dedicated session releases its lock.
+    private fun withStatusLock(jobId: Long, action: () -> Unit) {
+        if (environment == null || environment.getProperty("kradnik.role", "ALL") == "ALL") {
+            synchronized(jobStatusLocks[Math.floorMod(jobId, jobStatusLocks.size.toLong()).toInt()]) { action() }
+            return
+        }
+        environment.openSession().use { session ->
+            session.prepareStatement("SELECT pg_advisory_lock(?)").use {
+                it.setLong(1, Long.MIN_VALUE + jobId)
+                it.execute()
+            }
+            action()
+        }
+    }
+
     fun editPlaylistProgress(address: MessageAddress, text: String, jobId: Long, language: BotLanguage, isProcessing: () -> Boolean) {
-        synchronized(jobStatusLocks[Math.floorMod(jobId, jobStatusLocks.size.toLong()).toInt()]) {
+        withStatusLock(jobId) {
             if (isProcessing()) editText(address, text, downloadJobView.cancelKeyboard(jobId, language))
         }
     }
@@ -104,7 +121,7 @@ class TelegramSender(
         jobId: Long,
         language: BotLanguage = BotLanguage.EN,
     ) {
-        synchronized(jobStatusLocks[Math.floorMod(jobId, jobStatusLocks.size.toLong()).toInt()]) {
+        withStatusLock(jobId) {
             editText(address, messages.text(language, status.message), downloadJobView.cancelKeyboard(jobId, language))
         }
     }
@@ -114,7 +131,7 @@ class TelegramSender(
         if (jobId == null) {
             publish()
         } else {
-            synchronized(jobStatusLocks[Math.floorMod(jobId, jobStatusLocks.size.toLong()).toInt()]) { publish() }
+            withStatusLock(jobId) { publish() }
         }
     }
 
@@ -126,8 +143,8 @@ class TelegramSender(
         position: Long,
         isQueued: () -> Boolean,
     ) {
-        synchronized(jobStatusLocks[Math.floorMod(jobId, jobStatusLocks.size.toLong()).toInt()]) {
-            if (!isQueued()) return
+        withStatusLock(jobId) {
+            if (!isQueued()) return@withStatusLock
             val positionMessage = when (workloadType) {
                 DownloadWorkloadType.SINGLE -> MessageKey.STATUS_QUEUE_POSITION_SINGLE
                 DownloadWorkloadType.PLAYLIST_AUDIO -> MessageKey.STATUS_QUEUE_POSITION_PLAYLIST
@@ -146,7 +163,7 @@ class TelegramSender(
         jobId: Long,
         language: BotLanguage = BotLanguage.EN,
     ) {
-        synchronized(jobStatusLocks[Math.floorMod(jobId, jobStatusLocks.size.toLong()).toInt()]) {
+        withStatusLock(jobId) {
             editText(
                 address,
                 messages.text(language, MessageKey.STATUS_CANCELLED_BY_USER),
@@ -191,7 +208,7 @@ class TelegramSender(
     }
 
     fun editPlaylistReport(address: MessageAddress, html: String, jobId: Long, language: BotLanguage, retryCount: Int, includeZip: Boolean, repeatToken: UUID? = null) {
-        editText(address, html, downloadJobView.retryKeyboard(jobId, language, retryCount, includeZip, repeatToken), ParseMode.HTML)
+        withStatusLock(jobId) { editText(address, html, downloadJobView.retryKeyboard(jobId, language, retryCount, includeZip, repeatToken), ParseMode.HTML) }
     }
 
     fun answerCallback(

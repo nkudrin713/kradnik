@@ -22,8 +22,8 @@ class PlaylistJobProcessor(
         require(context is DeliveryContext.Chat) { "Playlists require a chat destination" }
         progress.update(DownloadPhase.DOWNLOADING)
         return when (request.deliveryMode) {
-            PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.id, request, job.playlistResults, context, directory, progress)
-            PlaylistDeliveryMode.ZIP -> zipDelivery.run(job.id, request, context, directory, progress)
+            PlaylistDeliveryMode.AUDIO_MESSAGES -> telegramDelivery.run(job.claim, request, job.playlistResults, context, directory, progress)
+            PlaylistDeliveryMode.ZIP -> zipDelivery.run(job.claim, request, context, directory, progress)
         }
     }
 }

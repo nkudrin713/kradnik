@@ -7,6 +7,10 @@ import com.nkudrin713.kradnik.download.PlaylistPlan
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.MessageAddress
 
+data class JobClaim(val id: Long, val token: java.util.UUID?) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<JobClaim>
+}
+
 data class JobRecipient(
     val userId: Long,
     val chatId: Long,
@@ -23,7 +27,10 @@ class DownloadJob(
     val telegramUpdateId: Int? = null,
     val status: DownloadJobStatus = DownloadJobStatus.QUEUED,
     playlistResults: List<PlaylistAudioResult> = emptyList(),
+    leaseToken: java.util.UUID? = null,
+    val attempt: Int = 0,
 ) {
+    val claim = JobClaim(id, leaseToken)
     val playlistResults: List<PlaylistAudioResult> = playlistResults.toList()
 
     fun playlistPlan(): PlaylistPlan = requireNotNull(spec as? PlaylistPlan) { "Expected a playlist" }

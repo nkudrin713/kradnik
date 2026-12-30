@@ -12,6 +12,7 @@ import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.observability.BotTelemetry
 import com.nkudrin713.kradnik.observability.RuntimeError
 import com.nkudrin713.kradnik.queue.DownloadJob
+import com.nkudrin713.kradnik.queue.JobClaim
 import com.nkudrin713.kradnik.queue.JobRecipient
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.source.testSourceRegistry
@@ -64,7 +65,7 @@ class JobLifecycleTest {
         val notifications = mockk<TelegramJobProgress>(relaxed = true)
         val lifecycle = JobLifecycle(jobs, notifications, testSourceRegistry(), telemetry)
         val job = DownloadJob(recipient = JobRecipient(0, 2), id = 1, spec = testSpec())
-        every { jobs.fail(1, any()) } returnsMany listOf(false, true, true)
+        every { jobs.fail(JobClaim(1, null), any()) } returnsMany listOf(false, true, true)
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "cancelled first"))
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.DELIVERY_FAILED, "private video"))
         lifecycle.fail(job, java.sql.SQLException("connection lost"))
@@ -79,7 +80,7 @@ class JobLifecycleTest {
         val job = DownloadJob(recipient = JobRecipient(1, 2), id = 1, spec = testSpec())
         val notifications = mockk<TelegramJobProgress>()
         every { notifications.completed(job) } throws IllegalStateException("notification unavailable")
-        every { jobs.complete(job.id, "receipt") } returns true
+        every { jobs.complete(job.claim, "receipt") } returns true
 
         assertTrue(JobLifecycle(jobs, notifications, testSourceRegistry()).complete(job, DeliveryResult.Single("receipt")))
 
@@ -90,8 +91,8 @@ class JobLifecycleTest {
     @Test
     fun failureCannotOverwriteCancellationOrItsStatus() = runTest {
         val job = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
-        every { jobs.fail(job.id, any()) } returns false
-        every { jobs.complete(job.id, any()) } returns false
+        every { jobs.fail(job.claim, any()) } returns false
+        every { jobs.complete(job.claim, any()) } returns false
         lifecycle.fail(job, DownloadFailure(DownloadFailureReason.TOO_LARGE, "limit"))
         assertFalse(lifecycle.complete(job, DeliveryResult.Single("file")))
         verify(exactly = 0) { sender.editStatus(any(), any(), any()) }
@@ -153,11 +154,11 @@ class JobLifecycleTest {
     @Test
     fun stopsAfterThreeAttemptsWithoutPublishingSuccess() = runTest {
         val job = DownloadJob(id = 1, recipient = JobRecipient(1, 2), spec = testSpec(), statusAddress = MessageAddress.Chat(2, 3))
-        every { jobs.complete(job.id, "file") } throws CannotCreateTransactionException("offline", SQLTransientConnectionException())
+        every { jobs.complete(job.claim, "file") } throws CannotCreateTransactionException("offline", SQLTransientConnectionException())
 
         assertFailsWith<CannotCreateTransactionException> { lifecycle.complete(job, DeliveryResult.Single("file")) }
 
-        verify(exactly = 3) { jobs.complete(job.id, "file") }
+        verify(exactly = 3) { jobs.complete(job.claim, "file") }
         verify(exactly = 0) { sender.deleteMessage(any(), any()) }
     }
 
@@ -165,14 +166,14 @@ class JobLifecycleTest {
     fun permanentErrorsAndCancellationStopImmediately() = runTest {
         val job = DownloadJob(id = 1, recipient = JobRecipient(1, 2), spec = testSpec())
         val cancelled = CancellationException("cancelled").apply { initCause(SQLTransientConnectionException()) }
-        every { jobs.complete(job.id, "file") } throws cancelled
-        every { jobs.fail(job.id, "bad input") } throws IllegalArgumentException("invalid")
+        every { jobs.complete(job.claim, "file") } throws cancelled
+        every { jobs.fail(job.claim, "bad input") } throws IllegalArgumentException("invalid")
 
         assertFailsWith<CancellationException> { lifecycle.complete(job, DeliveryResult.Single("file")) }
         assertFailsWith<IllegalArgumentException> { lifecycle.fail(job, IllegalStateException("bad input")) }
 
-        verify(exactly = 1) { jobs.complete(job.id, "file") }
-        verify(exactly = 1) { jobs.fail(job.id, "bad input") }
+        verify(exactly = 1) { jobs.complete(job.claim, "file") }
+        verify(exactly = 1) { jobs.fail(job.claim, "bad input") }
     }
 
     @Test
@@ -180,14 +181,14 @@ class JobLifecycleTest {
         val completed = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 3), id = 1, spec = testSpec())
         val failed = DownloadJob(recipient = JobRecipient(0, 2), statusAddress = MessageAddress.Chat(2, 5), id = 4, spec = testSpec())
         val outage = CannotCreateTransactionException("database unavailable", SQLTransientConnectionException())
-        every { jobs.complete(completed.id, "file") } throws outage andThen true
-        every { jobs.fail(failed.id, "source failed") } throws outage andThen true
+        every { jobs.complete(completed.claim, "file") } throws outage andThen true
+        every { jobs.fail(failed.claim, "source failed") } throws outage andThen true
 
         assertTrue(lifecycle.complete(completed, DeliveryResult.Single("file")))
         assertTrue(lifecycle.fail(failed, IllegalStateException("source failed")))
 
-        verify(exactly = 2) { jobs.complete(completed.id, "file") }
-        verify(exactly = 2) { jobs.fail(failed.id, "source failed") }
+        verify(exactly = 2) { jobs.complete(completed.claim, "file") }
+        verify(exactly = 2) { jobs.fail(failed.claim, "source failed") }
         verify(exactly = 1) { sender.deleteMessage(2, 3) }
         verify(exactly = 1) { sender.editFailure(MessageAddress.Chat(2, 5), any(), any(), failed.recipient.language, 4) }
     }

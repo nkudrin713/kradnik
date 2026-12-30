@@ -13,6 +13,7 @@ class PlatformAvailability(private val jdbc: JdbcTemplate) {
     private var states: Map<String, Boolean> = emptyMap()
 
     @PostConstruct
+    @Synchronized
     fun load() {
         states = jdbc.query("SELECT platform, enabled FROM platform_availability") { row, _ ->
             row.getString("platform") to row.getBoolean("enabled")

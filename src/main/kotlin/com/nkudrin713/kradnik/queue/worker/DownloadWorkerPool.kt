@@ -20,7 +20,13 @@ internal class DownloadWorkerPool(
     private val runtime: BotTelemetry,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
-    private val executor = Executors.newFixedThreadPool(workers) { task -> Thread(task, "$category-worker") }
+    private val executor = Executors.newFixedThreadPool(workers.coerceAtLeast(1)) { task -> Thread(task, "$category-worker") }
+
+    private val wake = java.util.concurrent.Semaphore(0)
+
+    fun signal() {
+        if (wake.availablePermits() == 0) wake.release()
+    }
 
     fun start(jobs: JobStore, workload: DownloadWorkloadType, process: suspend (DownloadJob) -> Unit) {
         repeat(workers) { index ->
@@ -37,12 +43,14 @@ internal class DownloadWorkerPool(
                     runtime.state(id, "IDLE")
                     val job = jobs.claimNext(workload)
                     if (job == null) {
-                        Thread.sleep(pollDelayMs)
+                        wake.tryAcquire(pollDelayMs + kotlin.random.Random.nextLong(pollDelayMs / 10 + 1), TimeUnit.MILLISECONDS)
                     } else {
+                        signal()
+                        logger.info("JOB[{}] claimed attempt={} pool={}", job.id, job.attempt, id)
                         runtime.busy(id, job.id, job.spec.platform.name)
                         try {
-                            runBlocking {
-                                activeDownloads.run(job.id) { process(job) }
+                            runBlocking(job.claim) {
+                                activeDownloads.run(job.claim) { process(job) }
                             }
                         } finally {
                             runtime.state(id, "IDLE")
@@ -66,6 +74,11 @@ internal class DownloadWorkerPool(
         } finally {
             runtime.state(id, "STOPPED")
         }
+    }
+
+    fun drain() {
+        executor.shutdown()
+        wake.release(workers)
     }
 
     fun interrupt() {

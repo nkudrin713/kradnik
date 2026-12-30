@@ -17,16 +17,26 @@ import kotlin.coroutines.resumeWithException
 @Component
 class TelegramApiClient(
     private val bot: TelegramBot,
+    private val jobs: com.nkudrin713.kradnik.queue.JobStore? = null,
+    private val throttle: TelegramThrottle? = null,
 ) {
     fun <T, R> execute(
         request: BaseRequest<T, R>,
         errorContext: String? = null,
     ): R where T : BaseRequest<T, R>, R : BaseResponse {
-        return checked(bot.execute(request), errorContext)
+        throttle?.await()
+        val response = bot.execute(request)
+        if (throttle != null && !response.isOk && response.errorCode() == 429) {
+            throttle.pause(response.parameters()?.retryAfter() ?: 1)
+            throttle.await()
+            return checked(bot.execute(request), errorContext)
+        }
+        return checked(response, errorContext)
     }
 
     private fun <R : BaseResponse> checked(response: R, errorContext: String?): R {
         if (!response.isOk) {
+            if (response.errorCode() == 429) throttle?.pause(response.parameters()?.retryAfter() ?: 1)
             val description = listOfNotNull(response.description(), errorContext)
                 .joinToString(separator = " ")
             throw TelegramSendException(
@@ -42,22 +52,33 @@ class TelegramApiClient(
         request: T,
         errorContext: String? = null,
     ): R where T : BaseRequest<T, R>, R : BaseResponse {
+        val context = kotlin.coroutines.coroutineContext
+        val claim = context[com.nkudrin713.kradnik.queue.JobClaim]?.takeIf { context[StorageRequest.Key] == null }
+        throttle?.awaitAsync()
+        claim?.let {
+            if (!requireNotNull(jobs).delivery(claim, true)) throw kotlinx.coroutines.CancellationException("Lost ownership")
+        }
+        val response = requestOnce(request, claim != null)
+        if (throttle != null && !response.isOk && response.errorCode() == 429) {
+            throttle.pause(response.parameters()?.retryAfter() ?: 1)
+            throttle.awaitAsync()
+            if (claim != null && !requireNotNull(jobs).delivery(claim, true)) throw kotlinx.coroutines.CancellationException("Lost ownership")
+            return checked(requestOnce(request, claim != null), errorContext)
+        }
+        return checked(response, errorContext)
+    }
+
+    private suspend fun <T, R> requestOnce(request: T, delivery: Boolean): R where T : BaseRequest<T, R>, R : BaseResponse {
         return suspendCancellableCoroutine { continuation ->
             val call = bot.execute(
                 request,
                 object : Callback<T, R> {
                     override fun onResponse(request: T, response: R) {
-                        val result = try {
-                            checked(response, errorContext)
-                        } catch (error: Exception) {
-                            continuation.resumeWithException(error)
-                            return
-                        }
-                        continuation.resume(result)
+                        continuation.resume(response)
                     }
 
                     override fun onFailure(request: T, error: IOException) {
-                        continuation.resumeWithException(error)
+                        continuation.resumeWithException(if (delivery) UnconfirmedDelivery(error) else error)
                     }
                 },
             )
@@ -113,4 +134,10 @@ internal inline fun <T> sendPart(alreadySent: Boolean, send: () -> T): T = try {
 } catch (error: TelegramSendException) {
     if (!alreadySent) throw error
     throw TelegramSendException(null, "An earlier part was already sent", TelegramSendFailureKind.PARTIAL_DELIVERY).apply { initCause(error) }
+}
+
+internal class UnconfirmedDelivery(cause: IOException) : IOException("Delivery unconfirmed", cause)
+
+internal object StorageRequest : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    object Key : kotlin.coroutines.CoroutineContext.Key<StorageRequest>
 }

@@ -31,13 +31,13 @@ class WorkDirCleanerTest {
     }
 
     @Test
-    fun startupRemovesOnlyJobDirectories(@TempDir root: Path) {
+    fun startupPreservesFreshWorkspaces(@TempDir root: Path) {
         val cleaner = WorkDirCleaner(root.toString())
         val job = cleaner.create(12)
         job.resolve("partial.mp4").writeText("partial")
         root.resolve("keep.txt").writeText("keep")
         cleaner.cleanInterruptedJobs()
-        assertEquals(false, job.exists())
+        assertEquals(true, job.exists())
         assertEquals(true, root.resolve("keep.txt").exists())
     }
 }

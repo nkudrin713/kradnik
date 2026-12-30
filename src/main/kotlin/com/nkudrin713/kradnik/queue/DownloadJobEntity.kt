@@ -130,6 +130,11 @@ class DownloadJobEntity(
 
     @Column(name = "started_at")
     var startedAt: Instant? = null,
+
+    @Column(name = "lease_token")
+    var leaseToken: java.util.UUID? = null,
+
+    var attempts: Int = 0,
 ) {
     fun toJob(): DownloadJob = DownloadJob(
         spec = SavedPlan(
@@ -153,6 +158,8 @@ class DownloadJobEntity(
         statusAddress = MessageAddress.from(telegramChatId, telegramStatusMessageId, telegramInlineMessageId),
         telegramUpdateId = telegramUpdateId,
         status = status,
+        leaseToken = leaseToken,
+        attempt = attempts,
         playlistResults = playlistResults,
     )
 

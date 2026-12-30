@@ -9,10 +9,28 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 @Component
-class TelegramQueueUpdater(private val jobs: JobStore, private val sender: TelegramSender) {
+@org.springframework.boot.autoconfigure.condition.ConditionalOnExpression("'\${kradnik.role:ALL}' != 'WORKER'")
+class TelegramQueueUpdater(private val jobs: JobStore, private val sender: TelegramSender, private val database: org.springframework.jdbc.core.JdbcTemplate? = null, private val progress: TelegramJobProgress? = null) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val positions = mutableMapOf<Long, Long>()
     private var nextOffset = 0
+
+    @Scheduled(fixedDelay = 10000)
+    fun publishRecoveredFailures() {
+        if (database == null || progress == null) return
+        val notices = database.query("SELECT id, delivery_pending FROM download_jobs WHERE recovery_notice ORDER BY id LIMIT 20") { row, _ ->
+            row.getLong("id") to row.getBoolean("delivery_pending")
+        }
+        for ((id, pending) in notices) {
+            val job = jobs.findById(id) ?: continue
+            try {
+                if (pending) progress.unconfirmed(job) else progress.failed(job, null)
+                database.update("UPDATE download_jobs SET recovery_notice = false WHERE id = ?", id)
+            } catch (error: Exception) {
+                logger.warn("JOB[{}] recovery notice failed", id, error)
+            }
+        }
+    }
 
     @Scheduled(fixedDelay = 5000)
     fun refresh() {

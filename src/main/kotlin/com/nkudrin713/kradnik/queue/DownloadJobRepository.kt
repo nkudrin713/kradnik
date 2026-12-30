@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import java.util.UUID
 
 interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     @Query(
@@ -18,6 +19,9 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
 
     @Query("SELECT job.status FROM DownloadJob job WHERE job.id = :jobId")
     fun statusOf(jobId: Long): DownloadJobStatus?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM download_jobs WHERE id = :id AND lease_token = :token AND status = 'processing' AND lease_expires_at > clock_timestamp())", nativeQuery = true)
+    fun owns(id: Long, token: UUID): Boolean
 
     fun existsByTelegramUpdateId(telegramUpdateId: Int): Boolean
 
@@ -35,6 +39,9 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
         WITH picked AS (
             SELECT queued.id FROM download_jobs queued
             WHERE queued.status = 'queued' AND queued.workload_type = :workload
+              AND (:capacity = 0 OR (SELECT count(*) FROM download_jobs busy
+                   WHERE busy.status = 'processing' AND busy.workload_type = :workload) < :capacity)
+              AND (queued.next_attempt_at IS NULL OR queued.next_attempt_at <= now())
               AND NOT EXISTS (
                   SELECT 1 FROM download_jobs active
                   WHERE active.status = 'processing'
@@ -45,14 +52,16 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
             LIMIT 1
         )
         UPDATE download_jobs
-        SET status = 'processing', started_at = now(), updated_at = now()
+        SET status = 'processing', worker_id = :worker, lease_token = :token,
+            lease_expires_at = clock_timestamp() + interval '60 seconds',
+            attempts = attempts + 1, next_attempt_at = NULL, started_at = now(), updated_at = now()
         FROM picked
         WHERE download_jobs.id = picked.id
         RETURNING download_jobs.*
     """,
         nativeQuery = true,
     )
-    fun claimNext(workload: String): DownloadJobEntity?
+    fun claimNext(workload: String, worker: UUID, token: UUID, capacity: Int): DownloadJobEntity?
 
     @Query(
         value = """
@@ -89,13 +98,13 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     @Query(
         value = """
         UPDATE download_jobs
-        SET status = 'completed', telegram_file_id = :telegramFileId, cache_key = coalesce(:adjustedKey, cache_key),
+        SET status = 'completed', delivery_pending = false, telegram_file_id = :telegramFileId, cache_key = coalesce(:adjustedKey, cache_key),
             error_message = NULL, completed_at = now(), updated_at = now()
-        WHERE id = :jobId AND status = 'processing'
+        WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()
     """,
         nativeQuery = true,
     )
-    fun complete(jobId: Long, telegramFileId: String, adjustedKey: String?): Int
+    fun complete(jobId: Long, token: UUID, telegramFileId: String, adjustedKey: String?): Int
 
     @Modifying
     @Query(
@@ -103,22 +112,35 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
         UPDATE download_jobs
         SET status = 'failed', error_message = :errorMessage,
             completed_at = now(), updated_at = now()
-        WHERE id = :jobId AND status = 'processing'
+        WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()
     """,
         nativeQuery = true,
     )
-    fun fail(jobId: Long, errorMessage: String): Int
+    fun fail(jobId: Long, token: UUID, errorMessage: String): Int
 
     @Modifying
     @Query(
         value = """
         UPDATE download_jobs
-        SET status = 'queued', started_at = NULL, updated_at = now()
-        WHERE status = 'processing'
+        SET status = CASE WHEN delivery_pending OR attempts >= 3 THEN 'failed' ELSE 'queued' END,
+            recovery_notice = delivery_pending OR attempts >= 3,
+            error_message = CASE WHEN delivery_pending THEN 'Delivery unconfirmed'
+                                 WHEN attempts >= 3 THEN 'Worker attempts exhausted' END,
+            completed_at = CASE WHEN delivery_pending OR attempts >= 3 THEN now() END,
+            next_attempt_at = now() + CASE WHEN attempts <= 1 THEN interval '10 seconds' ELSE interval '30 seconds' END,
+            worker_id = NULL, lease_token = NULL, lease_expires_at = NULL, started_at = NULL, updated_at = now()
+        WHERE status = 'processing' AND lease_expires_at <= clock_timestamp()
     """,
         nativeQuery = true,
     )
-    fun requeueProcessingJobs(): Int
+    fun recoverExpired(): Int
+
+    @Query("SELECT * FROM download_jobs WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp() FOR UPDATE", nativeQuery = true)
+    fun lockOwned(jobId: Long, token: UUID): DownloadJobEntity?
+
+    @Modifying
+    @Query("UPDATE download_jobs SET delivery_pending = :pending WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()", nativeQuery = true)
+    fun delivery(jobId: Long, token: UUID, pending: Boolean): Int
 
     @Query(
         value = """

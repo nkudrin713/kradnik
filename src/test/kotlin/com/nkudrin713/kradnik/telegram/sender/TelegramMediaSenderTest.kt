@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.telegram.sender
 import com.nkudrin713.kradnik.download.playlist.PlaylistBatches
 import com.nkudrin713.kradnik.download.video.VideoMetadata
 import com.nkudrin713.kradnik.download.video.VideoMetadataProbe
+import com.nkudrin713.kradnik.queue.JobClaim
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.telegram.PlaylistTrack
 import com.nkudrin713.kradnik.telegram.TelegramApiClient
@@ -54,7 +55,7 @@ class TelegramMediaSenderTest {
     )
 
     private val checkpoints = mutableListOf<Set<Int>>()
-    private val jobs = mockk<JobStore> { every { confirmPlaylistBatch(1, capture(checkpoints)) } returns true }
+    private val jobs = mockk<JobStore> { every { confirmPlaylistBatch(JobClaim(1, null), capture(checkpoints)) } returns true }
     private val playlistSender = TelegramPlaylistSender(sender, TelegramBotProperties(token = "test-token"))
 
     private val batches = PlaylistBatches(jobs, playlistSender)
@@ -155,7 +156,7 @@ class TelegramMediaSenderTest {
         coEvery { apiClient.executeIo(capture(requests), any()) } returnsMany
             (0 until 10).map { audioGroupResponse(it * 10 + 1..it * 10 + 10) }
         batches.send(
-            1,
+            JobClaim(1, null),
             DeliveryContext.Chat(100, 200),
             (1..100).map { PlaylistTrack(it, "cached-$it", "Episode $it", "Artist", it * 60) },
         )
@@ -190,7 +191,7 @@ class TelegramMediaSenderTest {
             returnedCount++
             sendResponse(audio = audio("audio-$returnedCount", 100))
         }
-        batches.send(1, DeliveryContext.Chat(100, 200), (1..count).map { PlaylistTrack(it, "id-$it", "Track $it", "Artist", 60) })
+        batches.send(JobClaim(1, null), DeliveryContext.Chat(100, 200), (1..count).map { PlaylistTrack(it, "id-$it", "Track $it", "Artist", 60) })
         checkpoints.flatMap { it.sorted() } shouldBe (1..count).toList()
         groupRequests.size shouldBe count / 10 + if (count % 10 >= 2) 1 else 0
         audioRequests.size shouldBe if (count % 10 == 1) 1 else 0
@@ -207,13 +208,13 @@ class TelegramMediaSenderTest {
     @Test
     fun retriesCheckpointWithoutSendingTheAlbumAgain() = runTest {
         val tracks = listOf(PlaylistTrack(3, "one", "One"), PlaylistTrack(6, "two", "Two"))
-        every { jobs.confirmPlaylistBatch(1, setOf(3, 6)) } throws TransientDataAccessResourceException("offline") andThen true
+        every { jobs.confirmPlaylistBatch(JobClaim(1, null), setOf(3, 6)) } throws TransientDataAccessResourceException("offline") andThen true
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..2)
 
-        batches.send(1, DeliveryContext.Chat(100), tracks)
+        batches.send(JobClaim(1, null), DeliveryContext.Chat(100), tracks)
 
         coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }
-        verify(exactly = 2) { jobs.confirmPlaylistBatch(1, setOf(3, 6)) }
+        verify(exactly = 2) { jobs.confirmPlaylistBatch(JobClaim(1, null), setOf(3, 6)) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -221,7 +222,7 @@ class TelegramMediaSenderTest {
     fun checkpointsExactPositionsBeforeSendingTheFinalSingleton() = runTest {
         val tracks = (1..11).map { PlaylistTrack(it * 4, "cached-$it", "Track") }
         val checkpoints = mutableListOf<Set<Int>>()
-        every { jobs.confirmPlaylistBatch(1, any()) } answers {
+        every { jobs.confirmPlaylistBatch(JobClaim(1, null), any()) } answers {
             checkpoints.add(secondArg<Set<Int>>())
         }
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..10)
@@ -230,17 +231,17 @@ class TelegramMediaSenderTest {
             sendResponse(audio = audio("last", 100))
         }
         val before = testScheduler.currentTime
-        batches.send(1, DeliveryContext.Chat(100, 200), tracks)
+        batches.send(JobClaim(1, null), DeliveryContext.Chat(100, 200), tracks)
         (testScheduler.currentTime - before) shouldBe 1000L
         checkpoints.last() shouldBe setOf(44)
     }
 
     @Test
     fun checkpointFailureNeverResendsOrContinuesTheBatch() = runTest {
-        every { jobs.confirmPlaylistBatch(1, any()) } throws IllegalStateException("database unavailable")
+        every { jobs.confirmPlaylistBatch(JobClaim(1, null), any()) } throws IllegalStateException("database unavailable")
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..10)
         kotlin.test.assertFailsWith<IllegalStateException> {
-            batches.send(1, DeliveryContext.Chat(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track") })
+            batches.send(JobClaim(1, null), DeliveryContext.Chat(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track") })
         }
         coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }
     }
@@ -249,7 +250,7 @@ class TelegramMediaSenderTest {
     fun stopsSendingAfterAnIncompleteAlbumResponse() = runTest {
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..9)
         kotlin.test.assertFailsWith<TelegramSendException> {
-            batches.send(1, DeliveryContext.Chat(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track $it") })
+            batches.send(JobClaim(1, null), DeliveryContext.Chat(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track $it") })
         }
         coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }
     }
@@ -258,7 +259,7 @@ class TelegramMediaSenderTest {
     @Test
     fun cancellationBetweenAlbumsPreventsTheNextRequest() = runTest {
         coEvery { apiClient.executeIo(any<SendMediaGroup>(), any()) } returns audioGroupResponse(1..10)
-        val job = launch { batches.send(1, DeliveryContext.Chat(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track $it") }) }
+        val job = launch { batches.send(JobClaim(1, null), DeliveryContext.Chat(100), (1..20).map { PlaylistTrack(it, "id-$it", "Track $it") }) }
         runCurrent()
         job.cancelAndJoin()
         coVerify(exactly = 1) { apiClient.executeIo(any<SendMediaGroup>(), any()) }

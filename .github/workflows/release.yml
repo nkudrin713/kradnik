@@ -28,10 +28,6 @@ concurrency:
   group: release-main
   cancel-in-progress: false
 
-env:
-  TELEGRAM_BOT_API_COMMIT: adfd7f6a8e990272851777eeb3ae0def4216f161
-  TELEGRAM_BOT_API_IMAGE: ghcr.io/nkudrin713/kradnik-telegram-bot-api:adfd7f6a8e990272851777eeb3ae0def4216f161
-
 jobs:
   release:
     name: Create release tag
@@ -41,14 +37,10 @@ jobs:
       packages: write
     outputs:
       version: ${{ steps.version.outputs.version }}
-      target_sha: ${{ steps.version.outputs.target_sha }}
-      image_digest: ${{ steps.image.outputs.digest }}
 
     steps:
       - name: Validate release target
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/main"
+        run: test "$GITHUB_REF" = refs/heads/main
 
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,91 +48,15 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Validate release input
-        env:
-          BUMP: ${{ inputs.bump }}
-          DESCRIPTION: ${{ inputs.description }}
-        run: |
-          set -euo pipefail
-          test -n "$DESCRIPTION"
-          case "$BUMP" in
-            patch|minor|major) ;;
-            *) echo "Version bump must be one of: patch, minor, major" >&2; exit 1 ;;
-          esac
-
-      - name: Calculate version
+      - name: Check main and choose an unused version
         id: version
         env:
           BUMP: ${{ inputs.bump }}
-          VERSION_INPUT: ${{ inputs.version }}
+          DESCRIPTION: ${{ inputs.description }}
+          VERSION: ${{ inputs.version }}
         run: |
-          set -euo pipefail
-          git fetch --force --tags origin main:refs/remotes/origin/main
-
-          target_sha="$(git rev-parse HEAD)"
-          remote_main_sha="$(git rev-parse origin/main)"
-          if [ "$target_sha" != "$remote_main_sha" ]; then
-            echo "Release target is not the latest main commit" >&2
-            echo "HEAD:        $target_sha" >&2
-            echo "origin/main: $remote_main_sha" >&2
-            exit 1
-          fi
-
-          existing_target_tag="$(git tag --points-at "$target_sha" --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
-          if [ -n "$VERSION_INPUT" ]; then
-            if ! printf '%s\n' "$VERSION_INPUT" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-              echo "Version must match: v<major>.<minor>.<patch>" >&2
-              exit 1
-            fi
-            next_version="$VERSION_INPUT"
-          elif [ -n "$existing_target_tag" ]; then
-            next_version="$existing_target_tag"
-          else
-            latest_tag="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
-            if [ -z "$latest_tag" ]; then
-              major=0
-              minor=0
-              patch=0
-            else
-              version="${latest_tag#v}"
-              major="${version%%.*}"
-              rest="${version#*.}"
-              minor="${rest%%.*}"
-              patch="${rest#*.}"
-            fi
-
-            case "$BUMP" in
-              patch)
-                patch=$((patch + 1))
-                ;;
-              minor)
-                minor=$((minor + 1))
-                patch=0
-                ;;
-              major)
-                major=$((major + 1))
-                minor=0
-                patch=0
-                ;;
-            esac
-            next_version="v${major}.${minor}.${patch}"
-          fi
-
-          tag_exists=false
-          if git rev-parse -q --verify "refs/tags/$next_version" >/dev/null; then
-            tag_exists=true
-            tag_sha="$(git rev-list -n 1 "$next_version")"
-            if [ "$tag_sha" != "$target_sha" ]; then
-              echo "Tag $next_version already points to $tag_sha, not $target_sha" >&2
-              exit 1
-            fi
-          fi
-
-          {
-            printf 'version=%s\n' "$next_version"
-            printf 'target_sha=%s\n' "$target_sha"
-            printf 'tag_exists=%s\n' "$tag_exists"
-          } >> "$GITHUB_OUTPUT"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          scripts/release-preflight.sh "$BUMP" "$DESCRIPTION" "$VERSION"
 
       - name: Set up JDK
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
@@ -185,100 +101,27 @@ jobs:
           cache-to: type=gha,mode=max
           tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
 
-      - name: Check Telegram Bot API image
-        id: telegram_bot_api_image
-        run: |
-          if docker buildx imagetools inspect "$TELEGRAM_BOT_API_IMAGE" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build and push Telegram Bot API image
-        if: ${{ steps.telegram_bot_api_image.outputs.exists != 'true' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: Dockerfile.telegram-bot-api
-          push: true
-          build-args: TELEGRAM_BOT_API_COMMIT=${{ env.TELEGRAM_BOT_API_COMMIT }}
-          cache-from: type=gha,scope=telegram-bot-api
-          cache-to: type=gha,mode=max,scope=telegram-bot-api
-          tags: ${{ env.TELEGRAM_BOT_API_IMAGE }}
-
-      - name: Create or verify release image
-        id: image
-        env:
-          TARGET_SHA: ${{ steps.version.outputs.target_sha }}
-          VERSION: ${{ steps.version.outputs.version }}
-          SOURCE_DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          source_image="$IMAGE_NAME:$TARGET_SHA"
-          release_image="$IMAGE_NAME:$VERSION"
-          source_digest="$SOURCE_DIGEST"
-          if ! printf '%s\n' "$source_digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
-            echo "Could not resolve built image digest for $source_image" >&2
-            exit 1
-          fi
-
-          if docker buildx imagetools inspect "$release_image" >/dev/null 2>&1; then
-            release_digest="sha256:$(docker buildx imagetools inspect "$release_image" --raw | sha256sum | cut -d' ' -f1)"
-          else
-            docker buildx imagetools create \
-              --prefer-index=false \
-              --tag "$release_image" \
-              "$IMAGE_NAME@$source_digest"
-            release_digest="sha256:$(docker buildx imagetools inspect "$release_image" --raw | sha256sum | cut -d' ' -f1)"
-          fi
-
-          if [ "$release_digest" != "$source_digest" ]; then
-            echo "$release_image does not match built digest $source_digest" >&2
-            echo "Release digest: $release_digest" >&2
-            exit 1
-          fi
-
-          echo "digest=$release_digest" >> "$GITHUB_OUTPUT"
-          echo "Published $source_image as $release_image at $release_digest"
-
-      - name: Create or verify tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          DESCRIPTION: ${{ inputs.description }}
-          TAG_EXISTS: ${{ steps.version.outputs.tag_exists }}
-        run: |
-          set -euo pipefail
-          if [ "$TAG_EXISTS" = "true" ]; then
-            echo "Tag already exists on this commit: $VERSION"
-            exit 0
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$VERSION" -m "$VERSION $DESCRIPTION"
-          git push origin "refs/tags/$VERSION"
-
-      - name: Create or update GitHub Release
+      - name: Publish immutable release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           DESCRIPTION: ${{ inputs.description }}
-          TARGET_SHA: ${{ steps.version.outputs.target_sha }}
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          notes="$(printf 'Image: ghcr.io/%s:%s\nDigest: %s\nCommit: %s\n' "${GITHUB_REPOSITORY,,}" "$VERSION" "$IMAGE_DIGEST" "$TARGET_SHA")"
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release edit "$VERSION" \
-              --title "$VERSION $DESCRIPTION" \
-              --notes "$notes" \
-              --latest
-          else
-            gh release create "$VERSION" \
-              --title "$VERSION $DESCRIPTION" \
-              --notes "$notes" \
-              --latest
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          image="$IMAGE_NAME:$VERSION"
+          if ! docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+            docker buildx imagetools create --prefer-index=false -t "$image" "$IMAGE_NAME@$DIGEST"
           fi
+          test "sha256:$(docker buildx imagetools inspect "$image" --raw | sha256sum | cut -d' ' -f1)" = "$DIGEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "$IMAGE_NAME@$DIGEST"
+          git push origin "refs/tags/$VERSION"
+          gh release create "$VERSION" --verify-tag --title "$VERSION $DESCRIPTION" \
+            --notes "Image $IMAGE_NAME@$DIGEST at $GITHUB_SHA"
 
   deploy-production:
     name: Deploy release to production
@@ -289,5 +132,4 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       version: ${{ needs.release.outputs.version }}
-      image_digest: ${{ needs.release.outputs.image_digest }}
     secrets: inherit

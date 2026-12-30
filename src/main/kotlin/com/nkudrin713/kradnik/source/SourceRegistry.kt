@@ -9,7 +9,7 @@ import java.nio.file.Path
 
 /** Matches new URLs in registration order and executes saved requests by platform. */
 @Component
-class SourceRegistry(adapters: List<SourceAdapter>) {
+class SourceRegistry(adapters: List<SourceAdapter>, private val throttle: SourceThrottle? = null) {
     private val adapters = adapters.associateBy { it.platform }
 
     init {
@@ -26,18 +26,18 @@ class SourceRegistry(adapters: List<SourceAdapter>) {
     fun playlistSource(platform: DownloadPlatform): PlaylistSourceAdapter = adapters.getValue(platform) as? PlaylistSourceAdapter
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a playlist")
 
-    suspend fun inspect(request: SourceRequest): PreparedSource = media(request.ref.platform).inspect(request)
+    suspend fun inspect(request: SourceRequest): PreparedSource = throttle.limited(request.ref.platform) { media(request.ref.platform).inspect(request) }
 
-    suspend fun prepare(plan: SinglePlan): PreparedSource = media(plan.platform).prepare(plan)
+    suspend fun prepare(plan: SinglePlan): PreparedSource = throttle.limited(plan.platform) { media(plan.platform).prepare(plan) }
 
     suspend fun preparePost(plan: SinglePlan): PreparedPostSource = prepare(plan) as? PreparedPostSource
         ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a post")
 
-    suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile = media(plan.platform).download(plan, prepared, directory)
+    suspend fun download(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile = throttle.limited(plan.platform) { media(plan.platform).download(plan, prepared, directory) }
 
     suspend fun downloadPostItem(request: SourceRequest, prepared: PreparedPostSource, index: Int, directory: Path): DownloadedFile {
         val source = media(request.ref.platform) as? PostSourceAdapter
             ?: throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "Source does not provide a post")
-        return source.downloadPostItem(request, prepared, index, directory)
+        return throttle.limited(request.ref.platform) { source.downloadPostItem(request, prepared, index, directory) }
     }
 }

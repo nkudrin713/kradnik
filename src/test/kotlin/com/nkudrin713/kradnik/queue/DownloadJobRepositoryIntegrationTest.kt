@@ -27,17 +27,27 @@ import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.observability.RuntimeError
 import com.nkudrin713.kradnik.source.DownloadPlatform
 import com.nkudrin713.kradnik.source.ExtractorSettings
+import com.nkudrin713.kradnik.source.MediaHttpException
 import com.nkudrin713.kradnik.source.MediaSelection
 import com.nkudrin713.kradnik.source.PlatformAvailability
 import com.nkudrin713.kradnik.source.SourceRef
 import com.nkudrin713.kradnik.source.SourceRequest
+import com.nkudrin713.kradnik.source.SourceThrottle
 import com.nkudrin713.kradnik.source.testSourceRegistry
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramUserPreference
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceRepository
 import com.nkudrin713.kradnik.telegram.telegramMessages
 import jakarta.persistence.EntityManagerFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.hibernate.SessionFactory
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -65,6 +75,7 @@ import java.time.Instant
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -91,7 +102,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         choiceSessionRepository.deleteAll()
         repository.deleteAll()
         preferenceRepository.deleteAll()
-        jdbcTemplate.execute("TRUNCATE admin_error_minutes, admin_queue_minutes, admin_memory_minutes")
+        jdbcTemplate.execute("TRUNCATE source_limits, source_permits, admin_error_minutes, admin_queue_minutes, admin_memory_minutes")
     }
 
     @Test
@@ -980,6 +991,86 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
         assertTrue(jobStore.fail(first.claim, "source failed"))
         assertEquals(next.id, claimNextJob().id)
+    }
+
+    @Test
+    fun repeated429EscalatesAndSuccessfulProbeRestoresNormalLimits() {
+        val platform = DownloadPlatform.YOUTUBE
+        val throttle = SourceThrottle(jdbcTemplate, transactionTemplate)
+        runBlocking {
+            for (seconds in listOf(30, 120, 300, 300)) {
+                jdbcTemplate.update("UPDATE source_limits SET resume_at = now(), next_start = now()")
+                assertFailsWith<MediaHttpException> { throttle.run(platform) { throw MediaHttpException(429) } }
+                val remaining = jdbcTemplate.queryForObject("SELECT ceil(extract(epoch FROM resume_at - now())) FROM source_limits", Int::class.java)!!
+                assertTrue(remaining in seconds - 5..seconds)
+            }
+            jdbcTemplate.update("UPDATE source_limits SET resume_at = now(), next_start = now()")
+            throttle.run(platform) { true }
+        }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT failures FROM source_limits", Int::class.java))
+    }
+
+    @Test
+    fun separateInstancesSharePermitsAndCancellationReleasesCapacity() {
+        val a = SourceThrottle(jdbcTemplate, transactionTemplate)
+        val b = SourceThrottle(jdbcTemplate, transactionTemplate)
+        val platform = DownloadPlatform.INSTAGRAM
+        runBlocking {
+            withTimeout(10000) {
+                val ready = CompletableDeferred<Unit>()
+                val first = launch {
+                    a.run(platform) {
+                        ready.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+                ready.await()
+                jdbcTemplate.update("UPDATE source_limits SET next_start = now()")
+                val both = CompletableDeferred<Unit>()
+                val second = launch {
+                    b.run(platform) {
+                        both.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+                both.await()
+                jdbcTemplate.update("UPDATE source_limits SET next_start = now()")
+                val third = async { b.run(platform) { "admitted" } }
+                assertNull(withTimeoutOrNull(200) { third.await() })
+                a.run(DownloadPlatform.VK) { true }
+                first.cancelAndJoin()
+                assertEquals("admitted", third.await())
+                second.cancelAndJoin()
+            }
+        }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM source_permits", Int::class.java))
+    }
+
+    @Test
+    fun only429PausesTheAffectedGroupAndCacheHitsStillRun() {
+        val platform = testSpec().platform
+        val throttle = SourceThrottle(jdbcTemplate, transactionTemplate)
+        runBlocking {
+            assertFailsWith<MediaHttpException> { throttle.run(platform) { throw MediaHttpException(403) } }
+            assertFailsWith<MediaHttpException> { throttle.run(platform) { throw MediaHttpException(429) } }
+            assertFailsWith<com.nkudrin713.kradnik.download.DownloadFailure> { throttle.run(platform) { error("paused") } }
+            SourceThrottle(jdbcTemplate, transactionTemplate, "other").run(platform) { true }
+        }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM source_permits", Int::class.java))
+        val waiting = persistJob(job("paused"))
+        persistJob(
+            job("ready", 2).apply {
+                status = DownloadJobStatus.COMPLETED
+                telegramFileId = "cached"
+            },
+        )
+        val ready = persistJob(job("ready", 3))
+        assertEquals(ready.id, claimNextJob().id)
+        assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        jdbcTemplate.update("UPDATE source_limits SET resume_at = now(), next_start = now()")
+        assertEquals(waiting.id, claimNextJob().id)
+        runBlocking { throttle.run(platform) { true } }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT max(failures) FROM source_limits", Int::class.java))
     }
 
     @Test

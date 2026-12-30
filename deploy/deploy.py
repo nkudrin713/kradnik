@@ -19,7 +19,7 @@ SECRETS = {"POSTGRES_PASSWORD", "TELEGRAM_BOT_TOKEN", "TELEGRAM_FILE_STORAGE_CHA
            "TELEGRAM_API_ID", "TELEGRAM_API_HASH", "ADMIN_PASSWORD_HASH"}
 COUNTS = {"DOWNLOAD_WORKERS", "DOWNLOAD_PLAYLIST_WORKERS", "DOWNLOAD_PLAYLIST_ITEM_PARALLELISM", "WORKER_REPLICAS"}
 OPTIONS = {"DOWNLOAD_CLUSTER_SINGLES", "DOWNLOAD_CLUSTER_PLAYLISTS", "WORKER_CPUS", "WORKER_MEMORY", "DB_POOL_SIZE"}
-SETTINGS = COUNTS | OPTIONS | {"ADMIN_ENABLED", "ADMIN_COOKIE_SECURE", "ADMIN_USERNAME"}
+SETTINGS = COUNTS | OPTIONS | {"DOWNLOAD_SOURCE_GROUP", "ADMIN_ENABLED", "ADMIN_COOKIE_SECURE", "ADMIN_USERNAME"}
 
 
 def require(condition, message):
@@ -50,6 +50,8 @@ def configuration(folder):
     def check(key, pattern):
         require(re.fullmatch(pattern, env.get(key, "")), f"Missing or invalid {key}")
 
+    if "DOWNLOAD_SOURCE_GROUP" in env:
+        check("DOWNLOAD_SOURCE_GROUP", r"[a-zA-Z0-9_.-]{1,64}")
     check("BOT_VERSION", VERSION)
     require(env["BOT_VERSION"] == folder.name, "Release folder/version mismatch")
     check("APP_IMAGE", IMAGE)

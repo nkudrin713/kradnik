@@ -3,6 +3,8 @@ package com.nkudrin713.kradnik.download
 import com.nkudrin713.kradnik.source.PreparedSource
 import com.nkudrin713.kradnik.source.SourceRegistry
 import com.nkudrin713.kradnik.source.SourceRequest
+import com.nkudrin713.kradnik.source.SourceThrottle
+import com.nkudrin713.kradnik.source.limited
 import org.springframework.stereotype.Component
 import java.nio.file.Files
 import java.nio.file.Path
@@ -13,6 +15,7 @@ class AudioDownloader(
     private val engine: SourceRegistry,
     private val limits: TelegramUploadLimits = TelegramUploadLimits(TelegramUploadLimits.LOCAL_MAX_UPLOAD_BYTES),
     private val budget: PlaylistWorkspaceBudget = PlaylistWorkspaceBudget(limits),
+    private val throttle: SourceThrottle? = null,
 ) {
     suspend fun downloadSingle(plan: SinglePlan, prepared: PreparedSource, directory: Path): DownloadedFile {
         val file = engine.download(plan, prepared, directory)
@@ -24,7 +27,7 @@ class AudioDownloader(
 
     suspend fun download(entry: PlaylistAudioEntry, destination: Path, source: SourceRequest): DownloadedFile {
         return monitorWorkspace({ budget.checkItem(destination) }) {
-            val file = engine.playlistSource(source.ref.platform).downloadPlaylistItem(entry, destination, source)
+            val file = throttle.limited(source.ref.platform) { engine.playlistSource(source.ref.platform).downloadPlaylistItem(entry, destination, source) }
             budget.checkItem(destination)
             checked(file, "Playlist item exceeds size limit")
         }

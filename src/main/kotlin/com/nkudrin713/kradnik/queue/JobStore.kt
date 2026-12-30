@@ -15,6 +15,7 @@ class JobStore(
     private val repository: DownloadJobRepository,
     @org.springframework.beans.factory.annotation.Value($$"${download.cluster-singles:0}") private val singleCapacity: Int = 0,
     @org.springframework.beans.factory.annotation.Value($$"${download.cluster-playlists:0}") private val playlistCapacity: Int = 0,
+    @org.springframework.beans.factory.annotation.Value($$"${download.source-group:default}") private val sourceGroup: String = "default",
 ) {
     init {
         require(singleCapacity >= 0 && playlistCapacity >= 0) { "Cluster capacities cannot be negative" }
@@ -71,7 +72,7 @@ class JobStore(
     fun claimNext(workload: DownloadWorkloadType): DownloadJob? {
         repository.lockQueueClaims()
         val capacity = if (workload == DownloadWorkloadType.SINGLE) singleCapacity else playlistCapacity
-        return repository.claimNext(workload.dbValue, instanceId, java.util.UUID.randomUUID(), capacity)?.toJob()
+        return repository.claimNext(workload.dbValue, instanceId, java.util.UUID.randomUUID(), capacity, sourceGroup)?.toJob()
     }
 
     fun queuePosition(jobId: Long) = repository.queuePosition(jobId)

@@ -70,6 +70,7 @@ class InstagramSourceAdapter(private val instagram: InstagramEmbedDownloader, pr
         val prepared = try {
             instagram.prepare(source)
         } catch (embedError: InstagramEmbedException) {
+            if (embedError.rateLimited) throw embedError
             val metadata = try {
                 ytDlp.extractImageMetadata(source)
             } catch (fallbackError: YtDlpException) {

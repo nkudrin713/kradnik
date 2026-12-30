@@ -4,6 +4,8 @@ import com.nkudrin713.kradnik.download.video.TelegramVideoPreparer
 import com.nkudrin713.kradnik.download.video.timedSubtitleStage
 import com.nkudrin713.kradnik.source.PreparedSource
 import com.nkudrin713.kradnik.source.SourceRegistry
+import com.nkudrin713.kradnik.source.SourceThrottle
+import com.nkudrin713.kradnik.source.limited
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 
@@ -15,6 +17,7 @@ class SingleMediaDownloader(
     private val videos: TelegramVideoPreparer,
     private val covers: CoverDownloader,
     private val posts: PostHandler,
+    private val throttle: SourceThrottle? = null,
 ) {
     suspend fun produce(request: SinglePlan, directory: Path, jobId: Long, progress: JobProgress): MediaArtifact = when (request.outputType) {
         OutputType.POST -> posts.produce(request, directory, jobId, progress)
@@ -23,7 +26,7 @@ class SingleMediaDownloader(
             val thumbnail = sources.inspect(request.source).metadata.thumbnail
             progress.update(DownloadPhase.DOWNLOADING)
             require(!thumbnail.isNullOrBlank()) { "Cover is unavailable" }
-            val cover = covers.download(thumbnail, directory)
+            val cover = throttle.limited(request.platform) { covers.download(thumbnail, directory) }
             preflight.validateFile(cover)
             MediaArtifact.Document(cover.file)
         }
@@ -50,7 +53,7 @@ class SingleMediaDownloader(
             }
             val subtitled = if (plan.subtitles) {
                 videos.withSubtitles(raw, directory, jobId, plan, prepared.metadata) { language, workspace ->
-                    sources.media(plan.platform).captions(plan, language, workspace)
+                    throttle.limited(plan.platform) { sources.media(plan.platform).captions(plan, language, workspace) }
                 }
             } else {
                 null

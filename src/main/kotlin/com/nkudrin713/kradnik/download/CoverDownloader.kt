@@ -33,7 +33,7 @@ class CoverDownloader(
         } catch (error: DownloadRejectedException) {
             throw CoverTooLargeException()
         } catch (error: MediaHttpException) {
-            throw CoverDownloadException("Cover request failed: status=${error.statusCode}")
+            throw CoverDownloadException("Cover request failed: status=${error.statusCode}", error.reason)
         } catch (error: DownloadFailure) {
             if (error is CoverDownloadException) throw error
             throw CoverDownloadException(error.message ?: "Cover request failed", error.reason)

@@ -146,6 +146,7 @@ class JdkInstagramHttpClient(
             .method("HEAD", HttpRequest.BodyPublishers.noBody())
             .build()
         val response = httpClient.send(request, HttpResponse.BodyHandlers.discarding())
+        if (response.statusCode() == 429) throw InstagramHttpException(InstagramRequestStage.MEDIA, 429)
         if (response.statusCode() !in SUCCESS_STATUS_CODES) {
             return@runInterruptible null
         }
@@ -190,7 +191,7 @@ class InstagramHttpException(
     val statusCode: Int,
 ) : InstagramEmbedException(
     "Instagram ${stage.name.lowercase()} request failed: status=$statusCode",
-    reason = if (statusCode == 403 || statusCode == 429) DownloadFailureReason.SOURCE_RATE_LIMITED else DownloadFailureReason.SOURCE_REQUEST_FAILED,
+    reason = if (statusCode == 429) DownloadFailureReason.SOURCE_RATE_LIMITED else DownloadFailureReason.SOURCE_REQUEST_FAILED,
 )
 
 class InstagramMediaTooLargeException : InstagramEmbedException("Instagram media exceeds Telegram upload limit", reason = DownloadFailureReason.TOO_LARGE)

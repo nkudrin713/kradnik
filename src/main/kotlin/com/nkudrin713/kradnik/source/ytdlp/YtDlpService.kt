@@ -279,6 +279,7 @@ class YtDlpService(
         )
         val result = processRunner.run(command)
         if (result.timedOut || result.workingDirectoryLimitExceeded) return null
+        if (result.exitCode != 0) handleBaseErrors(result, "captions", command)
         return directory.resolve("captions.$language.srt").takeIf { java.nio.file.Files.isRegularFile(it) }
     }
 
@@ -322,7 +323,7 @@ class YtDlpService(
         if (reason == DownloadFailureReason.AUTHENTICATION_REQUIRED) {
             throw YtDlpAuthenticationRequiredException(diagnostic.message("yt-dlp authentication required"))
         }
-        throw YtDlpException(diagnostic.message("yt-dlp command failed"), reason)
+        throw YtDlpException(diagnostic.message("yt-dlp command failed"), reason, diagnostic.terminalError.contains("HTTP Error 429", ignoreCase = true))
     }
 
     private fun String.failureReason(): DownloadFailureReason {
@@ -368,7 +369,7 @@ class YtDlpService(
     }
 }
 
-open class YtDlpException(message: String, reason: DownloadFailureReason = DownloadFailureReason.SOURCE_FAILED) : DownloadFailure(reason, message, playlistFailure = PlaylistFailureDiagnostics.classify(message, reason))
+open class YtDlpException(message: String, reason: DownloadFailureReason = DownloadFailureReason.SOURCE_FAILED, rateLimited: Boolean = false) : DownloadFailure(reason, message, rateLimited = rateLimited, playlistFailure = PlaylistFailureDiagnostics.classify(message, reason))
 
 class YtDlpAuthenticationRequiredException(message: String) : YtDlpException(message, DownloadFailureReason.AUTHENTICATION_REQUIRED)
 

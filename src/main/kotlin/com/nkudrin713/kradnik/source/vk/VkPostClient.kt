@@ -43,7 +43,7 @@ class VkPostClient {
                     val response = client.send(request, HttpResponse.BodyHandlers.ofInputStream())
                     val bytes = response.body().use { it.readNBytes(MAX_METADATA_BYTES + 1) }
                     if (response.statusCode() !in 200..299) {
-                        val reason = if (response.statusCode() in setOf(403, 429)) DownloadFailureReason.SOURCE_RATE_LIMITED else DownloadFailureReason.SOURCE_REQUEST_FAILED
+                        val reason = if (response.statusCode() == 429) DownloadFailureReason.SOURCE_RATE_LIMITED else DownloadFailureReason.SOURCE_REQUEST_FAILED
                         throw DownloadFailure(reason, "VK post request failed: status=${response.statusCode()}")
                     }
                     if (bytes.size > MAX_METADATA_BYTES) throw DownloadFailure(DownloadFailureReason.METADATA_UNAVAILABLE, "VK post metadata exceeds size limit")

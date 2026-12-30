@@ -307,6 +307,8 @@ class YtDlpServiceTest {
             coEvery { processRunner.run(any()) } returns ProcessExecutionResult(stderr = diagnostic, timedOut = false, exitCode = 1)
             val metadataFailure = assertFailsWith<YtDlpException>(diagnostic) { service.extractMetadata(testRequest()) }
             val downloadFailure = assertFailsWith<YtDlpException>(diagnostic) { service.download(testRequest(), tempDir) }
+            assertEquals("HTTP Error 429" in diagnostic, metadataFailure.rateLimited, diagnostic)
+            assertEquals("HTTP Error 429" in diagnostic, downloadFailure.rateLimited, diagnostic)
             assertEquals(reason, metadataFailure.reason, diagnostic)
             assertEquals(reason, downloadFailure.reason, diagnostic)
         }

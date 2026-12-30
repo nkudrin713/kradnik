@@ -5,6 +5,7 @@ open class DownloadFailure(
     val reason: DownloadFailureReason,
     message: String,
     cause: Throwable? = null,
+    val rateLimited: Boolean = reason == DownloadFailureReason.SOURCE_RATE_LIMITED,
     val playlistFailure: PlaylistItemFailure = PlaylistItemFailure.forReason(reason),
 ) : RuntimeException(message, cause)
 

@@ -93,6 +93,6 @@ class HttpMediaDownloader {
 
 class MediaHttpException(val statusCode: Int) :
     DownloadFailure(
-        if (statusCode in setOf(403, 429)) DownloadFailureReason.SOURCE_RATE_LIMITED else DownloadFailureReason.SOURCE_REQUEST_FAILED,
+        if (statusCode == 429) DownloadFailureReason.SOURCE_RATE_LIMITED else DownloadFailureReason.SOURCE_REQUEST_FAILED,
         "Media request failed: status=$statusCode",
     )

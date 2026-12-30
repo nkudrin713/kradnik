@@ -15,7 +15,9 @@ import com.nkudrin713.kradnik.source.PlaylistSourceAdapter
 import com.nkudrin713.kradnik.source.PreparedSource
 import com.nkudrin713.kradnik.source.SourceRef
 import com.nkudrin713.kradnik.source.SourceRequest
+import com.nkudrin713.kradnik.source.SourceThrottle
 import com.nkudrin713.kradnik.source.extractQueryParameter
+import com.nkudrin713.kradnik.source.limited
 import com.nkudrin713.kradnik.source.parseUrlOrNull
 import com.nkudrin713.kradnik.source.ytdlp.YtDlpPreparedSource
 import com.nkudrin713.kradnik.source.ytdlp.YtDlpPresets
@@ -34,6 +36,7 @@ import java.nio.file.Path
 class YouTubeSourceAdapter(
     private val ytDlp: YtDlpService,
     @Value($$"${download.youtube.po-token-provider-url:}") private val poTokenProviderUrl: String = "",
+    private val throttle: SourceThrottle? = null,
 ) : PlaylistSourceAdapter {
     override val platform = DownloadPlatform.YOUTUBE
     override fun supports(url: String): Boolean = isYouTubeHost(url)
@@ -91,7 +94,7 @@ class YouTubeSourceAdapter(
         val original = url.trim()
         val uri = parseUrlOrNull(original) ?: return null
         val id = extractQueryParameter(uri, "list")?.takeIf(String::isNotBlank) ?: return null
-        val metadata = ytDlp.extractPlaylistMetadata(original, sourceOptions())
+        val metadata = throttle.limited(platform) { ytDlp.extractPlaylistMetadata(original, sourceOptions()) }
         val entries = metadata.entries.orEmpty().mapIndexedNotNull { index, item ->
             val sourceId = item.id?.takeIf(String::isNotBlank) ?: return@mapIndexedNotNull null
             PlaylistAudioEntry(

@@ -42,6 +42,15 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
               AND (:capacity = 0 OR (SELECT count(*) FROM download_jobs busy
                    WHERE busy.status = 'processing' AND busy.workload_type = :workload) < :capacity)
               AND (queued.next_attempt_at IS NULL OR queued.next_attempt_at <= now())
+              AND (NOT EXISTS (
+                  SELECT 1 FROM source_limits limits WHERE limits.source_group = :sourceGroup
+                    AND limits.platform = queued.platform AND limits.resume_at > now()
+              ) OR (queued.workload_type = 'single' AND EXISTS (
+                  SELECT 1 FROM download_jobs cached WHERE cached.status = 'completed'
+                    AND cached.workload_type = 'single' AND cached.telegram_file_id IS NOT NULL
+                    AND cached.platform = queued.platform AND cached.cache_key = queued.cache_key
+                    AND cached.output_type = queued.output_type AND cached.selected_format = queued.selected_format
+              )))
               AND NOT EXISTS (
                   SELECT 1 FROM download_jobs active
                   WHERE active.status = 'processing'
@@ -64,7 +73,7 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     """,
         nativeQuery = true,
     )
-    fun claimNext(workload: String, worker: UUID, token: UUID, capacity: Int): DownloadJobEntity?
+    fun claimNext(workload: String, worker: UUID, token: UUID, capacity: Int, sourceGroup: String): DownloadJobEntity?
 
     @Query(
         value = """

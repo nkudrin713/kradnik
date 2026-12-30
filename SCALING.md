@@ -25,7 +25,7 @@ Manual deployment uses an installed release and needs registry access if its ima
 
 1. Schedule a maintenance window. Let active transfers finish, stop the legacy app and verify there are no processing jobs. Keep its original .env and docker-compose.yml for the first backup. Verify an off-host recovery copy before upgrading.
 2. Run the new release. The deployer refuses a running legacy app. It creates a private recovery set under `recovery/` and verifies a database restore in an isolated container before starting the new roles. The set includes secrets and PostgreSQL globals. The restore drill validates the application dump and schema, excluding grants and roles.
-3. Flyway V43 migrates the queue. V44 adds runtime, pending-menu and throttle tables. Verify app and worker health, the migration version, image digest and restart counts. Confirm one poller is active. Archive the legacy Compose and .env securely to prevent accidental reuse.
+3. Flyway V43 migrates the queue. V44 adds runtime, pending-menu and throttle tables. V45 adds source limits and expiring permits. Verify app and worker health, the migration version, image digest and restart counts. Confirm one poller is active. Archive the legacy Compose and .env securely to prevent accidental reuse.
 
 Never start the legacy binary against the distributed queue. It resets active jobs and deletes numeric workspaces. The first upgrade and schema changes block automatic rollback. If migration fails, keep the service stopped and inspect the schema before a forward fix. Restoring a database can lose newer data or replay sends. Reconcile every job and Telegram delivery since the snapshot.
 
@@ -39,6 +39,7 @@ Never start the legacy binary against the distributed queue. It resets active jo
 | DOWNLOAD_WORKERS | 3 | Single jobs per replica |
 | DOWNLOAD_PLAYLIST_WORKERS | 1 | Parent playlists per replica |
 | DOWNLOAD_PLAYLIST_ITEM_PARALLELISM | 2 | Tracks per active playlist |
+| DOWNLOAD_SOURCE_GROUP | default | Use the same group on all instances sharing an outbound IP |
 | DOWNLOAD_CLUSTER_SINGLES | 0 | Cluster cap, 0 disables the cap |
 | DOWNLOAD_CLUSTER_PLAYLISTS | 1 | Cluster cap, 0 disables the cap |
 | WORKER_CPUS / WORKER_MEMORY | 0 | Docker limits per replica, 0 leaves each unset |
@@ -69,3 +70,9 @@ SELECT status, workload_type, count(*) FROM download_jobs GROUP BY 1, 2;
 Check clock-independent database lease time, listener reconnect warnings, expired claims, PostgreSQL connections and free disk space. The Compose health probe checks a recent readiness heartbeat. The dashboard lists worker slots and JVM heap usage. Offline instances age out of the view after ten minutes.
 
 Before raising production limits, compare one and several replicas at the same total concurrency using representative downloads, playlists and subtitles. Measure queue wait, completion latency, throughput, peak memory, CPU, disk, database lock waits and rate limits. Cached sends to a stub only measure queue and delivery overhead.
+
+## Source traffic
+
+Set `DOWNLOAD_SOURCE_GROUP` per installation. All processes default to one group. PostgreSQL coordinates operation starts and concurrency within a group. YouTube allows three operations spaced at least 500 ms apart, VK three at 300 ms, Instagram and Threads two each at 1 s. Each adapter operation may issue several HTTP requests. Permits renew every 15 seconds and expire after 60 seconds if a process disappears.
+
+HTTP 429 pauses the affected platform in that group for 30 seconds. Repeated limits after resumption increase this to two minutes and then five minutes. A single operation at a time is allowed until one succeeds. New menu lookups without a cached catalog report the temporary limit. Queued downloads wait unless a matching single-file receipt is available. In-flight jobs may still fail on the next source operation. Other groups and platforms can continue.

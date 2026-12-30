@@ -1,6 +1,6 @@
 # Kradnik
 
-[Open @kradnik_bot in Telegram](https://t.me/kradnik_bot)
+[@kradnik_bot in Telegram](https://t.me/kradnik_bot)
 
 Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Threads. Send the bot a link, choose a format, and get the files right in your chat.
 
@@ -36,4 +36,4 @@ flowchart LR
 
 ## Contact
 
-[Telegram](https://t.me/nicknorthern) · [GitHub](https://github.com/nkudrin713) · [i@nkudrin.ru](mailto:i@nkudrin.ru)
+[@nicknorthern](https://t.me/nicknorthern) · [n_kudrin@icloud.com](mailto:n_kudrin@icloud.com)

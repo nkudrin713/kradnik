@@ -25,6 +25,7 @@ interface SourceAdapter {
 interface PreparedSource {
     val metadata: MediaMetadata
     val canonicalUrl: String? get() = null
+    val hasThumbnail: Boolean get() = !metadata.thumbnail.isNullOrBlank()
 }
 
 /** User-selected output parameters; source adapters translate these into their saved execution settings. */

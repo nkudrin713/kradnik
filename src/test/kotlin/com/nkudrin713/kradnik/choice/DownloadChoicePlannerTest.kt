@@ -135,7 +135,9 @@ class DownloadChoicePlannerTest {
             canonical.primary.source.ref.normalizedUrl,
             SourcePost(listOf(SourcePostItem(PostMediaKind.VIDEO, "0"))),
         )
-        assertEquals(listOf(OutputType.VIDEO), planner.plan(url).options.map { it.spec.outputType })
+        assertEquals(listOf(OutputType.POST), planner.plan(url).options.map { it.spec.outputType })
+        val freshPlanner = DownloadChoicePlanner(sources, choices, playlistPlanner, availability)
+        assertEquals(listOf(OutputType.VIDEO), freshPlanner.plan(url).options.map { it.spec.outputType })
     }
 
     @Test

@@ -30,13 +30,13 @@ class MediaChoiceBuilder(
     fun options(specs: PlatformDownloadSpecs, prepared: PreparedSource, language: BotLanguage): List<DownloadChoiceOptionSnapshot> {
         val spec = specs.primary
         val metadata = prepared.metadata
-        if (prepared !is PreparedPostSource) return mediaOptions(specs, metadata, language)
+        if (prepared !is PreparedPostSource) return mediaOptions(specs, prepared, language)
 
         return when (prepared.options) {
             PostOptions.POST_ONLY -> listOf(postOption(spec, prepared.post.text, language))
 
             PostOptions.POST_AND_MEDIA -> listOf(postOption(spec, prepared.post.text, language)) +
-                mediaOptions(specs, metadata, language, allowUnknownOriginalSize = true)
+                mediaOptions(specs, prepared, language, allowUnknownOriginalSize = true)
 
             PostOptions.VIDEO_ONLY -> videoOptions(spec, metadata, language, allowUnknownOriginalSize = true).ifEmpty {
                 listOf(option(spec, VIDEO_ORIGINAL_KEY, messages.text(language, MessageKey.CHOICE_ORIGINAL), null, false, language = language, videoDuration = metadata.duration))
@@ -59,13 +59,14 @@ class MediaChoiceBuilder(
 
     private fun mediaOptions(
         specs: PlatformDownloadSpecs,
-        metadata: MediaMetadata,
+        prepared: PreparedSource,
         language: BotLanguage,
         allowUnknownOriginalSize: Boolean = false,
     ): List<DownloadChoiceOptionSnapshot> = buildList {
+        val metadata = prepared.metadata
         addAll(videoOptions(specs.primary, metadata, language, allowUnknownOriginalSize))
         audioOption(specs.audio, metadata, language)?.let(::add)
-        coverOption(specs.primary, metadata, language)?.let(::add)
+        if (prepared.hasThumbnail) add(coverOption(specs.primary, language))
     }
 
     private fun select(spec: SinglePlan, selection: MediaSelection): SinglePlan = sources.media(spec.platform).select(spec, selection)
@@ -147,12 +148,7 @@ class MediaChoiceBuilder(
         )
     }
 
-    private fun coverOption(
-        spec: SinglePlan,
-        metadata: MediaMetadata,
-        language: BotLanguage,
-    ): DownloadChoiceOptionSnapshot? {
-        metadata.thumbnail?.takeIf { it.isNotBlank() } ?: return null
+    private fun coverOption(spec: SinglePlan, language: BotLanguage): DownloadChoiceOptionSnapshot {
         val coverSpec = select(spec, MediaSelection.Cover)
         return option(
             spec = coverSpec,

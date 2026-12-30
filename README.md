@@ -23,7 +23,7 @@ Follow a request from `telegram/handler` through the format menu in `choice`, th
 ```mermaid
 flowchart LR
     Handler[BOT · Telegram handler] --> Menu[choice]
-    Menu -->|Inspect URL| Source[source]
+    Menu -->|Catalog miss| Source[source]
     Sender -->|Save failed download for retry| Menu
     Menu -->|Persist menu| Session[(DownloadChoiceSessionEntity)]
     Menu -->|Confirm selection| Queue[(PostgreSQL queue)]
@@ -37,6 +37,8 @@ flowchart LR
 ## Scaling
 
 Compose runs one bot and one worker by default. Set `WORKER_REPLICAS` to scale downloads. PostgreSQL stores jobs and wakes workers with `LISTEN/NOTIFY`. A standalone JVM defaults to `KRADNIK_ROLE=ALL`.
+
+The bot shares format lookups for five minutes.
 
 See [deployment, upgrades and worker limits](SCALING.md) before switching from a single instance.
 

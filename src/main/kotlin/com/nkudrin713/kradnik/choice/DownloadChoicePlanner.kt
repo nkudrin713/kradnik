@@ -19,12 +19,14 @@ class DownloadChoicePlanner(
     private val playlistPlanner: PlaylistChoicePlanner,
     private val availability: PlatformAvailability,
 ) {
+    private val catalog = CatalogCache()
+
     suspend fun plan(url: String, language: BotLanguage = BotLanguage.EN): DownloadChoicePlan {
         val source = sources.forUrl(url)
         availability.requireEnabled(source.platform)
         playlistPlanner.planOrNull(source, url, language)?.let { return it }
         var specs = source.resolve(url)
-        val prepared = extractCatalog(specs.primary)
+        val prepared = catalog.get(specs.primary.source) { extractCatalog(specs.primary) }
         val metadata = prepared.metadata
         prepared.canonicalUrl?.let { specs = sources.forUrl(it).resolve(it) }
         val options = choices.options(specs, prepared, language)

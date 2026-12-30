@@ -7,7 +7,6 @@ import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.UserActivity
-import com.nkudrin713.kradnik.telegram.sender.TelegramDonationSender
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.nkudrin713.kradnik.telegram.telegramMessages
 import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
@@ -31,34 +30,9 @@ class TelegramUpdateHandlerTest {
     private val cancellationHandler: DownloadCancellationHandler = mockk(relaxed = true)
     private val retryHandler: PlaylistRetryHandler = mockk(relaxed = true)
     private val telegramSender: TelegramSender = mockk()
-    private val donationSender: TelegramDonationSender = mockk()
     private val languageSelector: TelegramLanguageSelector = mockk()
     private val preferenceService: TelegramUserPreferenceService = mockk()
     private val userActivity: UserActivity = mockk(relaxed = true)
-
-    @Test
-    fun deletesPinServiceMessage() {
-        val update = updateWithPinnedMessage()
-        every { telegramSender.deleteMessage(100, 200) } just runs
-
-        handler().handle(update)
-
-        verify { telegramSender.deleteMessage(100, 200) }
-        verify(exactly = 0) { coordinator.prepare(any()) }
-        verify(exactly = 0) { choiceHandler.handle(any(), any()) }
-    }
-
-    @Test
-    fun continuesWhenPinServiceMessageCannotBeDeleted() {
-        val update = updateWithPinnedMessage()
-        every { telegramSender.deleteMessage(100, 200) } throws IllegalStateException("deletion failed")
-
-        handler().handle(update)
-
-        verify(exactly = 1) { telegramSender.deleteMessage(100, 200) }
-        verify(exactly = 0) { coordinator.prepare(any()) }
-        verify(exactly = 0) { choiceHandler.handle(any(), any()) }
-    }
 
     @Test
     fun handlesSimpleCommandsDirectly() {
@@ -99,25 +73,24 @@ class TelegramUpdateHandlerTest {
     }
 
     @Test
-    fun sendsDonationLinkWhenConfigured() {
-        every {
-            donationSender.sendMessage(100, "https://example.com/donate", BotLanguage.RU)
-        } just runs
+    fun sendsLocalizedDonationMessageWithPaymentLink() {
         every { preferenceService.selectedLanguage(300) } returns BotLanguage.RU
-
-        handler(donationUrl = "https://example.com/donate").handle(textUpdate("/donate"))
-
-        verify { donationSender.sendMessage(100, "https://example.com/donate", BotLanguage.RU) }
-    }
-
-    @Test
-    fun sendsDonationFallbackWhenLinkIsMissing() {
-        every { telegramSender.sendMessage(100, any()) } just runs
-        every { preferenceService.selectedLanguage(300) } returns BotLanguage.RU
+        every { telegramSender.sendMessage(100, any(), any()) } just runs
 
         handler().handle(textUpdate("/donate"))
 
-        verify { telegramSender.sendMessage(100, "Донат еще не настроен. Пиратская бухгалтерия спит.") }
+        val messages = telegramMessages()
+        verify {
+            telegramSender.sendMessage(
+                100,
+                messages.text(BotLanguage.RU, MessageKey.DONATION_MESSAGE),
+                match {
+                    val button = it.inlineKeyboard().single().single()
+                    button.text == messages.text(BotLanguage.RU, MessageKey.DONATION_BUTTON) &&
+                        button.url == "https://pay.cloudtips.ru/p/6f779a3d"
+                },
+            )
+        }
     }
 
     @Test
@@ -238,37 +211,22 @@ class TelegramUpdateHandlerTest {
         verify(exactly = 0) { coordinator.prepare(any()) }
     }
 
-    private fun handler(donationUrl: String = ""): TelegramUpdateHandler {
+    private fun handler(): TelegramUpdateHandler {
         return TelegramUpdateHandler(
             downloadChoiceCoordinator = coordinator,
             downloadChoiceHandler = choiceHandler,
             downloadCancellationHandler = cancellationHandler,
             playlistRetryHandler = retryHandler,
             telegramSender = telegramSender,
-            telegramDonationSender = donationSender,
             languageSelector = languageSelector,
             preferenceService = preferenceService,
             userActivity = userActivity,
             messages = telegramMessages(),
-            donationUrl = donationUrl,
         )
-    }
-
-    private fun updateWithPinnedMessage(): Update {
-        val message = mockk<Message> {
-            every { pinnedMessage() } returns mockk()
-            every { chat() } returns mockk<Chat> { every { id() } returns 100L }
-            every { messageId() } returns 200
-        }
-        return mockk {
-            every { guestMessage() } returns null
-            every { message() } returns message
-        }
     }
 
     private fun textUpdate(text: String, languageCode: String? = "ru"): Update {
         val message = mockk<Message> {
-            every { pinnedMessage() } returns null
             every { text() } returns text
             every { chat() } returns mockk<Chat> { every { id() } returns 100 }
             every { messageId() } returns 200

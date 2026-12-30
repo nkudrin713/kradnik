@@ -8,7 +8,6 @@ import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.UserActivity
-import com.nkudrin713.kradnik.telegram.sender.TelegramDonationSender
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.nkudrin713.kradnik.telegram.view.DOWNLOAD_CALLBACK_PREFIX
 import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
@@ -18,14 +17,14 @@ import com.nkudrin713.kradnik.telegram.view.JOB_CALLBACK_PREFIX
 import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.Message
 import com.pengrad.telegrambot.model.Update
-import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
+import com.pengrad.telegrambot.model.request.InlineKeyboardButton
+import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
 import org.springframework.stereotype.Service
 
 /**
  * Routes updates received by [TelegramPollingService][com.nkudrin713.kradnik.telegram.handler.TelegramPollingService] to
  * command responses, [DownloadChoiceCoordinator] for direct and guest links, or
- * [DownloadChoiceHandler] for callbacks. Pinned-service messages are removed, and unsupported text receives the short
+ * [DownloadChoiceHandler] for callbacks. Unsupported text receives the short
  * link prompt without entering download preparation.
  */
 @Service
@@ -35,20 +34,15 @@ class TelegramUpdateHandler(
     private val downloadCancellationHandler: DownloadCancellationHandler,
     private val playlistRetryHandler: PlaylistRetryHandler,
     private val telegramSender: TelegramSender,
-    private val telegramDonationSender: TelegramDonationSender,
     private val languageSelector: TelegramLanguageSelector,
     private val preferenceService: TelegramUserPreferenceService,
     private val userActivity: UserActivity,
     private val messages: Messages,
-    @Value($$"${telegram.donation.url:}")
-    private val donationUrl: String,
 ) {
-    private val logger = LoggerFactory.getLogger(javaClass)
-
     /**
-     * Routes guest text, pinned-message notices, regular text, and callbacks to the corresponding handler.
+     * Routes guest text, regular text, and callbacks to the corresponding handler.
      * Callbacks are decoded once and dispatched to a single handler.
-     * Unsupported updates are ignored; handler failures propagate except for best-effort notice deletion.
+     * Unsupported updates are ignored; handler failures propagate.
      */
     fun handle(update: Update) {
         val guestMessage = update.guestMessage()
@@ -58,11 +52,6 @@ class TelegramUpdateHandler(
                 guestMessage.from()?.id()?.let(userActivity::record)
                 handleGuestMessage(update, guestMessage)
             }
-
-            message?.pinnedMessage() != null -> deletePinnedServiceMessageBestEffort(
-                chatId = message.chat().id(),
-                messageId = message.messageId(),
-            )
 
             message?.text() != null -> {
                 message.from()?.id()?.let(userActivity::record)
@@ -159,11 +148,10 @@ class TelegramUpdateHandler(
     }
 
     private fun sendDonation(chatId: Long, language: BotLanguage) {
-        if (donationUrl.isBlank()) {
-            sendMessage(chatId, language, MessageKey.DONATION_UNAVAILABLE)
-        } else {
-            telegramDonationSender.sendMessage(chatId, donationUrl, language)
-        }
+        val button = InlineKeyboardButton(messages.text(language, MessageKey.DONATION_BUTTON))
+            .url("https://pay.cloudtips.ru/p/6f779a3d")
+            .style("success")
+        telegramSender.sendMessage(chatId, messages.text(language, MessageKey.DONATION_MESSAGE), InlineKeyboardMarkup(button))
     }
 
     private fun prepareDownload(
@@ -190,18 +178,5 @@ class TelegramUpdateHandler(
 
     private fun sendMessage(chatId: Long, language: BotLanguage, message: MessageKey) {
         telegramSender.sendMessage(chatId, messages.text(language, message))
-    }
-
-    private fun deletePinnedServiceMessageBestEffort(chatId: Long, messageId: Int) {
-        runCatching {
-            telegramSender.deleteMessage(chatId, messageId)
-        }.onFailure {
-            logger.warn(
-                "Pinned service message deletion failed: chatId={}, messageId={}",
-                chatId,
-                messageId,
-                it,
-            )
-        }
     }
 }

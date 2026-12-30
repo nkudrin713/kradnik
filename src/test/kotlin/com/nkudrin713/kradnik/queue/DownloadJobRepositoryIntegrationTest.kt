@@ -949,6 +949,40 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun duplicateWaitsForReceiptWhileOtherKeysProceed() {
+        val first = persistJob(job("same"))
+        val second = persistJob(job("same", 2))
+        val other = persistJob(job("other", 3))
+        val active = claimNextJob()
+        assertEquals(first.id, active.id)
+        assertEquals(other.id, claimNextJob().id)
+        assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        assertTrue(jobStore.complete(active.claim, "cached"))
+        val next = claimNextJob()
+        assertEquals(second.id, next.id)
+        assertEquals("cached", jobStore.find(next.spec as SinglePlan))
+    }
+
+    @Test
+    fun cancellationReleasesTheDuplicate() {
+        val first = persistJob(job("same"))
+        val second = persistJob(job("same", 2))
+        assertEquals(first.id, claimNextJob().id)
+        assertTrue(jobStore.cancelByUser(first.id, 1))
+        assertEquals(second.id, claimNextJob().id)
+    }
+
+    @Test
+    fun duplicateCanTakeOverAfterFailedDownload() {
+        persistJob(job("same"))
+        val next = persistJob(job("same", 2))
+        val first = claimNextJob()
+        assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        assertTrue(jobStore.fail(first.claim, "source failed"))
+        assertEquals(next.id, claimNextJob().id)
+    }
+
+    @Test
     fun oneJobCanOnlyBeClaimedOnceUnderContention() {
         persistJob(job("one"))
         val barrier = java.util.concurrent.CyclicBarrier(8)

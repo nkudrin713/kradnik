@@ -3,7 +3,7 @@ services:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     container_name: ${APP_CONTAINER_NAME:-kradnik-app}
     restart: unless-stopped
-    depends_on:
+    depends_on: &dependencies
       postgres:
         condition: service_healthy
       telegram-bot-api:
@@ -14,44 +14,76 @@ services:
         required: false
     ports:
       - "127.0.0.1:${ADMIN_PUBLIC_PORT:-8080}:8080"
+    stop_grace_period: 75s
+    healthcheck: &health
+      test: ["CMD", "python3", "-c", "import os,time,sys; sys.exit(time.time()-os.stat('/tmp/kradnik-ready').st_mtime>15)"]
+      interval: 5s
+      timeout: 3s
+      start_period: 45s
+      retries: 5
     environment:
+      <<: &common
+        BOT_VERSION: ${BOT_VERSION:-dev}
+        POSTGRES_HOST: postgres
+        POSTGRES_PORT: 5432
+        POSTGRES_DB: ${POSTGRES_DB:-kradnik}
+        POSTGRES_USER: ${POSTGRES_USER:-kradnik}
+        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kradnik}
+        TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+        TELEGRAM_BOT_API_URL:
+        TELEGRAM_BOT_FILE_API_URL:
+        TELEGRAM_MAX_UPLOAD_BYTES:
+        TELEGRAM_FILE_STORAGE_CHAT_ID:
+        TELEGRAM_CONNECT_TIMEOUT:
+        TELEGRAM_REQUEST_TIMEOUT:
+        DOWNLOAD_CLUSTER_SINGLES:
+        DOWNLOAD_CLUSTER_PLAYLISTS: ${DOWNLOAD_CLUSTER_PLAYLISTS:-1}
+        DOWNLOAD_WORKERS:
+        DOWNLOAD_PLAYLIST_WORKERS:
+        DOWNLOAD_PLAYLIST_ITEM_PARALLELISM:
+        DOWNLOAD_PLAYLIST_ZIP_TIMEOUT:
+        DOWNLOAD_WORK_DIR:
+        DOWNLOAD_YT_DLP_METADATA_TIMEOUT:
+        DOWNLOAD_YT_DLP_DOWNLOAD_TIMEOUT:
+        DOWNLOAD_YT_DLP_CLOUD_MAX_WORKSPACE_BYTES:
+        DOWNLOAD_INSTAGRAM_METADATA_TIMEOUT:
+        DOWNLOAD_INSTAGRAM_DOWNLOAD_TIMEOUT:
+        DOWNLOAD_VIDEO_FFMPEG_TIMEOUT:
+        DOWNLOAD_SUBTITLES_MAX_DURATION:
+        DOWNLOAD_CHOICE_SESSION_TTL:
+        DOWNLOAD_CHOICE_SESSION_MAX_AGE:
+        DOWNLOAD_CHOICE_SESSION_CLEANUP_DELAY_MS:
+        YOUTUBE_PO_TOKEN_PROVIDER_URL:
+        KRADNIK_HEALTH_FILE: /tmp/kradnik-ready
+        TELEGRAM_FILE_TRANSFER_MODE:
+        DB_POOL_SIZE:
+        TELEMETRY_ENABLED: ${ADMIN_ENABLED:-false}
+      KRADNIK_ROLE: BOT
       ADMIN_ENABLED: ${ADMIN_ENABLED:-false}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
-      BOT_VERSION: ${BOT_VERSION:-dev}
       ADMIN_BACKUP_DIR: /var/lib/kradnik/backups
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-kradnik}
-      POSTGRES_USER: ${POSTGRES_USER:-kradnik}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kradnik}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
-      TELEGRAM_BOT_API_URL: ${TELEGRAM_BOT_API_URL:-https://api.telegram.org/bot}
-      TELEGRAM_BOT_FILE_API_URL: ${TELEGRAM_BOT_FILE_API_URL:-https://api.telegram.org/file/bot}
-      TELEGRAM_MAX_UPLOAD_BYTES: ${TELEGRAM_MAX_UPLOAD_BYTES:-47185920}
-      TELEGRAM_FILE_STORAGE_CHAT_ID: ${TELEGRAM_FILE_STORAGE_CHAT_ID:-}
-      TELEGRAM_CONNECT_TIMEOUT: ${TELEGRAM_CONNECT_TIMEOUT:-10s}
-      TELEGRAM_REQUEST_TIMEOUT: ${TELEGRAM_REQUEST_TIMEOUT:-60m}
-      DOWNLOAD_WORKERS: ${DOWNLOAD_WORKERS:-3}
-      DOWNLOAD_PLAYLIST_WORKERS: ${DOWNLOAD_PLAYLIST_WORKERS:-1}
-      DOWNLOAD_PLAYLIST_ITEM_PARALLELISM: ${DOWNLOAD_PLAYLIST_ITEM_PARALLELISM:-2}
-      DOWNLOAD_PLAYLIST_ZIP_TIMEOUT: ${DOWNLOAD_PLAYLIST_ZIP_TIMEOUT:-2h}
-      DOWNLOAD_WORK_DIR: ${DOWNLOAD_WORK_DIR:-/tmp/kradnik-downloads}
-      DOWNLOAD_YT_DLP_METADATA_TIMEOUT: ${DOWNLOAD_YT_DLP_METADATA_TIMEOUT:-30s}
-      DOWNLOAD_YT_DLP_DOWNLOAD_TIMEOUT: ${DOWNLOAD_YT_DLP_DOWNLOAD_TIMEOUT:-30m}
-      DOWNLOAD_YT_DLP_CLOUD_MAX_WORKSPACE_BYTES: ${DOWNLOAD_YT_DLP_CLOUD_MAX_WORKSPACE_BYTES:-536870912}
-      DOWNLOAD_INSTAGRAM_METADATA_TIMEOUT: ${DOWNLOAD_INSTAGRAM_METADATA_TIMEOUT:-30s}
-      DOWNLOAD_INSTAGRAM_DOWNLOAD_TIMEOUT: ${DOWNLOAD_INSTAGRAM_DOWNLOAD_TIMEOUT:-10m}
-      DOWNLOAD_VIDEO_FFMPEG_TIMEOUT: ${DOWNLOAD_VIDEO_FFMPEG_TIMEOUT:-20m}
-      DOWNLOAD_SUBTITLES_MAX_DURATION: ${DOWNLOAD_SUBTITLES_MAX_DURATION:-2m}
-      DOWNLOAD_CHOICE_SESSION_TTL: ${DOWNLOAD_CHOICE_SESSION_TTL:-30m}
-      DOWNLOAD_CHOICE_SESSION_MAX_AGE: ${DOWNLOAD_CHOICE_SESSION_MAX_AGE:-30d}
-      DOWNLOAD_CHOICE_SESSION_CLEANUP_DELAY_MS: ${DOWNLOAD_CHOICE_SESSION_CLEANUP_DELAY_MS:-600000}
-      YOUTUBE_PO_TOKEN_PROVIDER_URL: ${YOUTUBE_PO_TOKEN_PROVIDER_URL:-}
     volumes:
       - media-work:/var/lib/kradnik/media
       - ${ADMIN_BACKUP_HOST_DIR:-./backups}:/var/lib/kradnik/backups
+
+  worker:
+    image: ${APP_IMAGE:?APP_IMAGE is required}
+    restart: unless-stopped
+    scale: ${WORKER_REPLICAS:-1}
+    cpus: ${WORKER_CPUS:-0}
+    mem_limit: ${WORKER_MEMORY:-0}
+    stop_grace_period: 75s
+    depends_on: *dependencies
+    healthcheck: *health
+    environment:
+      <<: *common
+      KRADNIK_ROLE: WORKER
+      ADMIN_ENABLED: "false"
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+    volumes:
+      - media-work:/var/lib/kradnik/media
 
   telegram-bot-api:
     image: ${TELEGRAM_BOT_API_IMAGE:-ghcr.io/nkudrin713/kradnik-telegram-bot-api:adfd7f6a8e990272851777eeb3ae0def4216f161}

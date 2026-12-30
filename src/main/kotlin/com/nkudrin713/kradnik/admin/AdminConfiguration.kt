@@ -43,8 +43,8 @@ class AdminConfiguration {
     fun adminMemory(store: AdminStatisticsStore, clock: Clock): AdminMemory = AdminMemory(AdminMemoryProbe(), store, clock)
 
     @Bean
-    fun adminSnapshots(queries: AdminQueries, runtime: AdminRuntime, clock: Clock, statistics: AdminStatistics, store: AdminStatisticsStore, memory: AdminMemory, environment: Environment): AdminSnapshots {
-        return AdminSnapshots(queries, runtime, clock, statistics, store, memory, environment.getProperty("bot.version", "dev"))
+    fun adminSnapshots(queries: AdminQueries, runtime: AdminRuntime, clock: Clock, statistics: AdminStatistics, store: AdminStatisticsStore, memory: AdminMemory, environment: Environment, cluster: ClusterSnapshots): AdminSnapshots {
+        return AdminSnapshots(queries, runtime, clock, statistics, store, memory, environment.getProperty("bot.version", "dev"), cluster)
     }
 
     @Bean(destroyMethod = "close")

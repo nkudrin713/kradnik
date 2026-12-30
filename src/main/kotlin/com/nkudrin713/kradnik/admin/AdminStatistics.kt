@@ -13,7 +13,7 @@ import java.util.UUID
 /** Per-process absolute counters make database retries idempotent, including an ambiguous commit result. */
 @Component
 class AdminStatistics(
-    @Value($$"${admin.enabled:false}") private val enabled: Boolean = false,
+    @Value($$"${telemetry.enabled:${admin.enabled:false}}") private val enabled: Boolean = false,
     private val clock: Clock = Clock.systemUTC(),
     private val store: AdminStatisticsStore? = null,
 ) {
@@ -32,7 +32,11 @@ class AdminStatistics(
 
     @PostConstruct
     fun restore() {
-        if (!enabled || store == null || restored) return
+        refresh(false)
+    }
+
+    fun refresh(force: Boolean) {
+        if (!enabled || store == null || (restored && !force)) return
         try {
             val rows = store.errorsExcept(instanceId)
             synchronized(this) { previous = rows }

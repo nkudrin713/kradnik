@@ -74,7 +74,8 @@ function meter(id, value, total) {
   element.setAttribute('aria-valuetext', `${bytes(value)} из ${bytes(total)}`);
 }
 function render(data) {
-  text('version', `Версия ${data.version || 'неизвестна'}`);
+  const instances = (data.instances || []).map(i => `${i.role} ${i.id} · ${i.online ? Math.round(i.heapBytes / 1048576) + ' МБ' : 'offline'}${i.listening ? '' : ' · LISTEN недоступен'}`);
+  text('version', [`Версия ${data.version || 'неизвестна'}`, ...instances].join(' | '));
   renderStatisticsStatus(data);
   renderUsers(data);
   renderJobTrend(data);

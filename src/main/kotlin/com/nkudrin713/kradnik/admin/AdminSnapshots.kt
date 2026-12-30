@@ -17,6 +17,7 @@ class AdminSnapshots(
     private val store: AdminStatisticsStore? = null,
     private val memory: AdminMemory? = null,
     private val version: String = "dev",
+    private val cluster: ClusterSnapshots? = null,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val executor = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "admin-collector").apply { isDaemon = true } }
@@ -51,6 +52,7 @@ class AdminSnapshots(
         val now = clock.instant()
         var next = current.copy(generatedAt = now, runtime = runtime.snapshot())
         try {
+            next = cluster?.merge(next) ?: next
             next = next.copy(queues = queries.queues(), queuesUpdatedAt = clock.instant(), queuesAvailable = true)
             queuesFailed = false
         } catch (error: Exception) {
@@ -74,6 +76,7 @@ class AdminSnapshots(
                 next = next.copy(outcomesAvailable = false)
             }
             statistics?.flush()
+            if (cluster != null) statistics?.refresh(true)
             try {
                 if (!historyLoaded && store != null) {
                     store.history().forEach { history.putIfAbsent(it.at.epochSecond / 60, it) }
@@ -167,6 +170,7 @@ data class DashboardSnapshot(
     val generatedAt: Instant,
     val runtime: RuntimeView,
     val version: String = "dev",
+    val instances: List<InstanceView> = emptyList(),
     val queues: List<QueueView> = emptyList(),
     val outcomes: List<OutcomeView> = emptyList(),
     val queuesUpdatedAt: Instant? = null,

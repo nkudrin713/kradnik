@@ -11,7 +11,7 @@ import java.time.Instant
 /** Bounded process-local telemetry. No I/O is performed on worker threads. */
 @Component
 class AdminRuntime(
-    @Value($$"${admin.enabled:false}") private val enabled: Boolean = false,
+    @Value($$"${telemetry.enabled:${admin.enabled:false}}") private val enabled: Boolean = false,
     private val clock: Clock = Clock.systemUTC(),
     private val statistics: AdminStatistics = AdminStatistics(enabled, clock),
 ) : BotTelemetry {

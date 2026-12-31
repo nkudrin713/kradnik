@@ -16,8 +16,14 @@ internal class CatalogCache(private val nanoTime: () -> Long = System::nanoTime)
     private val entries = LinkedHashMap<SourceRequest, Entry>(256, 0.75f, true)
     private val pending = mutableMapOf<SourceRequest, CompletableDeferred<PreparedSource>>()
 
+    private fun key(request: SourceRequest) = request.copy(ref = request.ref.copy(originalUrl = request.ref.normalizedUrl))
+
+    fun peek(request: SourceRequest): PreparedSource? = synchronized(entries) {
+        entries[key(request)]?.takeIf { nanoTime() - it.created < ttl }?.catalog
+    }
+
     suspend fun get(request: SourceRequest, load: suspend () -> PreparedSource): PreparedSource {
-        val key = request.copy(ref = request.ref.copy(originalUrl = request.ref.normalizedUrl))
+        val key = key(request)
         val owner = CompletableDeferred<PreparedSource>()
         val existing = synchronized(entries) {
             entries[key]?.let {

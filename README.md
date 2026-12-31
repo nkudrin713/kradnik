@@ -38,7 +38,7 @@ flowchart LR
 
 Compose runs one bot and one worker by default. Set `WORKER_REPLICAS` to scale downloads. PostgreSQL stores jobs and signals replicas by workload with `LISTEN/NOTIFY`. A standalone JVM defaults to `KRADNIK_ROLE=ALL`.
 
-The bot shares format lookups for five minutes. Workers serialize identical single downloads and reuse completed Telegram files. Each platform has a shared request limit per outbound IP group.
+The bot shares format lookups for five minutes and replies directly with a menu on cache hits in regular chats. Two preloaded yt-dlp processes handle catalog requests. Workers serialize identical single downloads and reuse completed Telegram files. Each platform has a shared request limit per outbound IP group.
 
 See [deployment, upgrades and worker limits](SCALING.md) before switching from a single instance.
 

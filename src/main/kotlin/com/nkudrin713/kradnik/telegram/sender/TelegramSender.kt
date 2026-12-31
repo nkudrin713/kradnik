@@ -2,6 +2,7 @@ package com.nkudrin713.kradnik.telegram.sender
 
 import com.nkudrin713.kradnik.choice.DownloadChoiceMediaInfo
 import com.nkudrin713.kradnik.choice.DownloadChoiceOptionSnapshot
+import com.nkudrin713.kradnik.choice.DownloadChoicePlan
 import com.nkudrin713.kradnik.download.DownloadWorkloadType
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
@@ -180,6 +181,14 @@ class TelegramSender(
         apiClient.execute(request.replyMarkup(downloadChoiceView.keyboard(token, options, language, subtitles)))
     }
 
+    fun sendDownloadChoice(chatId: Long, replyTo: Int, token: UUID, plan: DownloadChoicePlan, language: BotLanguage): Int = sendText(
+        chatId,
+        downloadChoiceView.text(plan.mediaInfo, language),
+        downloadChoiceView.keyboard(token, plan.options, language),
+        replyTo,
+        ParseMode.HTML,
+    )
+
     fun editDownloadChoice(
         address: MessageAddress,
         sessionToken: UUID,
@@ -237,8 +246,10 @@ class TelegramSender(
         text: String,
         keyboard: InlineKeyboardMarkup? = null,
         replyToMessageId: Int? = null,
+        parseMode: ParseMode? = null,
     ): Int {
         val request = SendMessage(chatId, text)
+        parseMode?.let(request::parseMode)
         keyboard?.let(request::replyMarkup)
         replyToMessageId?.let { request.replyParameters(ReplyParameters(it)) }
         val response = apiClient.execute(request)

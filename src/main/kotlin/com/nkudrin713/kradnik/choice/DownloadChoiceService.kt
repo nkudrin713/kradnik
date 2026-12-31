@@ -73,6 +73,7 @@ class DownloadChoiceService(
         retryUrl: String? = null,
     ): DownloadChoiceSession {
         val session = DownloadChoiceSession(
+            token = command.token ?: UUID.randomUUID(),
             telegramUserId = command.recipient.userId,
             telegramChatId = command.recipient.chatId,
             telegramUpdateId = command.telegramUpdateId,
@@ -216,6 +217,7 @@ data class CreateDownloadChoiceSessionCommand(
     val recipient: JobRecipient,
     val telegramUpdateId: Int,
     val address: MessageAddress,
+    val token: UUID? = null,
 )
 
 data class SelectDownloadChoiceCommand(

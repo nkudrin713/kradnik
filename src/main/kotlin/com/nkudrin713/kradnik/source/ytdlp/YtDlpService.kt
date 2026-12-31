@@ -85,6 +85,7 @@ class YtDlpService(
     private val downloadTimeout: Duration = Duration.ofMinutes(30),
     @Value($$"${download.yt-dlp.cloud-max-workspace-bytes:536870912}")
     private val cloudMaxWorkspaceBytes: Long = 536_870_912,
+    private val catalogPool: CatalogProcessPool? = null,
 ) {
     private val objectMapper: ObjectMapper = jacksonObjectMapper()
 
@@ -108,7 +109,7 @@ class YtDlpService(
      * receives the available format catalog. Uses the same single-item extraction and failure checks as [extractMetadata].
      */
     suspend fun extractCatalogMetadata(spec: SourceRequest, options: List<String> = emptyList()): YtDlpMetadataDto {
-        return extractMetadata(spec, formatSelector = null, options)
+        return extractMetadata(spec, formatSelector = null, options, catalog = true)
     }
 
     /**
@@ -164,6 +165,7 @@ class YtDlpService(
                 timeout = metadataTimeout.toKotlinDuration(),
                 maxCapturedStdoutChars = MAX_METADATA_STDOUT_CHARS,
             ),
+            catalog = formatSelector == null,
         )
     }
 
@@ -172,6 +174,7 @@ class YtDlpService(
         formatSelector: String?,
         options: List<String>,
         includeSubtitles: Boolean = false,
+        catalog: Boolean = false,
     ): YtDlpMetadataDto {
         return readMetadata(
             YtDlpCommand(
@@ -192,11 +195,12 @@ class YtDlpService(
                 timeout = metadataTimeout.toKotlinDuration(),
                 maxCapturedStdoutChars = MAX_METADATA_STDOUT_CHARS,
             ),
+            catalog = catalog,
         )
     }
 
-    private suspend fun readMetadata(command: YtDlpCommand): YtDlpMetadataDto {
-        val result = processRunner.run(command)
+    private suspend fun readMetadata(command: YtDlpCommand, catalog: Boolean = false): YtDlpMetadataDto {
+        val result = (if (catalog) catalogPool?.run(command) else null) ?: processRunner.run(command)
         handleBaseErrors(result, stage = "metadata", command)
         if (result.stdoutTruncated) {
             throw YtDlpException("yt-dlp metadata extraction output exceeded capture limit")

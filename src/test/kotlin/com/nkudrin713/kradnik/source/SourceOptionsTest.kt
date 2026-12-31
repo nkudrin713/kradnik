@@ -33,7 +33,7 @@ class SourceOptionsTest {
         val request = adapter.resolve("https://youtu.be/video").primary
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
-            ProcessExecutionResult(stdout = """{"id":"video","title":"Title","entries":[{"id":"video"}]}""", timedOut = false, exitCode = 0)
+            ProcessExecutionResult(stdout = """{"id":"video","title":"Title","formats":[{"format_id":"18","height":360,"vcodec":"avc1","acodec":"aac"}],"entries":[{"id":"video"}]}""", timedOut = false, exitCode = 0)
         }
         adapter.inspect(request.source)
         val prepared = adapter.prepare(request)
@@ -50,8 +50,31 @@ class SourceOptionsTest {
         for (command in listOf(commands[1], commands.last())) {
             assertEquals(request.source.requireExtractor().formatSelector, command.args[command.args.indexOf("-f") + 1])
         }
-        assertTrue(commands.all { "youtube:player_client=default" in it.args && "youtubepot-bgutilhttp:base_url=http://provider:4416" in it.args })
+        assertTrue("youtube:player_client=visionos" in commands.first().args)
+        assertTrue(commands.drop(1).all { "youtube:player_client=default" in it.args })
+        assertTrue(commands.all { "youtubepot-bgutilhttp:base_url=http://provider:4416" in it.args })
         assertTrue(commands.none { "--plugin-dirs" in it.args })
+    }
+
+    @Test
+    fun incompleteCatalogUsesDefaultButRateLimitsAreNotRetried() = runTest {
+        val adapter = YouTubeSourceAdapter(service, "http://provider:4416")
+        val request = adapter.resolve("https://youtu.be/video").primary.source
+        coEvery { runner.run(any()) } answers {
+            commands += firstArg<Command>()
+            ProcessExecutionResult(false, 0, """{"formats":[{"format_id":"140","acodec":"aac"}]}""")
+        }
+        adapter.inspect(request)
+        assertEquals(2, commands.size)
+        assertTrue("youtube:player_client=visionos" in commands.first().args)
+        assertTrue("youtube:player_client=default" in commands.last().args)
+        commands.clear()
+        coEvery { runner.run(any()) } answers {
+            commands += firstArg<Command>()
+            ProcessExecutionResult(false, 1, stderr = "ERROR: HTTP Error 429")
+        }
+        assertTrue(assertFailsWith<YtDlpException> { adapter.inspect(request) }.rateLimited)
+        assertEquals(1, commands.size)
     }
 
     @Test
@@ -60,7 +83,7 @@ class SourceOptionsTest {
         val video = adapter.resolve("https://youtu.be/video").primary
         coEvery { runner.run(any()) } answers {
             commands += firstArg<Command>()
-            ProcessExecutionResult(stdout = """{"formats":[{"format_id":"137"},{"format_id":"140"}]}""", timedOut = false, exitCode = 0)
+            ProcessExecutionResult(stdout = """{"formats":[{"format_id":"137","height":1080,"vcodec":"avc1"},{"format_id":"140","acodec":"aac"}]}""", timedOut = false, exitCode = 0)
         }
         val formats = adapter.inspect(video.source).metadata.formats.orEmpty()
         assertEquals(listOf("137", "140"), formats.map { it.formatId })

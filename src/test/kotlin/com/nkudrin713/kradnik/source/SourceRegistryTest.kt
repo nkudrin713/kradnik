@@ -60,7 +60,7 @@ class SourceRegistryTest {
     fun extractsCatalogMetadataForChoices() = runTest {
         val spec = spec(DownloadPlatform.YOUTUBE)
         val metadata: YtDlpMetadataDto = mockk(relaxed = true)
-        coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns metadata
+        coEvery { ytDlpService.extractCatalogMetadata(spec.source, any()) } returns metadata
 
         val preparation = engine.inspect(spec.source)
 
@@ -84,7 +84,7 @@ class SourceRegistryTest {
 
     @Test
     fun rejectsCoverWithoutThumbnail() = runTest {
-        val spec = spec(DownloadPlatform.YOUTUBE, OutputType.COVER)
+        val spec = engine.resolve("https://youtu.be/video").primary.let { engine.media(it.platform).select(it, MediaSelection.Cover) }
         coEvery { ytDlpService.extractCatalogMetadata(spec.source) } returns mockk(relaxed = true) {
             every { thumbnail } returns null
         }

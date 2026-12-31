@@ -1,5 +1,6 @@
 package com.nkudrin713.kradnik.source.youtube
 
+import com.nkudrin713.kradnik.download.DownloadFailureReason
 import com.nkudrin713.kradnik.download.DownloadedFile
 import com.nkudrin713.kradnik.download.OutputType
 import com.nkudrin713.kradnik.download.PlaylistAudioEntry
@@ -19,6 +20,7 @@ import com.nkudrin713.kradnik.source.SourceThrottle
 import com.nkudrin713.kradnik.source.extractQueryParameter
 import com.nkudrin713.kradnik.source.limited
 import com.nkudrin713.kradnik.source.parseUrlOrNull
+import com.nkudrin713.kradnik.source.ytdlp.YtDlpException
 import com.nkudrin713.kradnik.source.ytdlp.YtDlpPreparedSource
 import com.nkudrin713.kradnik.source.ytdlp.YtDlpPresets
 import com.nkudrin713.kradnik.source.ytdlp.YtDlpSelections
@@ -37,6 +39,7 @@ class YouTubeSourceAdapter(
     private val ytDlp: YtDlpService,
     @Value($$"${download.youtube.po-token-provider-url:}") private val poTokenProviderUrl: String = "",
     private val throttle: SourceThrottle? = null,
+    @param:Value("\${download.youtube.fast-catalog:true}") private val fastCatalog: Boolean = true,
 ) : PlaylistSourceAdapter {
     override val platform = DownloadPlatform.YOUTUBE
     override fun supports(url: String): Boolean = isYouTubeHost(url)
@@ -75,7 +78,22 @@ class YouTubeSourceAdapter(
             ),
         )
     }
-    override suspend fun inspect(request: SourceRequest): PreparedSource = YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request, sourceOptions()).toMediaMetadata())
+    override suspend fun inspect(request: SourceRequest): PreparedSource {
+        if (fastCatalog && request.extractor != null) {
+            try {
+                val metadata = ytDlp.extractCatalogMetadata(request, sourceOptions(fast = true))
+                val formats = metadata.formats.orEmpty()
+                val video = formats.any { !it.formatId.isNullOrBlank() && it.height != null && !it.vcodec.isNullOrBlank() && it.vcodec != "none" }
+                val audio = formats.any { !it.formatId.isNullOrBlank() && !it.acodec.isNullOrBlank() && it.acodec != "none" }
+                if (video && audio) {
+                    return YtDlpPreparedSource(metadata.toMediaMetadata())
+                }
+            } catch (error: YtDlpException) {
+                if (error.rateLimited || error.reason != DownloadFailureReason.FORMAT_UNAVAILABLE) throw error
+            }
+        }
+        return YtDlpPreparedSource(ytDlp.extractCatalogMetadata(request, sourceOptions()).toMediaMetadata())
+    }
 
     override suspend fun prepare(plan: SinglePlan): PreparedSource {
         val options = sourceOptions(audio = plan.outputType == OutputType.AUDIO)
@@ -164,9 +182,11 @@ class YouTubeSourceAdapter(
     private fun playlistSettings(source: SourceRequest): ExtractorSettings = source.extractor?.takeIf { it.formatSelector.isNotBlank() }
         ?: ExtractorSettings(YtDlpPresets.AUDIO_FORMAT, YtDlpPresets.playlistAudioArgs("96K"))
 
-    private fun sourceOptions(audio: Boolean = false): List<String> = buildList {
+    private fun sourceOptions(audio: Boolean = false, fast: Boolean = false): List<String> = buildList {
         val provider = poTokenProviderUrl.trim().trimEnd('/')
-        if (audio || provider.isNotEmpty()) {
+        if (fast) {
+            addAll(listOf("--extractor-args", "youtube:player_client=visionos"))
+        } else if (audio || provider.isNotEmpty()) {
             addAll(listOf("--extractor-args", "youtube:player_client=default"))
         }
         if (provider.isNotEmpty()) {

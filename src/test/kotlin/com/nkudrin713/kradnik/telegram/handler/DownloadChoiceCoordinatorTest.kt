@@ -1,6 +1,9 @@
 package com.nkudrin713.kradnik.telegram.handler
 
 import com.nkudrin713.kradnik.admin.AdminRuntime
+import com.nkudrin713.kradnik.choice.DownloadChoiceMediaInfo
+import com.nkudrin713.kradnik.choice.DownloadChoiceOptionSnapshot
+import com.nkudrin713.kradnik.choice.DownloadChoicePlan
 import com.nkudrin713.kradnik.choice.DownloadChoicePlanner
 import com.nkudrin713.kradnik.choice.DownloadChoiceService
 import com.nkudrin713.kradnik.choice.DownloadChoiceSession
@@ -15,16 +18,19 @@ import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.nkudrin713.kradnik.telegram.telegramMessages
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DownloadChoiceCoordinatorTest {
@@ -86,12 +92,64 @@ class DownloadChoiceCoordinatorTest {
     }
 
     @Test
+    fun cachedReplyBindsSentTokenAndMessageWithoutStatusOrExtraction() {
+        val planner = mockk<DownloadChoicePlanner>()
+        val sessions = mockk<DownloadChoiceService>()
+        val sender = mockk<TelegramSender>()
+        val option = mockk<DownloadChoiceOptionSnapshot> { every { spec.platform } returns DownloadPlatform.YOUTUBE }
+        val plan = DownloadChoicePlan(DownloadChoiceMediaInfo("Title", 42), listOf(option))
+        val token = io.mockk.slot<UUID>()
+        every { planner.cached(any(), any()) } returns plan
+        every { sender.sendDownloadChoice(2, 4, capture(token), plan, BotLanguage.EN) } returns 5
+        every { sessions.create(any(), plan) } returns DownloadChoiceSession()
+        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, telegramMessages())
+        try {
+            coordinator.prepare(PrepareDownloadChoiceCommand(1, 2, 3, 4, "https://youtu.be/id", BotLanguage.EN))
+            verify { sessions.create(match { it.token == token.captured && it.address == MessageAddress.Chat(2, 5) }, plan) }
+            coVerify(exactly = 0) { planner.plan(any(), any()) }
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
+    fun extractionOverlapsStatusAndIsCancelledWhenSendingFails() {
+        val planner = mockk<DownloadChoicePlanner>()
+        val sender = mockk<TelegramSender>()
+        every { planner.cached(any(), any()) } returns null
+        val started = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        coEvery { planner.plan(any(), any()) } coAnswers {
+            started.countDown()
+            try {
+                awaitCancellation()
+            } finally {
+                stopped.countDown()
+            }
+        }
+        every { sender.sendStatus(any(), any(), any(), any()) } answers {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            error("Unable to publish")
+        }
+        val coordinator = DownloadChoiceCoordinator(planner, mockk(), sender, telegramMessages())
+        try {
+            assertFailsWith<IllegalStateException> {
+                coordinator.prepare(PrepareDownloadChoiceCommand(1, 2, 3, 4, "https://youtu.be/id", BotLanguage.EN))
+            }
+            assertTrue(stopped.await(5, TimeUnit.SECONDS))
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
     fun boundsPendingMetadataRequestsAndCancelsActiveRequestsOnShutdown() {
         val planner = mockk<DownloadChoicePlanner>()
         val sessions = mockk<DownloadChoiceService>()
         every { sessions.createRetry(any(), any()) } returns DownloadChoiceSession()
         val sender = mockk<TelegramSender>(relaxed = true)
         val messages = mockk<Messages>(relaxed = true)
+        every { planner.cached(any(), any()) } returns null
         val started = CountDownLatch(2)
         val stopped = CountDownLatch(2)
         val active = AtomicInteger()

@@ -101,7 +101,11 @@ class DownloadChoicePlannerTest {
             metadata(listOf(videoFormat("v720", 720, 200_000_000), videoFormat("v480", 480, 100_000_000), audioFormat("a1", 20_000_000))),
         )
 
+        assertNull(planner.cached(url, BotLanguage.EN))
         val options = planner.plan(url).options
+        assertEquals(options, planner.cached(url, BotLanguage.EN)?.options)
+        assertNull(planner.cached("$url?list=PL", BotLanguage.EN))
+        coVerify(exactly = 1) { sources.inspect(any()) }
 
         assertEquals(listOf("video_original", "video_480", "audio", "cover"), options.map { it.key })
         assertNull(options.single { it.key == "cover" }.spec.source.extractor)

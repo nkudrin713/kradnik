@@ -1,11 +1,14 @@
 package com.nkudrin713.kradnik.telegram.handler
 
+import com.nkudrin713.kradnik.choice.DownloadMode
 import com.nkudrin713.kradnik.download.PlaylistDeliveryMode
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
+import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreference
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.UserActivity
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
@@ -38,6 +41,8 @@ class TelegramUpdateHandler(
     private val preferenceService: TelegramUserPreferenceService,
     private val userActivity: UserActivity,
     private val messages: Messages,
+    private val settings: TelegramSettingsHandler,
+    private val jobs: JobStore,
 ) {
     /**
      * Routes guest text, regular text, and callbacks to the corresponding handler.
@@ -73,6 +78,8 @@ class TelegramUpdateHandler(
         }
 
         when (data.substringBefore(':')) {
+            SETTINGS_PREFIX -> settings.handle(context(), data.substringAfter(':'))
+
             LANGUAGE_CALLBACK_PREFIX -> parseLanguageCallback(data)?.let { languageSelector.handle(context(), it) }
 
             DOWNLOAD_CALLBACK_PREFIX -> DownloadChoiceCallback.parse(data)?.let { downloadChoiceHandler.handle(context(), it) }
@@ -80,6 +87,7 @@ class TelegramUpdateHandler(
             JOB_CALLBACK_PREFIX -> {
                 val command = DownloadJobCallback.parse(data) ?: return
                 when (command.action) {
+                    DownloadJobAction.OTHER -> otherFormat(context(), command.jobId)
                     DownloadJobAction.CANCEL -> downloadCancellationHandler.cancel(context(), command.jobId)
                     DownloadJobAction.BACK -> downloadCancellationHandler.back(context(), command.jobId)
                     DownloadJobAction.RETRY_AUDIO -> playlistRetryHandler.handle(context(), command.jobId, PlaylistDeliveryMode.AUDIO_MESSAGES)
@@ -87,6 +95,30 @@ class TelegramUpdateHandler(
                 }
             }
         }
+    }
+
+    private fun otherFormat(context: CallbackContext, jobId: Long) {
+        val user = context.userId
+        val preference = preferenceService.preferences(user)
+        val language = preference?.language ?: BotLanguage.EN
+        val job = jobs.findById(jobId)
+        val chat = (context.address as? MessageAddress.Chat)?.chatId
+        if (job == null || chat != user || job.recipient.userId != user || job.recipient.chatId != chat || !job.recipient.automatic) {
+            telegramSender.answerCallback(context.id, messages.text(language, MessageKey.CHOICE_MENU_INVALID), true)
+            return
+        }
+        telegramSender.answerCallback(context.id)
+        downloadChoiceCoordinator.prepare(
+            PrepareDownloadChoiceCommand(
+                user,
+                chat,
+                context.updateId,
+                requireNotNull(job.recipient.requestMessageId),
+                job.spec.source.ref.originalUrl,
+                language,
+                subtitles = preference?.subtitlesEnabled == true,
+            ),
+        )
     }
 
     private fun handleGuestMessage(update: Update, message: Message) {
@@ -118,7 +150,9 @@ class TelegramUpdateHandler(
     private fun handleMessage(update: Update, message: Message) {
         val text = message.text().trim()
         val chatId = message.chat().id()
-        val selectedLanguage = preferenceService.selectedLanguage(message.from().id())
+        val userId = message.from().id()
+        val preference = preferenceService.preferences(userId)
+        val selectedLanguage = preference?.language
 
         if (text == "/start" && selectedLanguage == null) {
             languageSelector.show(chatId)
@@ -134,6 +168,12 @@ class TelegramUpdateHandler(
         when {
             text == "/start" -> sendMessage(chatId, language, MessageKey.START_PROMPT)
 
+            text == "/settings" -> if (chatId == userId) {
+                settings.show(chatId, preference ?: TelegramUserPreference(userId))
+            } else {
+                sendMessage(chatId, language, MessageKey.SETTINGS_PRIVATE)
+            }
+
             text == "/help" -> sendMessage(chatId, language, MessageKey.HELP)
 
             text == "/legal" -> sendMessage(chatId, language, MessageKey.LEGAL)
@@ -141,7 +181,7 @@ class TelegramUpdateHandler(
             text == "/donate" -> sendDonation(chatId, language)
 
             text.startsWith("http://") || text.startsWith("https://") ->
-                prepareDownload(update, message, text, language)
+                prepareDownload(update, message, text, language, preference?.takeIf { chatId == userId })
 
             else -> sendMessage(chatId, language, MessageKey.LINK_REQUIRED)
         }
@@ -159,6 +199,7 @@ class TelegramUpdateHandler(
         message: Message,
         url: String,
         language: BotLanguage,
+        preference: TelegramUserPreference?,
     ) {
         downloadChoiceCoordinator.prepare(
             PrepareDownloadChoiceCommand(
@@ -168,6 +209,8 @@ class TelegramUpdateHandler(
                 telegramRequestMessageId = message.messageId(),
                 url = url,
                 language = language,
+                mode = preference?.downloadMode ?: DownloadMode.ASK,
+                subtitles = preference?.subtitlesEnabled == true,
             ),
         )
     }

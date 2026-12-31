@@ -36,7 +36,7 @@ class TelegramCommandsInitializerTest {
             (parameters["scope"] as BotCommandsScopeChat).chatId shouldBe 100L
             parameters["language_code"] shouldBe null
             val commands = (parameters["commands"] as Array<*>).filterIsInstance<BotCommand>()
-            commands.map { it.command() } shouldBe listOf("start", "help", "legal", "donate", "language")
+            commands.map { it.command() } shouldBe listOf("start", "help", "legal", "donate", "settings", "language")
             commands.first().description() shouldBe messages.text(language, MessageKey.COMMAND_START)
             commands.last().description() shouldBe messages.text(language, MessageKey.COMMAND_LANGUAGE)
         }

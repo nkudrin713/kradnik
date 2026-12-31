@@ -63,6 +63,7 @@ class DownloadChoiceService(
             available = true,
             unavailableReason = null,
             spec = spec,
+            automatic = command.recipient.automatic,
         )
         return save(command, options = listOf(option))
     }
@@ -124,7 +125,7 @@ class DownloadChoiceService(
         admission.requireEnabled(current.option.spec.platform)
         val job = jobs.createJob(
             CreateDownloadJobCommand(
-                recipient = JobRecipient(session.telegramUserId, session.telegramChatId, session.telegramRequestMessageId, session.language),
+                recipient = JobRecipient(session.telegramUserId, session.telegramChatId, session.telegramRequestMessageId, session.language, current.option.automatic),
                 statusAddress = status,
                 telegramUpdateId = if (current.option.key == REPEAT_LAST_OPTION_KEY) ready.command.callbackUpdateId else session.telegramUpdateId,
                 spec = current.option.spec,
@@ -133,6 +134,22 @@ class DownloadChoiceService(
         session.consume(now)
         return job
     }
+
+    fun enqueueAutomatic(command: CreateDownloadChoiceSessionCommand, option: DownloadChoiceOptionSnapshot, subtitles: Boolean): DownloadJob? {
+        val plan = option.spec as SinglePlan
+        require(option.available && command.address is MessageAddress.Chat && command.recipient.userId == command.address.chatId)
+        admission.requireEnabled(plan.platform)
+        return jobs.createJob(
+            CreateDownloadJobCommand(
+                recipient = command.recipient.copy(automatic = true),
+                statusAddress = command.address,
+                telegramUpdateId = command.telegramUpdateId,
+                spec = if (subtitles && option.supportsSubtitles && plan.outputType == OutputType.VIDEO) plan.withSubtitles() else plan,
+            ),
+        )
+    }
+
+    private fun SinglePlan.withSubtitles() = copy(subtitles = true, cacheKey = ResultKeyFactory.subtitles(cacheKey))
 
     private fun validate(session: DownloadChoiceSession, command: SelectDownloadChoiceCommand, now: Instant): DownloadChoiceSelection {
         if (session.telegramUserId != command.telegramUserId) return DownloadChoiceSelection.NotOwner
@@ -154,7 +171,7 @@ class DownloadChoiceService(
         val option = if (key != command.optionKey) {
             val plan = original.spec as? SinglePlan ?: return DownloadChoiceSelection.Invalid
             if (!original.supportsSubtitles || plan.outputType != OutputType.VIDEO) return DownloadChoiceSelection.Invalid
-            original.copy(spec = plan.copy(subtitles = true, cacheKey = ResultKeyFactory.subtitles(plan.cacheKey)))
+            original.copy(spec = plan.withSubtitles())
         } else {
             original
         }

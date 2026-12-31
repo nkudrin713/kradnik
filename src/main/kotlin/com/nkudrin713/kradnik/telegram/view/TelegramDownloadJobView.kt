@@ -31,12 +31,14 @@ class TelegramDownloadJobView(private val messages: Messages) {
         return InlineKeyboardMarkup(*rows.toTypedArray())
     }
 
-    fun repeatKeyboard(token: UUID, language: BotLanguage): InlineKeyboardMarkup = InlineKeyboardMarkup(
+    fun repeatKeyboard(token: UUID, language: BotLanguage, otherJobId: Long? = null): InlineKeyboardMarkup = InlineKeyboardMarkup(
         arrayOf(
             InlineKeyboardButton(messages.text(language, MessageKey.ACTION_REPEAT_LAST))
                 .callbackData(DownloadChoiceCallback.encode(token, REPEAT_LAST_OPTION_KEY)),
         ),
-    )
+    ).apply {
+        otherJobId?.let { addRow(otherFormatButton(messages, language, it)) }
+    }
 
     fun queueKeyboard(jobId: Long, language: BotLanguage): InlineKeyboardMarkup = cancelKeyboard(jobId, language)
 
@@ -57,7 +59,11 @@ class TelegramDownloadJobView(private val messages: Messages) {
     )
 }
 
+internal fun otherFormatButton(messages: Messages, language: BotLanguage, jobId: Long): InlineKeyboardButton = InlineKeyboardButton(messages.text(language, MessageKey.ACTION_OTHER))
+    .callbackData(DownloadJobCallback.encode(DownloadJobAction.OTHER, jobId))
+
 enum class DownloadJobAction(val value: String) {
+    OTHER("other"),
     CANCEL("cancel"),
     BACK("back"),
     RETRY_AUDIO("retry_audio"),

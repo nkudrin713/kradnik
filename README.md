@@ -2,15 +2,66 @@
 
 [@kradnik_bot in Telegram](https://t.me/kradnik_bot)
 
-Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Threads. Send the bot a link, choose a format, and get the files right in your chat.
+Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Threads. Send a link and get the files in your chat. Choose a format each time or set a default.
 
 ## Features
 
-- Choose video quality, save thumbnails, or extract audio as MP3.
-- Burn subtitles into videos up to two minutes long. Kradnik prefers matching authored captions. Otherwise it detects Russian or English from the audio with TinyLID and generates subtitles locally with TinyASR. If recognition fails or finds no speech, the bot sends the video without subtitles and shows a notice.
-- Retry a failed download with the same format and subtitle setting without reopening the menu.
-- Save full posts with text, photos, and videos.
-- Download YouTube playlists as individual MP3 tracks or a single ZIP archive.
+### Supported links
+
+- **YouTube and YouTube Music** — videos, Shorts, playlists and short `youtu.be` links.
+- **Instagram** — Reels, photos, videos and carousels, including Instagram share links.
+- **VK** — videos, clips and wall posts with text, photos and videos.
+- **Threads** — individual videos and video collections from carousel posts.
+
+### Download options
+
+- Preview the title, author or duration and file sizes when available.
+- Choose the original video or an available resolution from 1080p, 720p, 480p and 360p.
+- Extract audio as MP3 or save the cover image.
+- Save a full Instagram or VK post with its text and attachments.
+- In Telegram Guest Mode, send `@kradnik_bot <link>` for a single video, audio file or cover. Use a private chat for full posts, albums and playlists.
+
+### Personal settings
+
+- Open `/settings` in a private chat. By default, Kradnik asks what to download for each link.
+- Download automatically in the best available quality, set a resolution limit, or choose MP3, cover or full post.
+- With a resolution limit, Kradnik picks the highest available quality at or below it. If no matching format fits, the bot shows the available alternatives.
+- Tap **Other format** after an automatic download to choose again without changing your default.
+- Set subtitles on or off by default. Groups, Guest Mode and playlists keep manual format selection.
+- Choose English, Russian or informal Russian in settings or with `/language`.
+
+### Subtitles
+
+- Toggle burned-in subtitles in the format menu for videos up to two minutes long.
+- Kradnik prefers matching creator-provided captions. Otherwise it detects Russian or English with TinyLID and transcribes speech locally with TinyASR.
+- If recognition fails or finds no speech, Kradnik sends the video without subtitles and adds a notice.
+
+### YouTube playlists
+
+- Download up to 100 tracks as individual MP3 files or one ZIP archive. For longer playlists, choose the first or last 100 tracks.
+- Preview the track count, total duration and estimated size when available.
+- Follow progress by track, see why items were skipped and retry failed tracks.
+
+### Queue and retries
+
+- Track your queue position and watch download, ZIP creation and upload progress.
+- Cancel a queued or active download and return to the format menu.
+- Retry a failed link lookup or repeat a failed download with the same format and subtitle choice.
+- Receive previously uploaded files directly from Telegram when a cached copy is available.
+
+### Bot commands
+
+- `/start` — start the bot and choose a language on first use.
+- `/help` — see supported downloads and limits.
+- `/settings` — change download preferences, subtitles and language.
+- `/language` — switch languages.
+- `/legal` — read the disclaimer.
+- `/donate` — support the project.
+
+### Optional admin dashboard
+
+- Monitor queues, workers, memory usage, user activity, download outcomes and errors.
+- Enable or disable individual platforms, check database size and start a backup.
 
 ## Tech stack
 
@@ -26,7 +77,7 @@ flowchart LR
     Menu -->|Catalog miss| Source[source]
     Sender -->|Save failed download for retry| Menu
     Menu -->|Persist menu| Session[(DownloadChoiceSessionEntity)]
-    Menu -->|Confirm selection| Queue[(PostgreSQL queue)]
+    Menu -->|Automatic or manual selection| Queue[(PostgreSQL queue)]
     Queue -->|Shared NOTIFY and atomic claim| Download[WORKER · download]
     Download -->|Fetch files| Source
     Download --> Sender[Telegram sender]
@@ -38,10 +89,6 @@ flowchart LR
 
 Compose runs one bot and one worker by default. Set `WORKER_REPLICAS` to scale downloads. PostgreSQL stores jobs and signals replicas by workload with `LISTEN/NOTIFY`. A standalone JVM defaults to `KRADNIK_ROLE=ALL`.
 
-The bot shares format lookups for five minutes and replies directly with a menu on cache hits in regular chats. Two preloaded yt-dlp processes handle catalog requests. Workers serialize identical single downloads and reuse completed Telegram files. Each platform has a shared request limit per outbound IP group.
+The bot shares format lookups for five minutes and sends manual menus directly on cache hits in regular chats. Two preloaded yt-dlp processes handle catalog requests. Workers serialize identical single downloads and reuse completed Telegram files. Each platform has a shared request limit per outbound IP group.
 
 See [deployment, upgrades and worker limits](SCALING.md) before switching from a single instance.
-
-## Contact
-
-[@nicknorthern](https://t.me/nicknorthern) · [n_kudrin@icloud.com](mailto:n_kudrin@icloud.com)

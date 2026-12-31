@@ -63,6 +63,7 @@ class TelegramCommandsInitializer(
             BotCommand("help", messages.text(language, MessageKey.COMMAND_HELP)),
             BotCommand("legal", messages.text(language, MessageKey.COMMAND_LEGAL)),
             BotCommand("donate", messages.text(language, MessageKey.COMMAND_DONATE)),
+            BotCommand("settings", messages.text(language, MessageKey.COMMAND_SETTINGS)),
             BotCommand("language", messages.text(language, MessageKey.COMMAND_LANGUAGE)),
         )
     }

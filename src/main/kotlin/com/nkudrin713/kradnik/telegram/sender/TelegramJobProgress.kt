@@ -76,7 +76,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
     fun unconfirmed(job: DownloadJob) {
         val address = job.statusAddress ?: return
         val text = messages.text(job.recipient.language, MessageKey.DELIVERY_UNCONFIRMED)
-        sender.editFailure(address, text, retryToken(job, address), job.recipient.language, job.id)
+        sender.editFailure(address, text, retryToken(job, address), job.recipient.language, job.id, job.recipient.automatic)
     }
 
     fun failed(job: DownloadJob, reason: DownloadFailureReason?, retryCount: Int = 0) {
@@ -94,7 +94,7 @@ class TelegramJobProgress(private val sender: TelegramSender, private val messag
             if (retryCount > 0) {
                 sender.editPlaylistReport(address, text, job.id, job.recipient.language, retryCount, includeZip = false)
             } else {
-                sender.editFailure(address, text, retryToken(job, address), job.recipient.language, job.id)
+                sender.editFailure(address, text, retryToken(job, address), job.recipient.language, job.id, job.recipient.automatic)
             }
         }
     }

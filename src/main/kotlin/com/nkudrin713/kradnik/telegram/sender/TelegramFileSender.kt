@@ -71,14 +71,14 @@ class TelegramFileSender(
 
     private suspend fun photos(context: DeliveryContext, files: List<TelegramInput>): String {
         if (context !is DeliveryContext.Chat) throw TelegramSendException("Instagram image groups are unavailable in inline mode")
-        return TelegramReceiptCodec.photos(telegramMediaSender.sendPhotos(context.chatId, files, context.replyToMessageId))
+        return TelegramReceiptCodec.photos(telegramMediaSender.sendPhotos(context.chatId, files, context.replyToMessageId, context.keyboard))
     }
 
     private suspend fun single(context: DeliveryContext, kind: TelegramMediaKind, file: TelegramInput, metadata: AudioMetadata? = null, caption: String? = null): String {
         suspend fun sendTo(chat: DeliveryContext.Chat): String = when (kind) {
-            TelegramMediaKind.VIDEO -> telegramMediaSender.sendVideo(chat.chatId, file, chat.replyToMessageId, caption)
-            TelegramMediaKind.AUDIO -> telegramMediaSender.sendAudio(chat.chatId, file, metadata?.title, metadata?.performer, metadata?.durationSeconds, chat.replyToMessageId)
-            TelegramMediaKind.DOCUMENT -> telegramMediaSender.sendDocument(chat.chatId, file, chat.replyToMessageId)
+            TelegramMediaKind.VIDEO -> telegramMediaSender.sendVideo(chat.chatId, file, chat.replyToMessageId, caption, chat.keyboard)
+            TelegramMediaKind.AUDIO -> telegramMediaSender.sendAudio(chat.chatId, file, metadata?.title, metadata?.performer, metadata?.durationSeconds, chat.replyToMessageId, chat.keyboard)
+            TelegramMediaKind.DOCUMENT -> telegramMediaSender.sendDocument(chat.chatId, file, chat.replyToMessageId, chat.keyboard)
         }
 
         val inlineId = when (context) {

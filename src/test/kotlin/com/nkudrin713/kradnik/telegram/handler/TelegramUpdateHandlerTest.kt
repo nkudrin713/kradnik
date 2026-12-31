@@ -1,10 +1,16 @@
 package com.nkudrin713.kradnik.telegram.handler
 
+import com.nkudrin713.kradnik.choice.DownloadMode
 import com.nkudrin713.kradnik.download.PlaylistDeliveryMode
+import com.nkudrin713.kradnik.download.testSpec
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
+import com.nkudrin713.kradnik.queue.DownloadJob
+import com.nkudrin713.kradnik.queue.JobRecipient
+import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.TelegramUserPreference
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
 import com.nkudrin713.kradnik.telegram.UserActivity
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
@@ -25,6 +31,8 @@ import java.util.UUID
 import kotlin.test.Test
 
 class TelegramUpdateHandlerTest {
+    private val jobs = mockk<JobStore>()
+    private val settings = mockk<TelegramSettingsHandler>(relaxed = true)
     private val coordinator: DownloadChoiceCoordinator = mockk()
     private val choiceHandler: DownloadChoiceHandler = mockk()
     private val cancellationHandler: DownloadCancellationHandler = mockk(relaxed = true)
@@ -37,7 +45,7 @@ class TelegramUpdateHandlerTest {
     @Test
     fun handlesSimpleCommandsDirectly() {
         every { telegramSender.sendMessage(100, any()) } just runs
-        every { preferenceService.selectedLanguage(300) } returns BotLanguage.RU
+        every { preferenceService.preferences(300) } returns TelegramUserPreference(300, BotLanguage.RU)
 
         handler().handle(textUpdate("/start"))
         handler().handle(textUpdate("/help"))
@@ -53,7 +61,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun asksForLanguageOnFirstStart() {
-        every { preferenceService.selectedLanguage(300) } returns null
+        every { preferenceService.preferences(300) } returns null
         every { languageSelector.show(100) } just runs
 
         handler().handle(textUpdate("/start", languageCode = null))
@@ -64,7 +72,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun defaultsToEnglishWhenLanguageWasNotSelected() {
-        every { preferenceService.selectedLanguage(300) } returns null
+        every { preferenceService.preferences(300) } returns null
         every { telegramSender.sendMessage(100, "🔗 I need a link") } just runs
 
         handler().handle(textUpdate("unknown", languageCode = "ru"))
@@ -74,7 +82,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun sendsLocalizedDonationMessageWithPaymentLink() {
-        every { preferenceService.selectedLanguage(300) } returns BotLanguage.RU
+        every { preferenceService.preferences(300) } returns TelegramUserPreference(300, BotLanguage.RU)
         every { telegramSender.sendMessage(100, any(), any()) } just runs
 
         handler().handle(textUpdate("/donate"))
@@ -94,9 +102,44 @@ class TelegramUpdateHandlerTest {
     }
 
     @Test
+    fun personalPreferencesAreOnlyAppliedInPrivateChats() {
+        val prefs = TelegramUserPreference(300, BotLanguage.RU, DownloadMode.AUDIO, true)
+        every { preferenceService.preferences(300) } returns prefs
+        every { coordinator.prepare(any()) } just runs
+        handler().handle(textUpdate("/settings", chatId = 300))
+        handler().handle(textUpdate("https://example.com/video", chatId = 300))
+        handler().handle(textUpdate("https://example.com/video", chatId = -100))
+        verify { settings.show(300, prefs) }
+        verify { coordinator.prepare(match { it.telegramChatId == 300L && it.mode == DownloadMode.AUDIO && it.subtitles }) }
+        verify { coordinator.prepare(match { it.telegramChatId == -100L && it.mode == DownloadMode.ASK && !it.subtitles }) }
+    }
+
+    @Test
+    fun otherFormatOpensManualSelectionOnlyForTheOwner() {
+        val update = callbackUpdate("job:other:123")
+        val query = update.callbackQuery()
+        every { query.inlineMessageId() } returns null
+        every { query.maybeInaccessibleMessage() } returns mockk {
+            every { chat() } returns mockk<Chat> { every { id() } returns 300 }
+            every { messageId() } returns 30
+        }
+        every { preferenceService.preferences(300) } returns TelegramUserPreference(300, BotLanguage.RU, DownloadMode.AUDIO, true)
+        every { telegramSender.answerCallback(any(), any(), any()) } just runs
+        every { coordinator.prepare(any()) } just runs
+        val url = "https://example.com/video"
+        val plan = testSpec().copy(source = testSpec().source.copy(ref = testSpec().source.ref.copy(originalUrl = url)))
+        every { jobs.findById(123) } returns DownloadJob(plan, 123, JobRecipient(99, 99, 42, automatic = true))
+        handler().handle(update)
+        verify(exactly = 0) { coordinator.prepare(any()) }
+        every { jobs.findById(123) } returns DownloadJob(plan, 123, JobRecipient(300, 300, 42, automatic = true))
+        handler().handle(update)
+        verify { coordinator.prepare(PrepareDownloadChoiceCommand(300, 300, 500, 42, url, BotLanguage.RU, subtitles = true)) }
+    }
+
+    @Test
     fun preparesDownloadChoiceForUrl() {
         every { coordinator.prepare(any()) } just runs
-        every { preferenceService.selectedLanguage(300) } returns BotLanguage.RU
+        every { preferenceService.preferences(300) } returns TelegramUserPreference(300, BotLanguage.RU)
 
         handler().handle(textUpdate("https://example.com/video"))
 
@@ -222,13 +265,15 @@ class TelegramUpdateHandlerTest {
             preferenceService = preferenceService,
             userActivity = userActivity,
             messages = telegramMessages(),
+            settings = settings,
+            jobs = jobs,
         )
     }
 
-    private fun textUpdate(text: String, languageCode: String? = "ru"): Update {
+    private fun textUpdate(text: String, languageCode: String? = "ru", chatId: Long = 100): Update {
         val message = mockk<Message> {
             every { text() } returns text
-            every { chat() } returns mockk<Chat> { every { id() } returns 100 }
+            every { chat() } returns mockk<Chat> { every { id() } returns chatId }
             every { messageId() } returns 200
             every { from() } returns mockk<User> {
                 every { id() } returns 300

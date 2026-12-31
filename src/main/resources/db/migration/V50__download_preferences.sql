@@ -1,0 +1,5 @@
+ALTER TABLE telegram_user_preferences
+    ADD COLUMN download_mode VARCHAR(32) NOT NULL DEFAULT 'ASK',
+    ADD COLUMN subtitles_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE download_jobs ADD COLUMN automatic BOOLEAN NOT NULL DEFAULT FALSE;

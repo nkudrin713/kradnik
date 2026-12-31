@@ -40,7 +40,7 @@ class DownloadJobProcessor(
                 cache.findAudio(mapOf(match.sourceId to request.cacheKey), match.source)[match.sourceId]
             }
         } ?: return null
-        return deliver { sender.sendCached(DeliveryContext.fromJob(job), request.outputType, receipt) }?.let(DeliveryResult::Single)
+        return deliver { sender.sendCached(DeliveryContext.fromJob(job, messages), request.outputType, receipt) }?.let(DeliveryResult::Single)
     }
 
     suspend fun download(job: DownloadJob, request: SinglePlan, directory: Path, progress: JobProgress): DeliveryResult.Single {
@@ -48,10 +48,10 @@ class DownloadJobProcessor(
         progress.update(DownloadPhase.UPLOADING)
         if (artifact is MediaArtifact.Video && artifact.subtitleFallback) {
             val video = artifact.copy(caption = messages.text(job.recipient.language, MessageKey.SUBTITLES_FAILED))
-            return DeliveryResult.Single(deliver { sender.send(DeliveryContext.fromJob(job), video) }, ResultKeyFactory.subtitleFallback(request.cacheKey))
+            return DeliveryResult.Single(deliver { sender.send(DeliveryContext.fromJob(job, messages), video) }, ResultKeyFactory.subtitleFallback(request.cacheKey))
         }
         val adjustedKey = (artifact as? MediaArtifact.Audio)?.quality?.let { ResultKeyFactory.adjustedAudioKey(request.cacheKey, it) }
-        return DeliveryResult.Single(deliver { sender.send(DeliveryContext.fromJob(job), artifact) }, adjustedKey)
+        return DeliveryResult.Single(deliver { sender.send(DeliveryContext.fromJob(job, messages), artifact) }, adjustedKey)
     }
 
     private inline fun <T> deliver(send: () -> T): T = try {

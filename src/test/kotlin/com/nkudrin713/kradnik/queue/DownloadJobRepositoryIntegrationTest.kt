@@ -6,12 +6,14 @@ import com.nkudrin713.kradnik.admin.AdminStatisticsStore
 import com.nkudrin713.kradnik.admin.ErrorMinute
 import com.nkudrin713.kradnik.admin.HistoryPoint
 import com.nkudrin713.kradnik.admin.MemoryPoint
+import com.nkudrin713.kradnik.choice.CreateDownloadChoiceSessionCommand
 import com.nkudrin713.kradnik.choice.DownloadChoiceOptionSnapshot
 import com.nkudrin713.kradnik.choice.DownloadChoiceSelection
 import com.nkudrin713.kradnik.choice.DownloadChoiceService
 import com.nkudrin713.kradnik.choice.DownloadChoiceSession
 import com.nkudrin713.kradnik.choice.DownloadChoiceSessionEntity
 import com.nkudrin713.kradnik.choice.DownloadChoiceSessionRepository
+import com.nkudrin713.kradnik.choice.DownloadMode
 import com.nkudrin713.kradnik.choice.SelectDownloadChoiceCommand
 import com.nkudrin713.kradnik.download.DownloadPlan
 import com.nkudrin713.kradnik.download.DownloadWorkloadType
@@ -490,6 +492,23 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val files = JobStore(repository).findAudio(keys, saved.spec.source)
         assertEquals(2L, statistics.prepareStatementCount - before)
         assertEquals(entries.associate { it.sourceId to if (it.position == 1) "single" else "file-${it.position}" }, files)
+    }
+
+    @Test
+    fun automaticJobPersistsTheSelectionAndDeduplicatesUpdates() {
+        preferenceRepository.saveAndFlush(TelegramUserPreference(10, BotLanguage.RU, DownloadMode.VIDEO_1080, true))
+        val preference = preferenceRepository.findById(10).orElseThrow()
+        assertEquals(DownloadMode.VIDEO_1080, preference.downloadMode)
+        assertEquals(true, preference.subtitlesEnabled)
+        val command = CreateDownloadChoiceSessionCommand(JobRecipient(10, 10, 50, preference.language), 40, MessageAddress.Chat(10, 30))
+        val video = job("automatic").apply { id = 1 }.toJob().spec
+        val option = DownloadChoiceOptionSnapshot("video_720", "720p", null, false, true, null, video, true, 720)
+        val saved = requireNotNull(sessions.enqueueAutomatic(command, option, preference.subtitlesEnabled))
+        val restored = requireNotNull(jobStore.findById(saved.id))
+        assertEquals(true, restored.recipient.automatic)
+        assertEquals(true, (restored.spec as SinglePlan).subtitles)
+        assertEquals(command.address, restored.statusAddress)
+        assertEquals(null, sessions.enqueueAutomatic(command, option, true))
     }
 
     @Test

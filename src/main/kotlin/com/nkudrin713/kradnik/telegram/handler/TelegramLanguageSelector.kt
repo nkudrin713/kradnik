@@ -31,10 +31,13 @@ class TelegramLanguageSelector(
         )
     }
 
-    fun handle(context: CallbackContext, language: BotLanguage) {
-        val userId = context.userId
+    fun select(userId: Long, language: BotLanguage) {
         preferenceService.selectLanguage(userId, language)
         commands.setChatLanguage(userId, language)
+    }
+
+    fun handle(context: CallbackContext, language: BotLanguage) {
+        select(context.userId, language)
         telegramSender.answerCallback(
             callbackQueryId = context.id,
             text = messages.text(language, MessageKey.LANGUAGE_NAME),
@@ -48,10 +51,10 @@ class TelegramLanguageSelector(
         }
     }
 
-    private fun keyboard(): InlineKeyboardMarkup {
+    fun keyboard(prefix: String = LANGUAGE_CALLBACK_PREFIX): InlineKeyboardMarkup {
         val buttons = BotLanguage.entries.map { language ->
             InlineKeyboardButton(messages.text(language, MessageKey.LANGUAGE_NAME))
-                .callbackData("$LANGUAGE_CALLBACK_PREFIX:${language.code}")
+                .callbackData("$prefix:${language.code}")
                 .style("success")
         }.toTypedArray()
         return InlineKeyboardMarkup(buttons)

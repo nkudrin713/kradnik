@@ -18,6 +18,7 @@ import com.pengrad.telegrambot.request.SendMediaGroup
 import com.pengrad.telegrambot.request.SendMessage
 import com.pengrad.telegrambot.request.SendPhoto
 import com.pengrad.telegrambot.request.SendVideo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.springframework.stereotype.Component
 import kotlin.time.Duration.Companion.seconds
@@ -74,7 +75,7 @@ class TelegramPostSender(
             }.takeIf(String::isNotEmpty)
             val messages = sendPart(index > 0) {
                 if (group.size == 1) {
-                    listOf(sendSingle(context.chatId, group.single(), groupCaption, reply))
+                    listOf(sendSingle(context, group.single(), groupCaption, reply, text == null || caption != null))
                 } else {
                     val media = group.map(::media)
                     groupCaption?.let { media.first().caption(it) }
@@ -93,9 +94,21 @@ class TelegramPostSender(
                 var end = minOf(start + 4096, text.length)
                 if (end < text.length && text[end - 1].isHighSurrogate()) end--
                 val request = SendMessage(context.chatId, text.substring(start, end)).linkPreviewOptions(LinkPreviewOptions().isDisabled(true))
+                if (end == text.length) context.keyboard?.let(request::replyMarkup)
                 (firstMessageId ?: context.replyToMessageId)?.let { request.replyParameters(ReplyParameters(it).allowSendingWithoutReply(true)) }
                 sendPart(items.isNotEmpty() || start > 0) { api.executeIo(request) }
                 start = end
+            }
+        } else if (items.size > 1 && context.keyboard != null && context.albumNotice != null) {
+            // Albums cannot carry inline buttons. A failed shortcut must never retry the delivered album.
+            try {
+                val request = SendMessage(context.chatId, context.albumNotice).replyMarkup(context.keyboard)
+                firstMessageId?.let { request.replyParameters(ReplyParameters(it).allowSendingWithoutReply(true)) }
+                api.executeIo(request)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                org.slf4j.LoggerFactory.getLogger(javaClass).warn("Album format button failed", error)
             }
         }
         return returned
@@ -115,10 +128,12 @@ class TelegramPostSender(
         }
     }
 
-    private suspend fun sendSingle(chatId: Long, item: Item, caption: String?, reply: ReplyParameters?): Message {
+    private suspend fun sendSingle(context: DeliveryContext.Chat, item: Item, caption: String?, reply: ReplyParameters?, attachButton: Boolean): Message {
+        val chatId = context.chatId
         val response = when (item.kind) {
             PostMediaKind.PHOTO -> {
                 val request = item.file.attach(properties.sharedFiles, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
+                if (attachButton) context.keyboard?.let(request::replyMarkup)
                 caption?.let(request::caption)
                 reply?.let(request::replyParameters)
                 api.executeIo(request)
@@ -131,6 +146,7 @@ class TelegramPostSender(
                     request.width(metadata.width).height(metadata.height)
                     metadata.durationSeconds?.let(request::duration)
                 }
+                if (attachButton) context.keyboard?.let(request::replyMarkup)
                 caption?.let(request::caption)
                 reply?.let(request::replyParameters)
                 api.executeIo(request)

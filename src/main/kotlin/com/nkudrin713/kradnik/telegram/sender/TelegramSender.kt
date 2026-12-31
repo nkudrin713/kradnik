@@ -127,8 +127,8 @@ class TelegramSender(
         }
     }
 
-    fun editFailure(address: MessageAddress, text: String, retryToken: UUID?, language: BotLanguage, jobId: Long? = null) {
-        val publish = { editText(address, text, retryToken?.let { downloadJobView.repeatKeyboard(it, language) } ?: EMPTY_KEYBOARD) }
+    fun editFailure(address: MessageAddress, text: String, retryToken: UUID?, language: BotLanguage, jobId: Long? = null, automatic: Boolean = false) {
+        val publish = { editText(address, text, retryToken?.let { downloadJobView.repeatKeyboard(it, language, jobId.takeIf { automatic }) } ?: EMPTY_KEYBOARD) }
         if (jobId == null) {
             publish()
         } else {
@@ -181,10 +181,10 @@ class TelegramSender(
         apiClient.execute(request.replyMarkup(downloadChoiceView.keyboard(token, options, language, subtitles)))
     }
 
-    fun sendDownloadChoice(chatId: Long, replyTo: Int, token: UUID, plan: DownloadChoicePlan, language: BotLanguage): Int = sendText(
+    fun sendDownloadChoice(chatId: Long, replyTo: Int, token: UUID, plan: DownloadChoicePlan, language: BotLanguage, subtitles: Boolean = false): Int = sendText(
         chatId,
         downloadChoiceView.text(plan.mediaInfo, language),
-        downloadChoiceView.keyboard(token, plan.options, language),
+        downloadChoiceView.keyboard(token, plan.options, language, subtitles),
         replyTo,
         ParseMode.HTML,
     )
@@ -195,11 +195,14 @@ class TelegramSender(
         mediaInfo: DownloadChoiceMediaInfo,
         options: List<DownloadChoiceOptionSnapshot>,
         language: BotLanguage = BotLanguage.EN,
+        subtitles: Boolean = false,
+        fallback: Boolean = false,
     ) {
+        val notice = if (fallback) messages.text(language, MessageKey.SETTINGS_FALLBACK) + "\n\n" else ""
         editText(
             address = address,
-            text = downloadChoiceView.text(mediaInfo, language),
-            keyboard = downloadChoiceView.keyboard(sessionToken, options, language),
+            text = notice + downloadChoiceView.text(mediaInfo, language),
+            keyboard = downloadChoiceView.keyboard(sessionToken, options, language, subtitles),
             parseMode = ParseMode.HTML,
         )
     }
@@ -251,7 +254,7 @@ class TelegramSender(
         val request = SendMessage(chatId, text)
         parseMode?.let(request::parseMode)
         keyboard?.let(request::replyMarkup)
-        replyToMessageId?.let { request.replyParameters(ReplyParameters(it)) }
+        replyToMessageId?.let { request.replyParameters(ReplyParameters(it).allowSendingWithoutReply(true)) }
         val response = apiClient.execute(request)
         return response.message()?.messageId()
             ?: throw TelegramSendException("Telegram response does not contain message")

@@ -13,6 +13,7 @@ import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramSendException
 import com.nkudrin713.kradnik.telegram.TelegramSendFailureKind
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
+import com.nkudrin713.kradnik.telegram.telegramMessages
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -57,6 +58,20 @@ class TelegramFileSenderTest {
         assertFailsWith<IllegalArgumentException> { sender.sendCached(inline, OutputType.POST, receipt) }
         coVerify(exactly = 0) { postSender.send(any(), any(), any()) }
         coVerify(exactly = 0) { postSender.sendCached(any(), any(), any()) }
+    }
+
+    @Test
+    fun automaticVideoIncludesTheSameFormatButtonOnFreshAndCachedDelivery(@TempDir tempDir: Path) = runTest {
+        val job = DownloadJob(testSpec(), 123, JobRecipient(100, 100, 200, automatic = true))
+        val chat = DeliveryContext.fromJob(job, telegramMessages()) as DeliveryContext.Chat
+        val keyboard = requireNotNull(chat.keyboard)
+        assertEquals("job:other:123", keyboard.inlineKeyboard().single().single().callbackData)
+        val file = tempDir.resolve("video.mp4")
+        coEvery { telegramMediaSender.sendVideo(100, any(), 200, null, keyboard) } returns "file-id"
+        assertEquals("file-id", sender.send(chat, MediaArtifact.Video(file)))
+        assertEquals("file-id", sender.sendCached(chat, OutputType.VIDEO, "file-id"))
+        coVerify { telegramMediaSender.sendVideo(100, TelegramInput.Local(file), 200, null, keyboard) }
+        coVerify { telegramMediaSender.sendVideo(100, TelegramInput.Stored("file-id"), 200, null, keyboard) }
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.telegram.TelegramSendException
 import com.nkudrin713.kradnik.telegram.config.TelegramBotProperties
 import com.nkudrin713.kradnik.telegram.sendPart
 import com.pengrad.telegrambot.model.Message
+import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
 import com.pengrad.telegrambot.model.request.InputMediaAudio
 import com.pengrad.telegrambot.model.request.InputMediaDocument
 import com.pengrad.telegrambot.model.request.InputMediaPhoto
@@ -44,8 +45,9 @@ class TelegramMediaSender(
         apiClient.executeIo(com.pengrad.telegrambot.request.GetChat(chatId))
     }
 
-    suspend fun sendVideo(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null, caption: String? = null): String {
+    suspend fun sendVideo(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null, caption: String? = null, keyboard: InlineKeyboardMarkup? = null): String {
         val request = file.attach(properties.sharedFiles, { SendVideo(chatId, it) }, { SendVideo(chatId, it) }).supportsStreaming(true)
+        keyboard?.let(request::replyMarkup)
         caption?.let(request::caption)
         if (file is TelegramInput.Local) {
             val metadata = videoMetadataProbe.probe(file.path)
@@ -94,8 +96,10 @@ class TelegramMediaSender(
         performer: String? = null,
         durationSeconds: Int? = null,
         replyToMessageId: Int? = null,
+        keyboard: InlineKeyboardMarkup? = null,
     ): String {
         val request = file.attach(properties.sharedFiles, { SendAudio(chatId, it) }, { SendAudio(chatId, it) })
+        keyboard?.let(request::replyMarkup)
         title?.let(request::title)
         performer?.let(request::performer)
         durationSeconds?.let(request::duration)
@@ -143,8 +147,9 @@ class TelegramMediaSender(
         return fileId
     }
 
-    suspend fun sendDocument(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null): String {
+    suspend fun sendDocument(chatId: Long, file: TelegramInput, replyToMessageId: Int? = null, keyboard: InlineKeyboardMarkup? = null): String {
         val request = file.attach(properties.sharedFiles, { SendDocument(chatId, it) }, { SendDocument(chatId, it) })
+        keyboard?.let(request::replyMarkup)
         addReplyParameters(request, replyToMessageId)
         return apiClient.executeIo(request, uploadContext(file)).message()?.document()?.fileId()
             ?: throw TelegramSendException("Telegram response does not contain document")
@@ -155,17 +160,18 @@ class TelegramMediaSender(
         return fileId
     }
 
-    suspend fun sendPhotos(chatId: Long, files: List<TelegramInput>, replyToMessageId: Int? = null): List<String> {
+    suspend fun sendPhotos(chatId: Long, files: List<TelegramInput>, replyToMessageId: Int? = null, keyboard: InlineKeyboardMarkup? = null): List<String> {
         require(files.isNotEmpty()) { "At least one photo is required" }
         return files.chunked(MAX_MEDIA_GROUP_SIZE).flatMapIndexed { index, chunk ->
-            sendPart(index > 0) { sendPhotoBatch(chatId, chunk, replyToMessageId.takeIf { index == 0 }) }
+            sendPart(index > 0) { sendPhotoBatch(chatId, chunk, replyToMessageId.takeIf { index == 0 }, keyboard) }
         }
     }
 
-    private suspend fun sendPhotoBatch(chatId: Long, files: List<TelegramInput>, replyId: Int?): List<String> {
+    private suspend fun sendPhotoBatch(chatId: Long, files: List<TelegramInput>, replyId: Int?, keyboard: InlineKeyboardMarkup?): List<String> {
         if (files.size == 1) {
             val file = files.single()
             val request = file.attach(properties.sharedFiles, { SendPhoto(chatId, it) }, { SendPhoto(chatId, it) })
+            keyboard?.let(request::replyMarkup)
             addReplyParameters(request, replyId)
             return listOf(photoId(apiClient.executeIo(request, uploadContext(file)).message()))
         }

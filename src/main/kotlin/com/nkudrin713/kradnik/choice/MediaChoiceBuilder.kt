@@ -39,7 +39,7 @@ class MediaChoiceBuilder(
                 mediaOptions(specs, prepared, language, allowUnknownOriginalSize = true)
 
             PostOptions.VIDEO_ONLY -> videoOptions(spec, metadata, language, allowUnknownOriginalSize = true).ifEmpty {
-                listOf(option(spec, VIDEO_ORIGINAL_KEY, messages.text(language, MessageKey.CHOICE_ORIGINAL), null, false, language = language, videoDuration = metadata.duration))
+                listOf(option(spec, VIDEO_ORIGINAL_KEY, messages.text(language, MessageKey.CHOICE_ORIGINAL), null, false, language = language, videoDuration = metadata.duration, height = metadata.height))
             }
 
             PostOptions.VIDEO_COLLECTION -> listOf(
@@ -94,6 +94,7 @@ class MediaChoiceBuilder(
                 label = if (selected.original) originalLabel(language, selected.height) else "${selected.height}p",
                 sizeBytes = selected.sizeBytes,
                 approximateSize = selected.approximateSize,
+                height = selected.height,
                 videoDuration = metadata.duration,
                 language = language,
             )
@@ -114,6 +115,7 @@ class MediaChoiceBuilder(
             spec = select(spec, MediaSelection.OriginalVideo),
             key = VIDEO_ORIGINAL_KEY,
             label = originalLabel(language, metadata.height),
+            height = metadata.height,
             sizeBytes = size,
             approximateSize = metadata.filesize == null && metadata.filesizeApprox != null,
             videoDuration = metadata.duration,
@@ -170,11 +172,13 @@ class MediaChoiceBuilder(
         cacheKeySuffix: String = ResultKeyFactory.optionSuffix(key, spec.source.presetName),
         language: BotLanguage,
         videoDuration: BigDecimal? = null,
+        height: Int? = null,
     ): DownloadChoiceOptionSnapshot {
         val tooLarge = sizeBytes != null && !uploadLimits.allows(sizeBytes)
         return DownloadChoiceOptionSnapshot(
             key = key,
             label = label,
+            height = height,
             supportsSubtitles = subtitlePolicy.allows(videoDuration),
             sizeBytes = sizeBytes,
             approximateSize = approximateSize,

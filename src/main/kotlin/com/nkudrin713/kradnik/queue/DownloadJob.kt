@@ -16,6 +16,7 @@ data class JobRecipient(
     val chatId: Long,
     val requestMessageId: Int? = null,
     val language: BotLanguage = BotLanguage.EN,
+    val automatic: Boolean = false,
 )
 
 /** Read-only snapshot. JobStore owns persisted transitions and playlist checkpoints. */

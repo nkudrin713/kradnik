@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.choice.CreateDownloadChoiceSessionCommand
 import com.nkudrin713.kradnik.choice.DownloadChoicePlanner
 import com.nkudrin713.kradnik.choice.DownloadChoicePlanningException
 import com.nkudrin713.kradnik.choice.DownloadChoiceService
+import com.nkudrin713.kradnik.choice.DownloadMode
 import com.nkudrin713.kradnik.download.DownloadFailure
 import com.nkudrin713.kradnik.download.UnsupportedUrlException
 import com.nkudrin713.kradnik.localization.BotLanguage
@@ -47,6 +48,7 @@ class DownloadChoiceCoordinator(
     private val sessionService: DownloadChoiceService,
     private val telegramSender: TelegramSender,
     private val messages: Messages,
+    private val starter: TelegramDownloadStarter,
     private val runtime: BotTelemetry = BotTelemetry.NONE,
     private val database: org.springframework.jdbc.core.JdbcTemplate? = null,
     @org.springframework.beans.factory.annotation.Value("\${kradnik.role:ALL}") private val role: String = "ALL",
@@ -82,19 +84,20 @@ class DownloadChoiceCoordinator(
 
     fun prepare(command: PrepareDownloadChoiceCommand) {
         if (database?.queryForObject(
-                "SELECT EXISTS (SELECT FROM pending_menus WHERE update_id = ? UNION ALL SELECT FROM download_choice_sessions WHERE telegram_update_id = ?)",
+                "SELECT EXISTS (SELECT FROM pending_menus WHERE update_id = ? UNION ALL SELECT FROM download_choice_sessions WHERE telegram_update_id = ? UNION ALL SELECT FROM download_jobs WHERE telegram_update_id = ?)",
                 Boolean::class.java,
+                command.telegramUpdateId,
                 command.telegramUpdateId,
                 command.telegramUpdateId,
             ) == true
         ) {
             return
         }
-        val cached = if (command.guestQueryId == null) planner.cached(command.url, command.language) else null
-        if (cached != null) {
+        val cached = if (command.guestQueryId == null && command.mode == DownloadMode.ASK) planner.cached(command.url, command.language) else null
+        if (cached != null && cached.options.any { it.available }) {
             val start = TimeSource.Monotonic.markNow()
             val token = UUID.randomUUID()
-            val messageId = telegramSender.sendDownloadChoice(command.telegramChatId, command.telegramRequestMessageId, token, cached, command.language)
+            val messageId = telegramSender.sendDownloadChoice(command.telegramChatId, command.telegramRequestMessageId, token, cached, command.language, command.subtitles)
             val sent = start.elapsedNow()
             val address = MessageAddress.Chat(command.telegramChatId, messageId)
             // Polling is sequential. Bind the real message ID before the listener can process callbacks.
@@ -164,7 +167,11 @@ class DownloadChoiceCoordinator(
             val command = com.nkudrin713.kradnik.queue.SavedDownloadJson.mapper.readValue(row.getString("command_json"), PrepareDownloadChoiceCommand::class.java)
             val address = MessageAddress.from(command.telegramChatId, row.getObject("message_id") as Int?, row.getString("inline_id"))
             requireNotNull(address)
-            if (!dispatch(command, CompletableDeferred(address))) reject(command, address)
+            if (database.queryForObject("SELECT EXISTS (SELECT FROM download_jobs WHERE telegram_update_id = ?)", Boolean::class.java, command.telegramUpdateId) == true) {
+                finished(command)
+            } else if (!dispatch(command, CompletableDeferred(address))) {
+                reject(command, address)
+            }
         }
     }
 
@@ -219,6 +226,19 @@ class DownloadChoiceCoordinator(
             val planned = start.elapsedNow()
             val messageAddress = pending.await()
             val ready = start.elapsedNow()
+            if (plan.options.none { it.available }) {
+                val reason = plan.options.firstNotNullOfOrNull { it.unavailableReason } ?: messages.text(command.language, MessageKey.ERROR_NO_OPTIONS)
+                return showFailure(command, messageAddress, reason)
+            }
+            val mode = if (messageAddress is MessageAddress.Chat && messageAddress.chatId == command.telegramUserId && plan.mediaInfo.playlistCount == null) command.mode else DownloadMode.ASK
+            val selected = mode.resolve(plan.options)
+            if (selected != null) {
+                val job = withContext(Dispatchers.IO) {
+                    sessionService.enqueueAutomatic(command.sessionCommand(messageAddress), selected, command.subtitles)
+                }
+                if (job != null) starter.showQueuedStatus(job)
+                return
+            }
             val session = withContext(Dispatchers.IO) { sessionService.create(command.sessionCommand(messageAddress), plan) }
             val saved = start.elapsedNow()
             telegramSender.editDownloadChoice(
@@ -227,6 +247,8 @@ class DownloadChoiceCoordinator(
                 mediaInfo = plan.mediaInfo,
                 options = session.options,
                 language = session.language,
+                subtitles = command.subtitles,
+                fallback = mode != DownloadMode.ASK,
             )
             val done = start.elapsedNow()
             logger.info(
@@ -301,4 +323,6 @@ data class PrepareDownloadChoiceCommand(
     val url: String,
     val language: BotLanguage,
     val guestQueryId: String? = null,
+    val mode: DownloadMode = DownloadMode.ASK,
+    val subtitles: Boolean = false,
 )

@@ -64,7 +64,7 @@ class TelegramDownloadStarter(
         return created
     }
 
-    private fun showQueuedStatus(created: DownloadJob) {
+    fun showQueuedStatus(created: DownloadJob) {
         val jobAddress = requireNotNull(created.statusAddress)
         runCatching {
             jobs.queuePosition(created.id)?.let { position ->

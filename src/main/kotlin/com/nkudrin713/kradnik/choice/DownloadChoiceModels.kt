@@ -28,6 +28,8 @@ data class DownloadChoiceOptionSnapshot(
     val unavailableReason: String?,
     val spec: DownloadPlan,
     @get:JsonInclude(JsonInclude.Include.NON_DEFAULT) val supportsSubtitles: Boolean = false,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val height: Int? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT) val automatic: Boolean = false,
 )
 
 class DownloadChoicePlanningException(val platform: DownloadPlatform, cause: DownloadFailure? = null) : RuntimeException(cause?.message ?: "No download options", cause) {

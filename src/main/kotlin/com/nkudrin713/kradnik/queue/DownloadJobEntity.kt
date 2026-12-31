@@ -57,6 +57,9 @@ class DownloadJobEntity(
     @Column(nullable = false)
     var language: BotLanguage = BotLanguage.EN,
 
+    @Column(nullable = false)
+    var automatic: Boolean = false,
+
     @Column(name = "original_url", nullable = false)
     var originalUrl: String = "",
 
@@ -162,7 +165,7 @@ class DownloadJobEntity(
             subtitles = subtitles,
         ).toPlan(),
         id = requireNotNull(id) { "Cannot load a job before insert" },
-        recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language),
+        recipient = JobRecipient(telegramUserId, telegramChatId, telegramRequestMessageId, language, automatic),
         statusAddress = MessageAddress.from(telegramChatId, telegramStatusMessageId, telegramInlineMessageId),
         telegramUpdateId = telegramUpdateId,
         status = status,
@@ -181,6 +184,7 @@ class DownloadJobEntity(
                 retryOfJobId = value.retryOfJobId,
                 telegramRequestMessageId = value.recipient.requestMessageId,
                 language = value.recipient.language,
+                automatic = value.recipient.automatic,
                 originalUrl = saved.originalUrl,
                 normalizedUrl = saved.normalizedUrl,
                 cacheKey = saved.cacheKey,

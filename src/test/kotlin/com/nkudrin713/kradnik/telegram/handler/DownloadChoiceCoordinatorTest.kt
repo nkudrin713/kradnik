@@ -7,8 +7,10 @@ import com.nkudrin713.kradnik.choice.DownloadChoicePlan
 import com.nkudrin713.kradnik.choice.DownloadChoicePlanner
 import com.nkudrin713.kradnik.choice.DownloadChoiceService
 import com.nkudrin713.kradnik.choice.DownloadChoiceSession
+import com.nkudrin713.kradnik.choice.DownloadMode
 import com.nkudrin713.kradnik.download.DownloadFailure
 import com.nkudrin713.kradnik.download.DownloadFailureReason
+import com.nkudrin713.kradnik.download.testSpec
 import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.localization.MessageKey
 import com.nkudrin713.kradnik.localization.Messages
@@ -35,13 +37,41 @@ import kotlin.test.assertTrue
 
 class DownloadChoiceCoordinatorTest {
     @Test
+    fun automaticChoiceUsesTheExistingStatusAndFallsBackToAManualMenu() = runTest {
+        val planner = mockk<DownloadChoicePlanner>()
+        val sessions = mockk<DownloadChoiceService>()
+        val sender = mockk<TelegramSender>(relaxed = true)
+        val starter = mockk<TelegramDownloadStarter>(relaxed = true)
+        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, telegramMessages(), starter)
+        val video = DownloadChoiceOptionSnapshot("video_original", "Original", null, false, true, null, testSpec(), true, 720)
+        val plan = DownloadChoicePlan(DownloadChoiceMediaInfo("Title", 42), listOf(video))
+        val command = PrepareDownloadChoiceCommand(1, 1, 3, 4, "https://youtu.be/id", BotLanguage.RU, mode = DownloadMode.VIDEO_1080, subtitles = true)
+        val address = MessageAddress.Chat(1, 5)
+        val session = DownloadChoiceSession(options = plan.options, language = BotLanguage.RU)
+        coEvery { planner.plan(any(), any()) } returns plan
+        every { sessions.enqueueAutomatic(any(), video, true) } returns mockk()
+        every { sessions.create(any(), plan) } returns session
+        try {
+            coordinator.prepareAsync(command, address)
+            verify { sessions.enqueueAutomatic(match { it.address == address && it.telegramUpdateId == 3 }, video, true) }
+            verify { starter.showQueuedStatus(any()) }
+            verify(exactly = 0) { sessions.create(any(), any()) }
+            coordinator.prepareAsync(command.copy(mode = DownloadMode.AUDIO), address)
+            verify { sender.editDownloadChoice(address, session.token, plan.mediaInfo, plan.options, BotLanguage.RU, true, true) }
+            verify(exactly = 1) { sessions.enqueueAutomatic(any(), any(), any()) }
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
     fun sourceFailuresDuringPlanningShowActionableLocalizedMessages() = runTest {
         val planner = mockk<DownloadChoicePlanner>()
         val sessions = mockk<DownloadChoiceService>()
         every { sessions.createRetry(any(), any()) } returns DownloadChoiceSession()
         val sender = mockk<TelegramSender>(relaxed = true)
         val messages = telegramMessages()
-        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, messages)
+        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, messages, mockk())
         val statuses = mapOf(
             DownloadFailureReason.FORMAT_UNAVAILABLE to MessageKey.STATUS_FORMAT_UNAVAILABLE,
             DownloadFailureReason.AUTHENTICATION_REQUIRED to MessageKey.STATUS_AUTHENTICATION_REQUIRED,
@@ -75,7 +105,7 @@ class DownloadChoiceCoordinatorTest {
         every { sessions.createRetry(any(), any()) } returns DownloadChoiceSession()
         val sender = mockk<TelegramSender>(relaxed = true)
         val runtime = AdminRuntime(true)
-        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, telegramMessages(), runtime)
+        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, telegramMessages(), mockk(), runtime)
         coEvery { planner.plan(any(), any()) } throws PlatformDisabledException(DownloadPlatform.VK)
         try {
             coordinator.prepareAsync(
@@ -96,13 +126,13 @@ class DownloadChoiceCoordinatorTest {
         val planner = mockk<DownloadChoicePlanner>()
         val sessions = mockk<DownloadChoiceService>()
         val sender = mockk<TelegramSender>()
-        val option = mockk<DownloadChoiceOptionSnapshot> { every { spec.platform } returns DownloadPlatform.YOUTUBE }
+        val option = DownloadChoiceOptionSnapshot("video_original", "Original", null, false, true, null, testSpec())
         val plan = DownloadChoicePlan(DownloadChoiceMediaInfo("Title", 42), listOf(option))
         val token = io.mockk.slot<UUID>()
         every { planner.cached(any(), any()) } returns plan
         every { sender.sendDownloadChoice(2, 4, capture(token), plan, BotLanguage.EN) } returns 5
         every { sessions.create(any(), plan) } returns DownloadChoiceSession()
-        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, telegramMessages())
+        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, telegramMessages(), mockk())
         try {
             coordinator.prepare(PrepareDownloadChoiceCommand(1, 2, 3, 4, "https://youtu.be/id", BotLanguage.EN))
             verify { sessions.create(match { it.token == token.captured && it.address == MessageAddress.Chat(2, 5) }, plan) }
@@ -131,7 +161,7 @@ class DownloadChoiceCoordinatorTest {
             assertTrue(started.await(5, TimeUnit.SECONDS))
             error("Unable to publish")
         }
-        val coordinator = DownloadChoiceCoordinator(planner, mockk(), sender, telegramMessages())
+        val coordinator = DownloadChoiceCoordinator(planner, mockk(), sender, telegramMessages(), mockk())
         try {
             assertFailsWith<IllegalStateException> {
                 coordinator.prepare(PrepareDownloadChoiceCommand(1, 2, 3, 4, "https://youtu.be/id", BotLanguage.EN))
@@ -165,7 +195,7 @@ class DownloadChoiceCoordinatorTest {
         }
         every { messages.text(BotLanguage.EN, MessageKey.ERROR_CHOICE_PREPARATION) } returns "Preparation failed"
         val runtime = AdminRuntime(true)
-        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, messages, runtime)
+        val coordinator = DownloadChoiceCoordinator(planner, sessions, sender, messages, mockk(), runtime)
         fun request(id: Int) = PrepareDownloadChoiceCommand(
             telegramUserId = 1,
             telegramChatId = 2,

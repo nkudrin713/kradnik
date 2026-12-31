@@ -5,6 +5,7 @@ import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.queue.QueuedJob
 import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.handler.TelegramPollingService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -13,7 +14,25 @@ import kotlin.test.Test
 class TelegramQueueUpdaterTest {
     private val jobs = mockk<JobStore>()
     private val sender = mockk<TelegramSender>(relaxed = true)
-    private val updater = TelegramQueueUpdater(jobs, sender)
+    private val polling = mockk<TelegramPollingService> { every { ownsPolling() } returns true }
+    private val updater = TelegramQueueUpdater(jobs, sender, polling)
+
+    @Test
+    fun pausesQueueRefreshWhenThePollingSessionIsLost() {
+        every { jobs.queuedJobs() } returns listOf(job(1), job(2))
+        every { polling.ownsPolling() } returnsMany listOf(true, true, false, false)
+        repeat(2) { updater.refresh() }
+        verify(exactly = 1) { jobs.queuedJobs() }
+        verify(exactly = 1) { sender.editQueuedJob(any(), 1, any(), any(), any(), any()) }
+        verify(exactly = 0) { sender.editQueuedJob(any(), 2, any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun jobsWithoutMessagesCountTowardsPositionButDoNotConsumeTheEditBudget() {
+        every { jobs.queuedJobs() } returns (1L..20).map { job(it).copy(statusAddress = null) } + job(21)
+        updater.refresh()
+        verify(exactly = 1) { sender.editQueuedJob(any(), 21, any(), any(), 21, any()) }
+    }
 
     @Test
     fun updatesOnlyChangedPositionsWithIndependentWorkloadQueues() {

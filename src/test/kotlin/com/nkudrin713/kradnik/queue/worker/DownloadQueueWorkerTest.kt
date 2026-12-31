@@ -4,6 +4,7 @@ import com.nkudrin713.kradnik.admin.AdminRuntime
 import com.nkudrin713.kradnik.download.DownloadWorkloadType
 import com.nkudrin713.kradnik.download.testSpec
 import com.nkudrin713.kradnik.queue.ActiveDownloadRegistry
+import com.nkudrin713.kradnik.queue.ClaimedJob
 import com.nkudrin713.kradnik.queue.DownloadJob
 import com.nkudrin713.kradnik.queue.JobRecipient
 import com.nkudrin713.kradnik.queue.JobStore
@@ -36,6 +37,90 @@ class DownloadQueueWorkerTest {
     }
 
     @Test
+    fun idleSlotsDoNotIndependentlyPollOrFanOutOneSignal() {
+        val checks = java.util.concurrent.LinkedBlockingQueue<DownloadWorkloadType>()
+        every { jobs.claimNext(any()) } answers {
+            checks.add(firstArg())
+            null
+        }
+        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 8, playlistWorkers = 4, pollDelayMs = 10)
+        try {
+            worker.start()
+            assertEquals(DownloadWorkloadType.entries.toSet(), List(2) { checks.poll(5, TimeUnit.SECONDS) }.toSet())
+            assertEquals(null, checks.poll(150, TimeUnit.MILLISECONDS))
+            worker.signal(DownloadWorkloadType.SINGLE.dbValue)
+            assertEquals(DownloadWorkloadType.SINGLE, checks.poll(5, TimeUnit.SECONDS))
+            assertEquals(null, checks.poll(150, TimeUnit.MILLISECONDS))
+        } finally {
+            worker.shutdown()
+        }
+    }
+
+    @Test
+    fun lastJobDoesNotWakeAnotherSlotOrRefillOnCompletion() {
+        val job = DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
+        val processed = CountDownLatch(1)
+        val extra = CountDownLatch(1)
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns ClaimedJob(job, hasMore = false) andThenAnswer {
+            extra.countDown()
+            null
+        }
+        coEvery { processor.process(job) } coAnswers { processed.countDown() }
+        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 2, playlistWorkers = 0)
+        try {
+            worker.start()
+            assertTrue(processed.await(5, TimeUnit.SECONDS))
+            assertFalse(extra.await(200, TimeUnit.MILLISECONDS))
+        } finally {
+            worker.shutdown()
+        }
+    }
+
+    @Test
+    fun completionRetriesSignalConsumedByAnotherSlotDuringProcessing() {
+        val first = DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
+        val started = CountDownLatch(1)
+        val blocked = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val processed = CountDownLatch(1)
+        val calls = AtomicInteger()
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } answers {
+            when (calls.incrementAndGet()) {
+                1 -> ClaimedJob(first, hasMore = false)
+
+                2 -> {
+                    blocked.countDown()
+                    null
+                }
+
+                3 -> ClaimedJob(DownloadJob(first.spec, 2, first.recipient), hasMore = false)
+
+                else -> null
+            }
+        }
+        coEvery { processor.process(any()) } coAnswers {
+            if (firstArg<DownloadJob>().id == 1L) {
+                started.countDown()
+                finish.await()
+            } else {
+                processed.countDown()
+            }
+        }
+        val worker = DownloadQueueWorker(jobs, processor, activeDownloads, cleaner, workers = 2, playlistWorkers = 0)
+        try {
+            worker.start()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            worker.signal(DownloadWorkloadType.SINGLE.dbValue)
+            assertTrue(blocked.await(5, TimeUnit.SECONDS))
+            finish.countDown()
+            assertTrue(processed.await(5, TimeUnit.SECONDS))
+        } finally {
+            finish.countDown()
+            worker.shutdown()
+        }
+    }
+
+    @Test
     fun threeJobsRunTogetherAndRemainingJobsStayInDatabaseUntilCapacityIsFree() {
         val queue = ConcurrentLinkedQueue((1L..100L).map { DownloadJob(recipient = JobRecipient(0, 0), id = it, spec = testSpec()) })
         val started = CountDownLatch(3)
@@ -47,7 +132,7 @@ class DownloadQueueWorkerTest {
         val seen = ConcurrentHashMap.newKeySet<Long>()
         every { jobs.claimNext(DownloadWorkloadType.SINGLE) } answers {
             claimed.incrementAndGet()
-            queue.poll()
+            queue.poll()?.let { ClaimedJob(it, hasMore = queue.isNotEmpty()) }
         }
         coEvery { processor.process(any()) } coAnswers {
             val job = firstArg<DownloadJob>()
@@ -92,8 +177,8 @@ class DownloadQueueWorkerTest {
         every { jobs.claimNext(DownloadWorkloadType.SINGLE) } answers {
             when (calls.incrementAndGet()) {
                 1 -> throw IllegalStateException("database temporarily unavailable")
-                2 -> DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
-                3 -> DownloadJob(recipient = JobRecipient(0, 0), id = 2, spec = testSpec())
+                2 -> ClaimedJob(DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()), hasMore = true)
+                3 -> ClaimedJob(DownloadJob(recipient = JobRecipient(0, 0), id = 2, spec = testSpec()), hasMore = false)
                 else -> null
             }
         }
@@ -113,7 +198,8 @@ class DownloadQueueWorkerTest {
 
     @Test
     fun shutdownCancelsActiveCoroutineAndRemovesItsRegistration() {
-        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec()) andThen null
+        val job = DownloadJob(recipient = JobRecipient(0, 0), id = 1, spec = testSpec())
+        every { jobs.claimNext(DownloadWorkloadType.SINGLE) } returns ClaimedJob(job, hasMore = false) andThen null
         val started = CountDownLatch(1)
         val stopped = CountDownLatch(1)
         coEvery { processor.process(any()) } coAnswers {

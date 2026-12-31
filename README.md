@@ -27,7 +27,7 @@ flowchart LR
     Sender -->|Save failed download for retry| Menu
     Menu -->|Persist menu| Session[(DownloadChoiceSessionEntity)]
     Menu -->|Confirm selection| Queue[(PostgreSQL queue)]
-    Queue -->|NOTIFY and atomic claim| Download[WORKER · download]
+    Queue -->|Shared NOTIFY and atomic claim| Download[WORKER · download]
     Download -->|Fetch files| Source
     Download --> Sender[Telegram sender]
 ```
@@ -36,7 +36,7 @@ flowchart LR
 
 ## Scaling
 
-Compose runs one bot and one worker by default. Set `WORKER_REPLICAS` to scale downloads. PostgreSQL stores jobs and wakes workers with `LISTEN/NOTIFY`. A standalone JVM defaults to `KRADNIK_ROLE=ALL`.
+Compose runs one bot and one worker by default. Set `WORKER_REPLICAS` to scale downloads. PostgreSQL stores jobs and signals replicas by workload with `LISTEN/NOTIFY`. A standalone JVM defaults to `KRADNIK_ROLE=ALL`.
 
 The bot shares format lookups for five minutes. Workers serialize identical single downloads and reuse completed Telegram files. Each platform has a shared request limit per outbound IP group.
 

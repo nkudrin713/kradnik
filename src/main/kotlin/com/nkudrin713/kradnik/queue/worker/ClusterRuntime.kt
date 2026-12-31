@@ -45,6 +45,8 @@ class ClusterRuntime(
     private val role = Role.valueOf(env.getProperty("kradnik.role", "ALL"))
     private val pool = Executors.newScheduledThreadPool(5)
 
+    internal val databaseActivity = DatabaseActivity()
+
     @Volatile
     final var listening = false
         private set
@@ -54,25 +56,33 @@ class ClusterRuntime(
         if (role != Role.BOT && !env.getProperty("download.worker.enabled", Boolean::class.java, true)) return
         logger.info("Starting instance={} role={}", jobs.instanceId, role)
         pool.execute(::listen)
-        if (role == Role.BOT) return
-        repeatTask(1, active::expire)
-        repeatTask(1) { validate(false) }
-        repeatTask(15) { validate(true) }
-        repeatTask(10) {
-            val count = jobs.recoverExpired()
-            if (count > 0) logger.warn("Recovered {} expired jobs", count)
+        if (role != Role.WORKER) {
+            repeatTask(10) {
+                if (polling.ifAvailable?.ownsPolling() != true) return@repeatTask
+                val count = databaseActivity.record { jobs.recoverExpired() }
+                if (count > 0) logger.warn("Recovered {} expired jobs", count)
+            }
         }
+        if (role == Role.BOT) return
+        val queue = worker.getObject()
+        val delay = queue.pollDelayMs + kotlin.random.Random.nextLong(queue.pollDelayMs / 10 + 1)
+        pool.scheduleWithFixedDelay({ poll(queue) }, delay, delay, TimeUnit.MILLISECONDS)
+        repeatTask(1, active::expire)
+        val leases = LeaseSchedule()
+        repeatTask(1) { leases.tick(listening, ::validate) }
         repeatTask(3600, cleaner::cleanInterruptedJobs)
-        repeatTask(3600) { jdbc.update("DELETE FROM worker_instances WHERE heartbeat < now() - interval '1 day'") }
+        repeatTask(3600) {
+            jdbc.update("DELETE FROM worker_instances WHERE heartbeat < now() - interval '1 day'")
+        }
     }
 
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent::class)
     fun ready() {
         val path = env.getProperty("kradnik.health-file")?.let { java.nio.file.Path.of(it) } ?: return
         repeatTask(3) {
-            if (listening && (role == Role.WORKER || polling.ifAvailable?.ownsPolling() == true) && jdbc.queryForObject("SELECT 1", Int::class.java) == 1) {
-                java.nio.file.Files.writeString(path, ProcessHandle.current().pid().toString())
-            }
+            if (!listening || (role != Role.WORKER && polling.ifAvailable?.ownsPolling() != true)) return@repeatTask
+            databaseActivity.ensureReady { check(jdbc.queryForObject("SELECT 1", Int::class.java) == 1) }
+            java.nio.file.Files.writeString(path, ProcessHandle.current().pid().toString())
         }
     }
 
@@ -99,9 +109,29 @@ class ClusterRuntime(
         } else {
             "SELECT lease_token FROM download_jobs WHERE $filter"
         }
-        val valid = jdbc.queryForList(sql, UUID::class.java, jobs.instanceId, *tokens.toTypedArray()).toSet()
+        val valid = databaseActivity.record {
+            jdbc.queryForList(sql, UUID::class.java, jobs.instanceId, *tokens.toTypedArray())
+        }.toSet()
         snapshot.forEach {
             if (renew || it.token !in valid) active.verify(it, it.token in valid, start)
+        }
+    }
+
+    // One read-only check per replica, independent of the number of threads in either pool.
+    private fun poll(queue: DownloadQueueWorker) {
+        try {
+            databaseActivity.record {
+                jdbc.queryForList(
+                    """
+                    SELECT kind FROM (VALUES ('single'), ('playlist_audio')) AS pools(kind)
+                    WHERE EXISTS (SELECT FROM download_jobs WHERE status = 'queued' AND workload_type = kind
+                        AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
+                    """,
+                    String::class.java,
+                )
+            }.forEach { queue.signal(it) }
+        } catch (error: Exception) {
+            if (!pool.isShutdown) logger.warn("Queue fallback check failed", error)
         }
     }
 
@@ -109,25 +139,38 @@ class ClusterRuntime(
         while (!pool.isShutdown) {
             try {
                 env.openSession("kradnik-listener-${jobs.instanceId}").use { connection ->
-                    connection.createStatement().use { statement ->
-                        for (channel in listOf("job_available", "job_finished", "job_cancelled", "platform_changed")) {
-                            statement.execute("LISTEN $channel")
+                    val queue = worker.ifAvailable
+                    val cancellations = "jobs_${jobs.instanceId}"
+                    connection.createStatement().use {
+                        it.execute("LISTEN platform_changed")
+                        if (queue != null) {
+                            it.execute("LISTEN jobs_ready")
+                            it.execute("LISTEN \"$cancellations\"")
                         }
                     }
                     val pg = connection.unwrap(PGConnection::class.java)
                     platforms.load()
-                    worker.ifAvailable?.signal()
+                    if (queue != null) poll(queue)
                     listening = true
+                    var lastActivity = System.nanoTime()
                     while (!pool.isShutdown) {
-                        pg.getNotifications(2000)?.forEach {
+                        // Short socket waits keep shutdown responsive without pinging on each timeout.
+                        val notifications = pg.getNotifications(1500)
+                        if (notifications.isNullOrEmpty()) {
+                            if (!pool.isShutdown && System.nanoTime() - lastActivity >= TimeUnit.SECONDS.toNanos(15)) {
+                                check(connection.isValid(2))
+                                lastActivity = System.nanoTime()
+                            }
+                            continue
+                        }
+                        lastActivity = System.nanoTime()
+                        notifications.forEach {
                             when (it.name) {
-                                "job_available" -> worker.ifAvailable?.signal(it.parameter)
                                 "platform_changed" -> platforms.load()
-                                "job_cancelled" -> it.parameter.toLongOrNull()?.let(active::cancel)
-                                else -> worker.ifAvailable?.signal()
+                                "jobs_ready" -> queue?.signal(it.parameter, pool)
+                                cancellations -> it.parameter.substringAfter("cancel:", "").toLongOrNull()?.let(active::cancel)
                             }
                         }
-                        check(connection.isValid(2))
                     }
                 }
             } catch (error: Exception) {

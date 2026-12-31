@@ -5,9 +5,16 @@ import com.nkudrin713.kradnik.download.PlaylistAudioResult
 import com.nkudrin713.kradnik.download.PlaylistItemState
 import com.nkudrin713.kradnik.download.SinglePlan
 import com.nkudrin713.kradnik.source.SourceRequest
+import org.postgresql.util.PSQLException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+
+private val claimConstraints = setOf("uq_processing_user", "uq_processing_subtitles", "uq_processing_single")
+
+/** hasMore is a hint from the claim statement snapshot. Other replicas can take the remaining work. */
+data class ClaimedJob(val job: DownloadJob, val hasMore: Boolean)
 
 @Repository
 @Transactional(readOnly = true)
@@ -23,12 +30,12 @@ class JobStore(
 
     val instanceId = java.util.UUID.randomUUID()
 
-    fun find(request: SinglePlan): String? = repository.findCachedCompletedJob(
+    fun find(request: SinglePlan): String? = repository.findCachedReceipt(
         request.cacheKey,
         request.platform.dbValue,
         request.outputType.dbValue,
         request.source.extractor?.formatSelector.orEmpty(),
-    )?.telegramFileId
+    )
 
     fun findAudio(keysById: Map<String, String?>, source: SourceRequest): Map<String, String> {
         if (keysById.isEmpty()) return emptyMap()
@@ -41,7 +48,7 @@ class JobStore(
         val settings = source.extractor?.takeIf { it.formatSelector.isNotBlank() } ?: return hits
         if (missing.isEmpty()) return hits
         val args = StringListJsonConverter().convertToDatabaseColumn(settings.extraArgs)
-        repository.findPlaylistFiles(platform, missing, source.presetName, settings.formatSelector, args)
+        repository.findPlaylistFiles(platform, missing.toTypedArray(), source.presetName, settings.formatSelector, args)
             .forEach { hits[it.identity] = it.fileId }
         return hits
     }
@@ -68,11 +75,19 @@ class JobStore(
 
     fun statusOf(jobId: Long) = repository.statusOf(jobId)
 
-    @Transactional
-    fun claimNext(workload: DownloadWorkloadType): DownloadJob? {
-        repository.lockQueueClaims()
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun claimNext(workload: DownloadWorkloadType): ClaimedJob? {
         val capacity = if (workload == DownloadWorkloadType.SINGLE) singleCapacity else playlistCapacity
-        return repository.claimNext(workload.dbValue, instanceId, java.util.UUID.randomUUID(), capacity, sourceGroup)?.toJob()
+        repeat(3) {
+            try {
+                return repository.tryClaim(workload.dbValue, instanceId, capacity, sourceGroup)
+            } catch (error: DataIntegrityViolationException) {
+                // Another transaction claimed a conflicting row after our snapshot. Retry after rollback.
+                val cause = error.mostSpecificCause
+                if (cause !is PSQLException || cause.sqlState != "23505" || cause.serverErrorMessage?.constraint !in claimConstraints) throw error
+            }
+        }
+        return null
     }
 
     fun queuePosition(jobId: Long) = repository.queuePosition(jobId)
@@ -97,27 +112,28 @@ class JobStore(
     @Transactional
     fun cancelByUser(jobId: Long, userId: Long) = repository.cancelByUser(jobId, userId) == 1
 
+    private val playlistJson = PlaylistAudioResultsJsonConverter()
+
     @Transactional
-    fun savePlaylistResult(claim: JobClaim, result: PlaylistAudioResult): Boolean = updatePlaylist(claim) { results ->
-        if (results.any { it.position == result.position }) results else results + result
+    fun savePlaylistResult(claim: JobClaim, result: PlaylistAudioResult): Boolean {
+        val json = playlistJson.convertToDatabaseColumn(listOf(result))
+        return repository.appendPlaylistResult(claim.id, requireNotNull(claim.token), result.position, json) == 1
     }
 
     @Transactional
-    fun savePlaylistFailures(claim: JobClaim, failures: List<PlaylistAudioResult>): Boolean = updatePlaylist(claim) {
-        failures.filter { it.state == PlaylistItemState.FAILED }
+    fun savePlaylistFailures(claim: JobClaim, failures: List<PlaylistAudioResult>): Boolean {
+        val json = playlistJson.convertToDatabaseColumn(failures.filter { it.state == PlaylistItemState.FAILED })
+        return repository.replacePlaylistResults(claim.id, requireNotNull(claim.token), json, confirmed = false) == 1
     }
 
     @Transactional
-    fun confirmPlaylistBatch(claim: JobClaim, positions: Set<Int>): Boolean = updatePlaylist(claim, confirmed = true) { saved ->
+    fun confirmPlaylistBatch(claim: JobClaim, positions: Set<Int>): Boolean {
+        val token = requireNotNull(claim.token)
+        val json = repository.lockPlaylistResults(claim.id, token) ?: return false
+        val saved = playlistJson.convertToEntityAttribute(json)
         val batch = saved.filter { it.position in positions }
         check(batch.size == positions.size && batch.none { it.state == PlaylistItemState.FAILED }) { "Missing staged playlist track" }
-        saved.map { if (it.position in positions) it.copy(state = PlaylistItemState.DELIVERED) else it }
-    }
-
-    private fun updatePlaylist(claim: JobClaim, confirmed: Boolean = false, update: (List<PlaylistAudioResult>) -> List<PlaylistAudioResult>): Boolean {
-        val job = repository.lockOwned(claim.id, requireNotNull(claim.token)) ?: return false
-        if (confirmed && repository.delivery(claim.id, requireNotNull(claim.token), false) != 1) return false
-        job.playlistResults = update(job.playlistResults)
-        return true
+        val delivered = saved.map { if (it.position in positions) it.copy(state = PlaylistItemState.DELIVERED) else it }
+        return repository.replacePlaylistResults(claim.id, token, playlistJson.convertToDatabaseColumn(delivered), confirmed = true) == 1
     }
 }

@@ -9,6 +9,7 @@ import com.nkudrin713.kradnik.queue.worker.DownloadQueueWorker
 import com.nkudrin713.kradnik.queue.worker.openSession
 import com.nkudrin713.kradnik.telegram.handler.TelegramPollingService
 import com.sun.net.httpserver.HttpServer
+import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.boot.WebApplicationType
@@ -37,7 +38,7 @@ class ClusterIntegrationTest {
     private val started = CountDownLatch(1)
     private val release = CountDownLatch(1)
 
-    private fun open(role: String, directory: Path): ConfigurableApplicationContext {
+    private fun open(role: String, directory: Path, pollDelayMs: Long = 60000): ConfigurableApplicationContext {
         val url = "http://127.0.0.1:${server.address.port}"
         return SpringApplicationBuilder(KradnikApplication::class.java).web(WebApplicationType.NONE).run(
             "--spring.datasource.url=${postgres.jdbcUrl}",
@@ -49,11 +50,54 @@ class ClusterIntegrationTest {
             "--download.work-dir=$directory",
             "--download.workers=1",
             "--download.playlist-workers=0",
-            "--download.worker-delay-ms=60000",
+            "--download.worker-delay-ms=$pollDelayMs",
             "--download.drain-ms=100",
             "--telemetry.enabled=true",
             "--kradnik.role=$role",
         )
+    }
+
+    @Test
+    fun upgradeFromLegacyPreservesQueueAndQuarantinesUnknownDeliveries() {
+        val config = Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+        config.target("42").load().migrate()
+        postgres.createConnection("").use { connection ->
+            connection.createStatement().use { sql ->
+                sql.executeUpdate(
+                    """
+                    INSERT INTO download_jobs (telegram_user_id, telegram_chat_id, original_url, normalized_url,
+                        cache_key, download_preset, selected_format, platform, status, workload_type)
+                    SELECT 1, 1, 'https://example.com', 'https://example.com', status, '', '', 'youtube', status, 'single'
+                    FROM (VALUES ('queued'), ('processing'), ('completed')) AS jobs(status)
+                    """.trimIndent(),
+                )
+                sql.executeUpdate(
+                    """
+                    UPDATE download_jobs SET workload_type = 'playlist_audio',
+                        playlist_entries_json = '[{"position":7,"videoId":"legacy"},{"position":8,"videoId":"missing"}]',
+                        playlist_results_json = '[{"position":7,"fileId":"saved"}]'
+                    WHERE status = 'completed'
+                    """.trimIndent(),
+                )
+                Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password).load().migrate()
+                sql.executeQuery("SELECT video_id, file_id FROM playlist_audio_files").use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals("legacy", rows.getString(1))
+                    assertEquals("saved", rows.getString(2))
+                    assertTrue(!rows.next())
+                }
+                sql.executeQuery("SELECT cache_key, status, delivery_pending, lease_expires_at <= now() FROM download_jobs ORDER BY cache_key").use { rows ->
+                    for (state in listOf("completed", "processing", "queued")) {
+                        assertTrue(rows.next())
+                        assertEquals(state, rows.getString("cache_key"))
+                        assertEquals(state, rows.getString("status"))
+                        assertEquals(state == "processing", rows.getBoolean("delivery_pending"))
+                        assertEquals(state == "processing", rows.getBoolean(4))
+                    }
+                }
+                sql.executeQuery("SELECT count(*) FROM source_limits").use { assertTrue(it.next() && it.getInt(1) == 0) }
+            }
+        }
     }
 
     @Test
@@ -90,10 +134,14 @@ class ClusterIntegrationTest {
                 }
                 val jobs = bot.getBean(JobStore::class.java)
                 val jdbc = bot.getBean(JdbcTemplate::class.java)
+                val ownerSql = "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted AND (classid::bigint << 32) + objid::bigint = 7262824436563969"
+                val owner = jdbc.queryForObject(ownerSql, Int::class.java)
+                assertEquals(true, jdbc.queryForObject("SELECT pg_terminate_backend(?)", Boolean::class.java, owner))
+                await { jdbc.queryForList(ownerSql, Int::class.java).any { it != owner } }
                 val plan = testSpec().copy(cacheKey = "cluster")
                 fun enqueue(id: Long) = assertNotNull(jobs.insert(CreateDownloadJobCommand(JobRecipient(id, id), spec = plan)))
                 enqueue(1)
-                val seed = assertNotNull(jobs.claimNext(DownloadWorkloadType.SINGLE))
+                val seed = assertNotNull(jobs.claimNext(DownloadWorkloadType.SINGLE)).job
                 assertTrue(jobs.complete(seed.claim, "cached"))
                 open("WORKER", directory).use { one ->
                     assertTrue(one.getBeansOfType(TelegramPollingService::class.java).isEmpty())
@@ -123,11 +171,34 @@ class ClusterIntegrationTest {
                             assertTrue(three.getBean(ClusterRuntime::class.java).listening)
                         }
                     }
+                    // BOT and the surviving WORKER both listen for platform changes.
+                    // The other LISTEN sockets close after their blocking notification reads return.
+                    await {
+                        jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE 'kradnik-listener-%'", Int::class.java) == 2
+                    }
                     val last = enqueue(33)
                     await { jobs.statusOf(last.id) == DownloadJobStatus.COMPLETED }
                     assertEquals(32, sends.get())
                     assertEquals(DownloadJobStatus.CANCELLED_BY_USER, jobs.statusOf(first.id))
                 }
+                open("WORKER", directory, pollDelayMs = 250).use { fallback ->
+                    await { fallback.getBean(ClusterRuntime::class.java).listening }
+                    // Keep the listener connected, but prevent PostgreSQL from sending it a wakeup.
+                    jdbc.execute("ALTER TABLE download_jobs DISABLE TRIGGER queue_insert")
+                    val missed = try {
+                        enqueue(34)
+                    } finally {
+                        jdbc.execute("ALTER TABLE download_jobs ENABLE TRIGGER queue_insert")
+                    }
+                    await { jobs.statusOf(missed.id) == DownloadJobStatus.COMPLETED }
+                    assertEquals(33, sends.get())
+                }
+
+                // Only BOT is running. Recovery must not depend on a worker starting or polling.
+                val abandoned = enqueue(35)
+                assertEquals(abandoned.id, jobs.claimNext(DownloadWorkloadType.SINGLE)?.job?.id)
+                jdbc.update("UPDATE download_jobs SET lease_expires_at = now() - interval '1 second' WHERE id = ?", abandoned.id)
+                await { jobs.statusOf(abandoned.id) == DownloadJobStatus.QUEUED }
             }
         } finally {
             release.countDown()

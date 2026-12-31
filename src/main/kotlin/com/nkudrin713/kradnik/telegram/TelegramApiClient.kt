@@ -74,7 +74,11 @@ class TelegramApiClient(
                 request,
                 object : Callback<T, R> {
                     override fun onResponse(request: T, response: R) {
-                        continuation.resume(response)
+                        if (delivery && !response.isOk && (response.errorCode() == 408 || response.errorCode() in 500..599)) {
+                            continuation.resumeWithException(UnconfirmedDelivery(IOException("Telegram HTTP ${response.errorCode()}")))
+                        } else {
+                            continuation.resume(response)
+                        }
                     }
 
                     override fun onFailure(request: T, error: IOException) {

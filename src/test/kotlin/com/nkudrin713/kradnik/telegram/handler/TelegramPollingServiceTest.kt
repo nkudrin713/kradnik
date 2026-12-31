@@ -52,6 +52,19 @@ class TelegramPollingServiceTest {
         assertEquals(11, confirmedUpdateId)
     }
 
+    @Test
+    fun shutdownStopsTheRestOfAnAlreadyReceivedBatch() {
+        val listener = captureListener()
+        val first = update(10)
+        val second = update(11)
+        every { bot.removeGetUpdatesListener() } just runs
+        every { updateHandler.handle(first) } answers { service.stop() }
+        every { updateHandler.handle(second) } just runs
+
+        assertEquals(10, listener.process(listOf(first, second)))
+        io.mockk.verify(exactly = 0) { updateHandler.handle(second) }
+    }
+
     private fun captureListener(): UpdatesListener {
         val listener = slot<UpdatesListener>()
         every { bot.setUpdatesListener(capture(listener)) } just runs

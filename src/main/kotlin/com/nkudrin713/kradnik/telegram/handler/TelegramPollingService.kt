@@ -64,9 +64,10 @@ class TelegramPollingService(
     @Synchronized
     private fun checkLock() {
         if (guard.isShutdown || runCatching { connection?.isValid(2) == true }.getOrDefault(false)) return
-        bot.removeGetUpdatesListener()
-        runCatching { connection?.close() }
+        val previous = connection
         connection = null
+        bot.removeGetUpdatesListener()
+        runCatching { previous?.close() }
         try {
             acquire()
             register()
@@ -78,9 +79,11 @@ class TelegramPollingService(
     }
 
     private fun register() {
+        val owner = connection
         bot.setUpdatesListener { updates ->
             var lastConfirmedUpdateId = UpdatesListener.CONFIRMED_UPDATES_NONE
             for (update in updates) {
+                if (guard.isShutdown || connection !== owner) break
                 try {
                     updateHandler.handle(update)
                     lastConfirmedUpdateId = update.updateId()
@@ -98,7 +101,12 @@ class TelegramPollingService(
     @Synchronized
     fun stop() {
         guard.shutdownNow()
-        bot.removeGetUpdatesListener()
-        connection?.close()
+        val previous = connection
+        connection = null
+        try {
+            bot.removeGetUpdatesListener()
+        } finally {
+            previous?.close()
+        }
     }
 }

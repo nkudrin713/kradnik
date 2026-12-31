@@ -4,7 +4,10 @@ import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.NativeQuery
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
@@ -27,14 +30,32 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
 
     fun existsByRetryOfJobId(retryOfJobId: Long): Boolean
 
-    /** Serializes short claims from both worker pools before checking a user's processing jobs. */
-    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(7262824436563968)) AS locked", nativeQuery = true)
-    fun lockQueueClaims(): Int
+    // A capped pool must count processing jobs in a new statement after acquiring its lock.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun tryClaim(workload: String, worker: UUID, capacity: Int, sourceGroup: String): ClaimedJob? {
+        if (capacity > 0 && lockCappedPool(workload) == null) return null
+        val (job, hasMore) = claimNext(workload, worker, UUID.randomUUID(), capacity, sourceGroup).singleOrNull() ?: return null
+        return ClaimedJob((job as DownloadJobEntity).toJob(), hasMore as Boolean)
+    }
+
+    @Query(
+        value = """
+        SELECT 1 FROM (
+            SELECT pg_advisory_xact_lock(726282, CASE WHEN :workload = 'single' THEN 1 ELSE 2 END)
+            WHERE EXISTS (
+                SELECT FROM download_jobs WHERE status = 'queued' AND workload_type = :workload
+                    AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+            )
+        ) locked
+        """,
+        nativeQuery = true,
+    )
+    fun lockCappedPool(workload: String): Int?
 
     @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(CAST(:telegramUpdateId AS BIGINT))) AS locked", nativeQuery = true)
     fun lockTelegramUpdate(telegramUpdateId: Int): Int
 
-    @Query(
+    @NativeQuery(
         value = """
         WITH picked AS (
             SELECT queued.id FROM download_jobs queued
@@ -45,20 +66,25 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
               AND (NOT EXISTS (
                   SELECT 1 FROM source_limits limits WHERE limits.source_group = :sourceGroup
                     AND limits.platform = queued.platform AND limits.resume_at > now()
-              ) OR (queued.workload_type = 'single' AND EXISTS (
-                  SELECT 1 FROM download_jobs cached WHERE cached.status = 'completed'
+              ) OR (queued.workload_type = 'single' AND (
+                  SELECT TRUE FROM download_jobs cached WHERE cached.status = 'completed'
                     AND cached.workload_type = 'single' AND cached.telegram_file_id IS NOT NULL
                     AND cached.platform = queued.platform AND cached.cache_key = queued.cache_key
                     AND cached.output_type = queued.output_type AND cached.selected_format = queued.selected_format
+                  LIMIT 1
               )))
-              AND NOT EXISTS (
-                  SELECT 1 FROM download_jobs active
-                  WHERE active.status = 'processing'
-                    AND (active.telegram_user_id = queued.telegram_user_id OR (queued.subtitles AND active.subtitles)
-                      OR (queued.workload_type = 'single' AND active.workload_type = 'single'
-                        AND active.platform = queued.platform AND active.cache_key = queued.cache_key
-                        AND active.output_type = queued.output_type AND active.selected_format = queued.selected_format))
+              AND queued.telegram_user_id NOT IN (
+                  SELECT telegram_user_id FROM download_jobs WHERE status = 'processing'
               )
+              AND (NOT queued.subtitles OR NOT EXISTS (
+                  SELECT FROM download_jobs WHERE status = 'processing' AND subtitles
+              ))
+              AND (queued.workload_type <> 'single' OR NOT EXISTS (
+                  SELECT FROM download_jobs active
+                  WHERE active.status = 'processing' AND active.workload_type = 'single'
+                    AND active.platform = queued.platform AND active.output_type = queued.output_type
+                    AND active.cache_key = queued.cache_key AND active.selected_format = queued.selected_format
+              ))
             ORDER BY queued.created_at, queued.id
             FOR UPDATE OF queued SKIP LOCKED
             LIMIT 1
@@ -69,11 +95,19 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
             attempts = attempts + 1, next_attempt_at = NULL, started_at = now(), updated_at = now()
         FROM picked
         WHERE download_jobs.id = picked.id
-        RETURNING download_jobs.*
+        RETURNING download_jobs.*, EXISTS (
+            SELECT FROM (
+                SELECT id FROM download_jobs
+                WHERE status = 'queued' AND workload_type = :workload
+                  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+                ORDER BY created_at
+                LIMIT 2
+            ) due WHERE due.id <> download_jobs.id
+        ) AS has_more
     """,
-        nativeQuery = true,
+        sqlResultSetMapping = "DownloadClaim",
     )
-    fun claimNext(workload: String, worker: UUID, token: UUID, capacity: Int, sourceGroup: String): DownloadJobEntity?
+    fun claimNext(workload: String, worker: UUID, token: UUID, capacity: Int, sourceGroup: String): List<Array<Any>>
 
     @Query(
         value = """
@@ -147,8 +181,40 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     )
     fun recoverExpired(): Int
 
-    @Query("SELECT * FROM download_jobs WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp() FOR UPDATE", nativeQuery = true)
-    fun lockOwned(jobId: Long, token: UUID): DownloadJobEntity?
+    @Modifying
+    @Query(
+        value = """
+        UPDATE download_jobs SET updated_at = now(), playlist_results_json = CASE
+            WHEN playlist_results_json::jsonb @> jsonb_build_array(jsonb_build_object('position', CAST(:position AS integer)))
+                THEN playlist_results_json
+            ELSE CAST(playlist_results_json::jsonb || CAST(:result AS jsonb) AS text)
+        END
+        WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()
+        """,
+        nativeQuery = true,
+    )
+    fun appendPlaylistResult(jobId: Long, token: UUID, position: Int, result: String): Int
+
+    @Query(
+        value = """
+        SELECT playlist_results_json FROM download_jobs
+        WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()
+        FOR UPDATE
+        """,
+        nativeQuery = true,
+    )
+    fun lockPlaylistResults(jobId: Long, token: UUID): String?
+
+    @Modifying
+    @Query(
+        value = """
+        UPDATE download_jobs SET playlist_results_json = :results, updated_at = now(),
+            delivery_pending = delivery_pending AND NOT :confirmed
+        WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()
+        """,
+        nativeQuery = true,
+    )
+    fun replacePlaylistResults(jobId: Long, token: UUID, results: String, confirmed: Boolean): Int
 
     @Modifying
     @Query("UPDATE download_jobs SET delivery_pending = :pending WHERE id = :jobId AND status = 'processing' AND lease_token = :token AND lease_expires_at > clock_timestamp()", nativeQuery = true)
@@ -156,7 +222,7 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
 
     @Query(
         value = """
-        SELECT * FROM download_jobs
+        SELECT telegram_file_id FROM download_jobs
         WHERE cache_key = :cacheKey AND status = 'completed' AND telegram_file_id IS NOT NULL
           AND workload_type = 'single' AND platform = :platform AND output_type = :output
           AND selected_format = :format
@@ -164,7 +230,7 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
     """,
         nativeQuery = true,
     )
-    fun findCachedCompletedJob(cacheKey: String, platform: String, output: String, format: String): DownloadJobEntity?
+    fun findCachedReceipt(cacheKey: String, platform: String, output: String, format: String): String?
 
     @Query(
         value = """
@@ -180,22 +246,18 @@ interface DownloadJobRepository : JpaRepository<DownloadJobEntity, Long> {
 
     @Query(
         value = """
-        SELECT DISTINCT ON (entry->>'videoId') entry->>'videoId' AS identity, result->>'fileId' AS "fileId"
-        FROM download_jobs job
-        CROSS JOIN LATERAL jsonb_array_elements(job.playlist_entries_json::jsonb) entry
-        JOIN LATERAL jsonb_array_elements(job.playlist_results_json::jsonb) result
-          ON result->>'position' = entry->>'position'
-        WHERE job.status = 'completed' AND job.workload_type = 'playlist_audio'
-          AND job.platform = :platform AND job.playlist_delivery_mode = 'AUDIO_MESSAGES'
-          AND lower(coalesce(entry->>'platform', 'youtube')) = :platform
+        SELECT DISTINCT ON (f.video_id) f.video_id AS identity, f.file_id AS "fileId"
+        FROM playlist_audio_files f
+        JOIN download_jobs job ON job.id = f.job_id
+        WHERE queue_text_digest(f.video_id) = ANY (ARRAY(SELECT queue_text_digest(id) FROM unnest(CAST(:ids AS text[])) id))
+          AND f.video_id = ANY (CAST(:ids AS text[])) AND job.platform = :platform
           AND job.download_preset = :preset AND job.selected_format = :format
           AND job.download_extra_args::jsonb = CAST(:args AS jsonb)
-          AND entry->>'videoId' IN (:ids) AND result->>'fileId' IS NOT NULL
-        ORDER BY entry->>'videoId', job.completed_at DESC, job.id DESC, entry->>'position'
+        ORDER BY f.video_id, job.completed_at DESC, job.id DESC, f.position
         """,
         nativeQuery = true,
     )
-    fun findPlaylistFiles(platform: String, ids: Set<String>, preset: String, format: String, args: String): List<CachedFile>
+    fun findPlaylistFiles(platform: String, ids: Array<String>, preset: String, format: String, args: String): List<CachedFile>
 }
 
 interface CachedFile {

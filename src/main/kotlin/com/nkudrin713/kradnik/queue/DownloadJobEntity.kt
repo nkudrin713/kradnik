@@ -10,13 +10,16 @@ import com.nkudrin713.kradnik.localization.BotLanguageConverter
 import com.nkudrin713.kradnik.source.DownloadPlatform
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import jakarta.persistence.Column
+import jakarta.persistence.ColumnResult
 import jakarta.persistence.Convert
 import jakarta.persistence.Entity
+import jakarta.persistence.EntityResult
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
+import jakarta.persistence.SqlResultSetMapping
 import jakarta.persistence.Table
 import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.UpdateTimestamp
@@ -25,6 +28,11 @@ import java.time.Instant
 /** Persistent request and queue state. Audio metadata is local to one processing call; full-post text survives retries. */
 @Entity(name = "DownloadJob")
 @Table(name = "download_jobs")
+@SqlResultSetMapping(
+    name = "DownloadClaim",
+    entities = [EntityResult(entityClass = DownloadJobEntity::class)],
+    columns = [ColumnResult(name = "has_more", type = Boolean::class)],
+)
 class DownloadJobEntity(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

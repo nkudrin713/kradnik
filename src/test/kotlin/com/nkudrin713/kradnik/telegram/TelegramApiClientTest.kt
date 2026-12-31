@@ -1,5 +1,7 @@
 package com.nkudrin713.kradnik.telegram
 
+import com.nkudrin713.kradnik.queue.JobClaim
+import com.nkudrin713.kradnik.queue.JobStore
 import com.pengrad.telegrambot.TelegramBot
 import com.pengrad.telegrambot.model.ResponseParameters
 import com.pengrad.telegrambot.request.SendMessage
@@ -10,6 +12,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
@@ -88,6 +92,30 @@ class TelegramApiClientTest {
         testScheduler.runCurrent()
         job.cancelAndJoin()
         io.mockk.verify(exactly = 1) { call.cancel() }
+    }
+
+    @Test
+    fun sendRetriesOnlyExplicitRateLimitsAndRechecksOwnership() = runTest {
+        val claim = JobClaim(1, UUID.randomUUID())
+        val jobs = mockk<JobStore>()
+        val throttle = mockk<TelegramThrottle>(relaxed = true)
+        val sender = TelegramApiClient(bot, jobs, throttle)
+        every { jobs.delivery(claim, true) } returns true
+        val ok = mockk<SendResponse> { every { isOk } returns true }
+        val responses = ArrayDeque(listOf(failedResponse(429, "Retry"), ok, failedResponse(408, "Timeout"), failedResponse(503, "Unavailable")))
+        every { bot.execute(any<SendMessage>(), any()) } answers {
+            secondArg<com.pengrad.telegrambot.Callback<SendMessage, SendResponse>>().onResponse(firstArg(), responses.removeFirst())
+            mockk(relaxed = true)
+        }
+        withContext(claim) {
+            sender.executeIo(SendMessage(100, "text")) shouldBe ok
+            io.mockk.verify(exactly = 2) { jobs.delivery(claim, true) }
+            io.mockk.verify(exactly = 1) { throttle.pause(1) }
+            repeat(2) {
+                assertFailsWith<UnconfirmedDelivery> { sender.executeIo(SendMessage(100, "text")) }
+            }
+        }
+        io.mockk.verify(exactly = 4) { bot.execute(any<SendMessage>(), any()) }
     }
 
     private fun failedResponse(

@@ -45,7 +45,7 @@ class PlaylistQueueWorkerTest {
             polled.countDown()
             null
         }
-        every { jobs.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO) } returns job andThen null
+        every { jobs.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO) } returns ClaimedJob(job, hasMore = false) andThen null
         coEvery { executor.process(job) } coAnswers { processed.countDown() }
         val worker = DownloadQueueWorker(jobs, executor, ActiveDownloadRegistry(), cleaner, workers = 1, playlistWorkers = 1, pollDelayMs = 1)
         try {

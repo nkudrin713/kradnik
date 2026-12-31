@@ -27,13 +27,13 @@ class SourceThrottle(
 
     suspend fun <T> run(platform: DownloadPlatform, operation: suspend () -> T): T = withContext(Dispatchers.IO) {
         val token = UUID.randomUUID()
-        while (true) {
-            val wait = acquire(platform, token)
-            if (wait == 0L) break
-            delay(wait)
+        var admission = acquire(platform, token)
+        while (admission.waitMillis > 0) {
+            delay(admission.waitMillis)
+            admission = acquire(platform, token)
         }
         var limited = false
-        var success = false
+        var probeSucceeded = false
         try {
             coroutineScope {
                 val renewal = launch {
@@ -45,7 +45,7 @@ class SourceThrottle(
                     }
                 }
                 try {
-                    operation().also { success = true }
+                    operation().also { probeSucceeded = admission.probing }
                 } finally {
                     renewal.cancel()
                 }
@@ -55,14 +55,14 @@ class SourceThrottle(
             throw error
         } finally {
             withContext(NonCancellable) {
-                release(platform.dbValue, token, limited, success)
+                release(platform.dbValue, token, limited, probeSucceeded)
             }
         }
     }
 
     private data class State(val paused: Boolean, val probing: Boolean, val waitMillis: Long)
 
-    private fun acquire(platform: DownloadPlatform, token: UUID): Long = checkNotNull(
+    private fun acquire(platform: DownloadPlatform, token: UUID): State = checkNotNull(
         tx.execute {
             val key = platform.dbValue
             val (limit, spacing) = when (platform) {
@@ -82,18 +82,18 @@ class SourceThrottle(
                 key,
             )!!
             if (state.paused) throw DownloadFailure(DownloadFailureReason.SOURCE_RATE_LIMITED, "Source temporarily paused")
-            if (state.waitMillis > 0) return@execute state.waitMillis
+            if (state.waitMillis > 0) return@execute state
             jdbc.update("DELETE FROM source_permits WHERE source_group = ? AND platform = ? AND expires_at <= now()", group, key)
             val active = jdbc.queryForObject("SELECT count(*) FROM source_permits WHERE source_group = ? AND platform = ?", Int::class.java, group, key)!!
             val capacity = if (state.probing) 1 else limit
-            if (active >= capacity) return@execute 500L
+            if (active >= capacity) return@execute state.copy(waitMillis = 500)
             jdbc.update("INSERT INTO source_permits(token, source_group, platform, expires_at) VALUES (?, ?, ?, clock_timestamp() + interval '60 seconds')", token, group, key)
             jdbc.update("UPDATE source_limits SET next_start = clock_timestamp() + ? * interval '1 millisecond' WHERE source_group = ? AND platform = ?", spacing, group, key)
-            0L
+            state
         },
     )
 
-    private fun release(platform: String, token: UUID, limited: Boolean, success: Boolean) {
+    private fun release(platform: String, token: UUID, limited: Boolean, probeSucceeded: Boolean) {
         tx.executeWithoutResult {
             if (limited) {
                 jdbc.update(
@@ -106,8 +106,17 @@ class SourceThrottle(
                     group,
                     platform,
                 )
-            } else if (success) {
-                jdbc.update("UPDATE source_limits SET failures = 0 WHERE source_group = ? AND platform = ? AND failures > 0 AND resume_at <= clock_timestamp()", group, platform)
+            } else if (probeSucceeded) {
+                jdbc.update(
+                    """
+                    UPDATE source_limits SET failures = 0 WHERE source_group = ? AND platform = ?
+                      AND failures > 0 AND resume_at <= clock_timestamp()
+                      AND EXISTS (SELECT 1 FROM source_permits WHERE token = ? AND expires_at > clock_timestamp())
+                    """,
+                    group,
+                    platform,
+                    token,
+                )
             }
             jdbc.update("DELETE FROM source_permits WHERE token = ?", token)
         }

@@ -51,14 +51,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.hibernate.SessionFactory
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.postgresql.PGConnection
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.persistence.autoconfigure.EntityScan
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.data.jpa.repository.NativeQuery
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.TestPropertySource
@@ -68,10 +71,12 @@ import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
@@ -391,6 +396,34 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun playlistFilesFollowCompletionAndPreserveOrderingAcrossRepeatedTracks() {
+        val entries = listOf(2, 10).map { PlaylistAudioEntry(it, "clip", "url", "Title", 60) }
+        fun playlist(key: String) = job(key) { PlaylistPlan(source, cacheKey, entries) }.apply {
+            playlistResults = entries.map { PlaylistAudioResult(it.position, "$key-${it.position}") }
+        }
+        val older = persistJob(
+            playlist("older").apply {
+                status = DownloadJobStatus.COMPLETED
+                completedAt = Instant.EPOCH
+            },
+        )
+        val current = persistJob(playlist("current").apply { status = DownloadJobStatus.PROCESSING })
+        fun cached() = jobStore.findAudio(mapOf("clip" to null), current.spec.source)["clip"]
+
+        // The original JSON query sorted positions as text.
+        assertEquals("older-10", cached())
+        assertTrue(jobStore.complete(current.claim, "receipt"))
+        assertEquals("current-10", cached())
+        jdbcTemplate.update("UPDATE download_jobs SET completed_at = ? WHERE id = ?", Timestamp.from(Instant.EPOCH), current.id)
+        assertEquals("current-10", cached())
+        jdbcTemplate.update("UPDATE download_jobs SET playlist_delivery_mode = 'ZIP' WHERE id = ?", current.id)
+        assertEquals("older-10", cached())
+        repository.deleteById(older.id)
+        assertNull(cached())
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM playlist_audio_files", Int::class.java))
+    }
+
+    @Test
     fun audioCacheSharesTaggedTracksInBothDirectionsOnlyAtTheSelectedQuality() {
         val sources = testSourceRegistry()
         val base = requireNotNull(sources.resolve("https://youtu.be/clip").audio)
@@ -428,10 +461,10 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     fun completionPublishesOnlyTheActualAudioQuality() {
         val saved = persistJob(job("track:audio:128K") { copy(outputType = OutputType.AUDIO) }.apply { status = DownloadJobStatus.PROCESSING })
         assertTrue(jobStore.complete(saved.claim, "audio", "track:audio:64K"))
-        assertNull(repository.findCachedCompletedJob("track:audio:128K", "youtube", "audio", "format"))
-        assertEquals("audio", repository.findCachedCompletedJob("track:audio:64K", "youtube", "audio", "format")?.telegramFileId)
+        assertNull(repository.findCachedReceipt("track:audio:128K", "youtube", "audio", "format"))
+        assertEquals("audio", repository.findCachedReceipt("track:audio:64K", "youtube", "audio", "format"))
         assertTrue(!jobStore.complete(saved.claim, "late", "track:audio:128K"))
-        assertNull(repository.findCachedCompletedJob("track:audio:128K", "youtube", "audio", "format"))
+        assertNull(repository.findCachedReceipt("track:audio:128K", "youtube", "audio", "format"))
     }
 
     @Test
@@ -557,6 +590,9 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals("processing", queues.single { it.category == "playlist_audio" }.status)
         assertTrue(queues.all { it.oldest.isBefore(Instant.now().minusSeconds(2 * 86400)) })
         val outcomes = queries.outcomes()
+        assertTrue(outcomes.all { it.count > 0 })
+        assertEquals(setOf(60, 1440), outcomes.filter { it.category == "playlist_audio" }.map { it.minutes }.toSet())
+        assertEquals(listOf(1440), outcomes.filter { it.status == "completed" }.map { it.minutes })
         assertEquals(1L, outcomes.single { it.minutes == 15 && it.status == "failed" }.count)
         assertEquals(2L, outcomes.filter { it.minutes == 60 && it.status == "failed" }.sumOf { it.count })
         assertEquals(1L, outcomes.single { it.minutes == 1440 && it.status == "completed" }.count)
@@ -573,8 +609,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(1L, trend.sumOf { it.cancelled })
     }
 
-    @Test
-    fun adminPlansUsePartialIndexesWithHistoricalPayloads() {
+    private fun seedQueueWithHistory() {
         jdbcTemplate.execute(
             """
             INSERT INTO download_jobs (telegram_user_id, telegram_chat_id, original_url, normalized_url,
@@ -586,6 +621,26 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             """.trimIndent(),
         )
         jdbcTemplate.execute("ANALYZE download_jobs")
+    }
+
+    @Test
+    fun claimAndRefillHintAvoidScanningHistoricalJobs() {
+        seedQueueWithHistory()
+        val sql = DownloadJobRepository::class.java.methods.single { it.name == "claimNext" }.getAnnotation(NativeQuery::class.java).value
+        val params = mapOf("worker" to UUID.randomUUID(), "token" to UUID.randomUUID(), "workload" to "single", "capacity" to 0, "sourceGroup" to "default")
+        val plan = NamedParameterJdbcTemplate(jdbcTemplate).queryForList(
+            "EXPLAIN (ANALYZE, BUFFERS) $sql",
+            params,
+            String::class.java,
+        ).joinToString("\n")
+        println("Claim plan:\n$plan")
+        assertTrue("Seq Scan on download_jobs" !in plan, plan)
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM download_jobs WHERE status = 'processing'", Int::class.java))
+    }
+
+    @Test
+    fun adminPlansUsePartialIndexesWithHistoricalPayloads() {
+        seedQueueWithHistory()
         listOf(AdminQueries.QUEUES_SQL, AdminQueries.OUTCOMES_SQL).forEach { sql ->
             val plan = jdbcTemplate.queryForList("EXPLAIN (ANALYZE, BUFFERS) $sql", String::class.java).joinToString("\n")
             println("Admin aggregate plan:\n$plan")
@@ -808,12 +863,36 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             transactionTemplate.executeWithoutResult {
                 requireNotNull(repository.findForUpdate(first.id))
                 val claim = executor.submit(Callable { jobStore.claimNext(DownloadWorkloadType.SINGLE) })
-                assertEquals(second.id, claim.get(10, java.util.concurrent.TimeUnit.SECONDS)?.id)
+                val result = assertNotNull(claim.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals(second.id, result.job.id)
+                assertTrue(result.hasMore)
             }
-            assertEquals(first.id, jobStore.claimNext(DownloadWorkloadType.SINGLE)?.id)
+            val last = assertNotNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+            assertEquals(first.id, last.job.id)
+            assertEquals(false, last.hasMore)
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun skipsMixedConflictsAndKeepsTheRefillHintForBlockedJobs() {
+        persistJob(job("same", 1) { copy(subtitles = true) })
+        val owner = claimNextJob()
+        val queued = persistJobs(
+            listOf(
+                job("busy-user", 1),
+                job("subtitle", 2) { copy(subtitles = true) },
+                job("same", 3),
+                job("same", 4).apply { selectedFormat = "other" },
+            ),
+        )
+        val result = assertNotNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        assertEquals(queued.last().id, result.job.id)
+        assertTrue(result.hasMore)
+        assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        assertTrue(jobStore.complete(owner.claim, "receipt"))
+        assertEquals(queued.first().id, claimNextJob().id)
     }
 
     @Test
@@ -873,8 +952,8 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             },
         )
 
-        assertEquals(single.id, jobStore.claimNext(DownloadWorkloadType.SINGLE)?.id)
-        val claimedPlaylist = jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)
+        assertEquals(single.id, jobStore.claimNext(DownloadWorkloadType.SINGLE)?.job?.id)
+        val claimedPlaylist = jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)?.job
         assertEquals(playlist.id, claimedPlaylist?.id)
         assertEquals(DownloadWorkloadType.PLAYLIST_AUDIO, claimedPlaylist?.spec?.workloadType)
         assertEquals(PlaylistDeliveryMode.ZIP, claimedPlaylist?.playlistPlan()?.deliveryMode)
@@ -912,37 +991,39 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
-    fun persistsPlaylistResultWhileJobIsProcessing() {
-        val playlist = persistJob(
-            job("playlist-result") { PlaylistPlan(source = source, entries = emptyList(), cacheKey = cacheKey) },
-        )
-        val claimed = assertNotNull(jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO))
-        assertEquals(playlist.id, claimed.id)
-
-        assertEquals(
-            true,
-            jobStore.savePlaylistResult(
-                claimed.claim,
-                PlaylistAudioResult(position = 1, fileId = "audio-file"),
-            ),
-        )
-
-        assertEquals(
-            listOf(PlaylistAudioResult(position = 1, fileId = "audio-file")),
-            repository.findById(playlist.id).orElseThrow().playlistResults,
-        )
+    fun parallelPlaylistCheckpointsKeepTheFirstResultPerPositionWithoutLoadingJobs() {
+        persistJob(job("playlist-result") { PlaylistPlan(source, cacheKey, emptyList()) })
+        val claim = assertNotNull(jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)).job.claim
+        val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        val loads = statistics.entityLoadCount
+        val statements = statistics.prepareStatementCount
+        val results = (1..20).map { PlaylistAudioResult(it, "file-$it") }
+        Executors.newFixedThreadPool(4).use { pool ->
+            pool.invokeAll(results.map { result -> Callable { jobStore.savePlaylistResult(claim, result) } }).forEach { assertTrue(it.get()) }
+        }
+        assertTrue(jobStore.savePlaylistResult(claim, PlaylistAudioResult(1, "duplicate")))
+        assertEquals(21L, statistics.prepareStatementCount - statements)
+        assertEquals(loads, statistics.entityLoadCount)
+        assertEquals(results, repository.findById(claim.id).orElseThrow().playlistResults.sortedBy { it.position })
+        assertTrue(jobStore.delivery(claim, true))
+        val missing = assertFailsWith<org.springframework.dao.InvalidDataAccessApiUsageException> { jobStore.confirmPlaylistBatch(claim, setOf(21)) }
+        assertEquals("Missing staged playlist track", missing.cause?.message)
+        fun pending() = jdbcTemplate.queryForObject("SELECT delivery_pending FROM download_jobs WHERE id = ?", Boolean::class.java, claim.id)
+        assertEquals(true, pending())
+        assertTrue(jobStore.confirmPlaylistBatch(claim, setOf(1, 2)))
+        assertEquals(false, pending())
     }
 
     @Test
-    fun returnsLatestCompletedCachedJob() {
-        val older = persistJob(
+    fun returnsLatestCachedReceiptWithoutLoadingJobEntities() {
+        persistJob(
             job("shared-cache").apply {
                 status = DownloadJobStatus.COMPLETED
                 telegramFileId = "older-file"
                 completedAt = Instant.parse("2026-01-01T00:00:00Z")
             },
         )
-        val newer = persistJob(
+        persistJob(
             job("shared-cache").apply {
                 status = DownloadJobStatus.COMPLETED
                 telegramFileId = "newer-file"
@@ -950,13 +1031,137 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             },
         )
 
-        val cached = repository.findCachedCompletedJob("shared-cache", "youtube", "video", "format")
-        assertNull(repository.findCachedCompletedJob("shared-cache", "youtube", "video", "other-stream"))
-        assertNull(repository.findCachedCompletedJob("shared-cache", "youtube", "audio", "format"))
-        assertNull(repository.findCachedCompletedJob("shared-cache", "vk", "video", "format"))
+        val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        val loadedBefore = statistics.entityLoadCount
+        val cached = repository.findCachedReceipt("shared-cache", "youtube", "video", "format")
+        assertNull(repository.findCachedReceipt("shared-cache", "youtube", "video", "other-stream"))
+        assertNull(repository.findCachedReceipt("shared-cache", "youtube", "audio", "format"))
+        assertNull(repository.findCachedReceipt("shared-cache", "vk", "video", "format"))
 
-        assertEquals(newer.id, cached?.id)
-        assertNotEquals(older.id, cached?.id)
+        assertEquals("newer-file", cached)
+        assertEquals(loadedBefore, statistics.entityLoadCount)
+    }
+
+    private fun Connection.register(id: UUID) {
+        createStatement().use {
+            it.execute("SET application_name = 'kradnik-listener-$id'")
+            it.execute("LISTEN \"jobs_$id\"")
+            it.execute("LISTEN jobs_ready")
+        }
+    }
+
+    private fun Connection.events(): List<String> {
+        createStatement().use { it.execute("SELECT 1") }
+        return unwrap(PGConnection::class.java).notifications.orEmpty().map { it.parameter }
+    }
+
+    @Test
+    fun uncappedClaimsUseOneStatementAndCappedClaimsLockBeforeSelection() {
+        val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        fun claim(store: JobStore, statements: Long): ClaimedJob? {
+            val before = statistics.prepareStatementCount
+            val result = store.claimNext(DownloadWorkloadType.SINGLE)
+            assertEquals(statements, statistics.prepareStatementCount - before)
+            return result
+        }
+
+        val capped = JobStore(repository, singleCapacity = 2)
+        assertNull(claim(jobStore, 1))
+        assertNull(claim(capped, 1))
+        val (first, second, delayed) = persistJobs(listOf(job("first"), job("second", 2), job("later", 3)))
+        jdbcTemplate.update("UPDATE download_jobs SET next_attempt_at = now() + interval '1 hour' WHERE id = ?", delayed.id)
+        val one = assertNotNull(claim(jobStore, 1))
+        assertEquals(first.id, one.job.id)
+        assertTrue(one.hasMore)
+        val two = assertNotNull(claim(capped, 2))
+        assertEquals(second.id, two.job.id)
+        assertEquals(false, two.hasMore)
+        assertNull(claim(jobStore, 1))
+    }
+
+    @Test
+    fun onlyDueCappedPoolsTakeIndependentClaimLocks() {
+        fun held() = jdbcTemplate.queryForList(
+            """
+            SELECT objid::int FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'
+              AND classid = 726282 AND objsubid = 2 AND granted ORDER BY objid
+            """,
+            Int::class.java,
+        )
+
+        persistJob(job("queued"))
+        transactionTemplate.executeWithoutResult {
+            assertNull(repository.lockCappedPool("playlist_audio"))
+            assertTrue(held().isEmpty())
+            assertEquals(1, repository.lockCappedPool("single"))
+            assertEquals(listOf(1), held())
+            persistJob(job("playlist", 2) { PlaylistPlan(source = source, entries = emptyList(), cacheKey = cacheKey) })
+            assertEquals(1, repository.lockCappedPool("playlist_audio"))
+            assertEquals(listOf(1, 2), held())
+        }
+    }
+
+    @Test
+    fun batchInsertNotifiesEachReplicaOncePerDuePool() {
+        postgres.createConnection("").use { first ->
+            first.register(UUID.randomUUID())
+            postgres.createConnection("").use { second ->
+                second.register(UUID.randomUUID())
+                fun insert(delayPlaylists: Boolean) {
+                    jdbcTemplate.update(
+                        """
+                        INSERT INTO download_jobs (telegram_user_id, telegram_chat_id, original_url, normalized_url,
+                            cache_key, download_preset, selected_format, platform, status, workload_type, next_attempt_at)
+                        SELECT i, i, 'https://example.org', 'https://example.org', 'batch-' || i, 'preset', 'format',
+                            'youtube', 'queued', CASE WHEN i % 2 = 0 THEN 'single' ELSE 'playlist_audio' END,
+                            CASE WHEN ? AND i % 2 = 1 THEN now() + interval '1 hour' END
+                        FROM generate_series(1, 40) i
+                        """,
+                        delayPlaylists,
+                    )
+                }
+                insert(true)
+                assertEquals(listOf("single"), first.events())
+                assertEquals(listOf("single"), second.events())
+                insert(false)
+                assertEquals(listOf("playlist_audio", "single"), first.events().sorted())
+                assertEquals(listOf("playlist_audio", "single"), second.events().sorted())
+            }
+        }
+    }
+
+    @Test
+    fun sharedWakeupDoesNotBroadcastClaimsOrCancellations() {
+        postgres.createConnection("").use { first ->
+            first.register(jobStore.instanceId)
+            postgres.createConnection("").use { second ->
+                second.register(UUID.randomUUID())
+                val job = persistJob(job("one"))
+                assertEquals(listOf("single"), first.events())
+                assertEquals(listOf("single"), second.events())
+                assertEquals(job.id, claimNextJob().id)
+                assertTrue((first.events() + second.events()).isEmpty())
+                assertTrue(jobStore.cancelByUser(job.id, 1))
+                assertEquals(listOf("cancel:${job.id}"), first.events())
+                assertTrue(second.events().isEmpty())
+            }
+            persistJob(job("three", 3))
+            assertEquals(listOf("single"), first.events())
+        }
+    }
+
+    @Test
+    fun finishingSingleNotifiesBlockedPlaylistPool() {
+        postgres.createConnection("").use { listener ->
+            listener.register(jobStore.instanceId)
+            persistJob(job("one"))
+            val active = claimNextJob()
+            val queued = persistJob(job("two"))
+            jdbcTemplate.update("UPDATE download_jobs SET workload_type = 'playlist_audio' WHERE id = ?", queued.id)
+            listener.events()
+            assertTrue(jobStore.complete(active.claim, "cached"))
+            assertEquals(listOf("playlist_audio"), listener.events())
+        }
     }
 
     @Test
@@ -1011,6 +1216,22 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
     }
 
     @Test
+    fun successFromBeforeRateLimitCannotReplaceTheProbe() {
+        val platform = DownloadPlatform.YOUTUBE
+        val throttle = SourceThrottle(jdbcTemplate, transactionTemplate)
+        runBlocking {
+            throttle.run(platform) {
+                jdbcTemplate.update("UPDATE source_limits SET next_start = now()")
+                assertFailsWith<MediaHttpException> { throttle.run(platform) { throw MediaHttpException(429) } }
+                jdbcTemplate.update("UPDATE source_limits SET resume_at = now(), next_start = now()")
+            }
+            assertEquals(1, jdbcTemplate.queryForObject("SELECT failures FROM source_limits", Int::class.java))
+            throttle.run(platform) { true }
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT failures FROM source_limits", Int::class.java))
+        }
+    }
+
+    @Test
     fun separateInstancesSharePermitsAndCancellationReleasesCapacity() {
         val a = SourceThrottle(jdbcTemplate, transactionTemplate)
         val b = SourceThrottle(jdbcTemplate, transactionTemplate)
@@ -1044,6 +1265,29 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
             }
         }
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM source_permits", Int::class.java))
+    }
+
+    @Test
+    fun cooldownSkipsMismatchedFormatsAndAcceptsMultipleMatchingReceipts() {
+        jdbcTemplate.update(
+            "INSERT INTO source_limits(source_group, platform, resume_at) VALUES ('default', ?, now() + interval '1 hour')",
+            testSpec().platform.dbValue,
+        )
+        repeat(2) { index ->
+            persistJob(
+                job("shared").apply {
+                    status = DownloadJobStatus.COMPLETED
+                    telegramFileId = "receipt-$index"
+                },
+            )
+        }
+        val blocked = persistJob(job("shared", 2).apply { selectedFormat = "different" })
+        val cached = persistJob(job("shared", 3))
+        val claimed = claimNextJob()
+        assertEquals(cached.id, claimed.id)
+        assertTrue(jobStore.complete(claimed.claim, "reused"))
+        assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+        assertEquals(DownloadJobStatus.QUEUED, jobStore.statusOf(blocked.id))
     }
 
     @Test
@@ -1112,6 +1356,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         val replacement = claimNextJob()
         assertEquals(interrupted.id, replacement.id)
         assertNotEquals(interrupted.claim, replacement.claim)
+        kotlin.test.assertFalse(jobStore.delivery(interrupted.claim, true))
         kotlin.test.assertFalse(jobStore.complete(interrupted.claim, "late"))
         kotlin.test.assertFalse(jobStore.fail(interrupted.claim, "late"))
         kotlin.test.assertFalse(jobStore.savePlaylistResult(interrupted.claim, PlaylistAudioResult(1, "late")))
@@ -1119,7 +1364,7 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
     }
 
-    private fun claimNextJob(): DownloadJob = requireNotNull(jobStore.claimNext(DownloadWorkloadType.SINGLE))
+    private fun claimNextJob(): DownloadJob = requireNotNull(jobStore.claimNext(DownloadWorkloadType.SINGLE)).job
 
     @Test
     fun skipsQueuedJobsForAUserAlreadyProcessingAcrossWorkerPools() {
@@ -1131,13 +1376,70 @@ class DownloadJobRepositoryIntegrationTest @Autowired constructor(
         assertEquals(active.id, owner.id)
         assertEquals(1L, jobStore.queuePosition(blockedPlaylist.id))
         assertEquals(2L, jobStore.queuePosition(otherPlaylist.id))
-        assertEquals(otherPlaylist.id, jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)?.id)
+        assertEquals(otherPlaylist.id, jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)?.job?.id)
         assertNull(jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO))
 
         jobStore.complete(owner.claim, "file")
         val limited = JobStore(repository, playlistCapacity = 1)
-        assertNull(transactionTemplate.execute { limited.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO) })
-        assertEquals(blockedPlaylist.id, jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)?.id)
+        assertNull(limited.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO))
+        assertEquals(blockedPlaylist.id, jobStore.claimNext(DownloadWorkloadType.PLAYLIST_AUDIO)?.job?.id)
+    }
+
+    @Test
+    fun retriesUserConflictAfterRollback() = assertClaimRetry(job("first"), job("second"))
+
+    @Test
+    fun retriesSubtitleConflictAfterRollback() = assertClaimRetry(
+        job("first") { copy(subtitles = true) },
+        job("second", 2) { copy(subtitles = true) },
+    )
+
+    @Test
+    fun retriesDuplicateDownloadAfterRollback() = assertClaimRetry(job("same"), job("same", 2))
+
+    private fun assertClaimRetry(first: DownloadJobEntity, second: DownloadJobEntity) {
+        val (owner, blocked, available) = persistJobs(listOf(first, second, job("available", 3)))
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val pending = transactionTemplate.execute {
+                // Hide the new processing row from the competing statement until it reaches the unique index.
+                jdbcTemplate.update("UPDATE download_jobs SET status = 'processing' WHERE id = ?", owner.id)
+                val other = executor.submit(Callable { jobStore.claimNext(DownloadWorkloadType.SINGLE) })
+                val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+                val waiting = "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                while (jdbcTemplate.queryForObject(waiting, Boolean::class.java) != true) {
+                    check(!other.isDone && System.nanoTime() < deadline) { "Competing claim did not wait on the unique index" }
+                    Thread.sleep(10)
+                }
+                other
+            }
+            assertEquals(available.id, assertNotNull(pending).get(5, java.util.concurrent.TimeUnit.SECONDS)?.job?.id)
+            assertEquals(DownloadJobStatus.QUEUED, jobStore.statusOf(blocked.id))
+            assertEquals(0, repository.findById(blocked.id).orElseThrow().attempts)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun concurrentClaimsRespectTheConfiguredPoolCapacity() {
+        persistJobs((1L..4L).map { job("capped-$it", it) })
+        val limited = JobStore(repository, singleCapacity = 2)
+        val barrier = java.util.concurrent.CyclicBarrier(4)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val claims = List(4) {
+                pool.submit(
+                    Callable {
+                        barrier.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        limited.claimNext(DownloadWorkloadType.SINGLE)
+                    },
+                )
+            }
+            assertEquals(2, claims.count { it.get(10, java.util.concurrent.TimeUnit.SECONDS) != null })
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test

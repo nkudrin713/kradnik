@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
+import java.util.concurrent.ScheduledExecutorService
 
 /** N long-lived loops: each claims only when free, so waiting jobs remain in PostgreSQL. */
 @Component
@@ -22,9 +23,9 @@ class DownloadQueueWorker(
     private val executor: JobExecutor,
     private val activeDownloads: ActiveDownloadRegistry,
     private val workDirCleaner: WorkDirCleaner,
-    @Value($$"${download.workers:3}") private val workers: Int,
-    @Value($$"${download.playlist-workers:1}") private val playlistWorkers: Int,
-    @Value($$"${download.worker-delay-ms:15000}") pollDelayMs: Long = 15000,
+    @Value($$"${download.workers:3}") internal val workers: Int,
+    @Value($$"${download.playlist-workers:1}") internal val playlistWorkers: Int,
+    @Value($$"${download.worker-delay-ms:15000}") internal val pollDelayMs: Long = 15000,
     runtime: BotTelemetry = BotTelemetry.NONE,
     @Value("\${download.drain-ms:0}") private val drainMs: Long = 0,
 ) {
@@ -52,9 +53,11 @@ class DownloadQueueWorker(
         }
     }
 
-    fun signal(workload: String? = null) {
-        if (workload == null || workload == DownloadWorkloadType.SINGLE.dbValue) singles.signal()
-        if (workload == null || workload == DownloadWorkloadType.PLAYLIST_AUDIO.dbValue) playlists.signal()
+    internal fun signal(workload: String, scheduler: ScheduledExecutorService? = null) {
+        when (workload) {
+            DownloadWorkloadType.SINGLE.dbValue -> singles.signal(scheduler)
+            DownloadWorkloadType.PLAYLIST_AUDIO.dbValue -> playlists.signal(scheduler)
+        }
     }
 
     @PreDestroy

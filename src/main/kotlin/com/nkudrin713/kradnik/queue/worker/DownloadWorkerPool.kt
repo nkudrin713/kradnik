@@ -8,8 +8,12 @@ import com.nkudrin713.kradnik.queue.DownloadJob
 import com.nkudrin713.kradnik.queue.JobStore
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 
 /** Executes claimed jobs without prefetch; queue owners perform recovery before starting the pool. */
 internal class DownloadWorkerPool(
@@ -22,13 +26,39 @@ internal class DownloadWorkerPool(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val executor = Executors.newFixedThreadPool(workers.coerceAtLeast(1)) { task -> Thread(task, "$category-worker") }
 
-    private val wake = java.util.concurrent.Semaphore(0)
+    // One pending wakeup per pool. Only a free slot can take it and claim a job.
+    private val wake = ArrayBlockingQueue<Unit>(1)
 
-    fun signal() {
-        if (wake.availablePermits() == 0) wake.release()
+    private val signals = AtomicLong()
+    private var pending: Any? = null
+
+    @Synchronized
+    fun signal(scheduler: ScheduledExecutorService?) {
+        if (workers == 0 || executor.isShutdown) return
+        signals.incrementAndGet()
+        if (scheduler == null) {
+            refill()
+        } else if (pending == null && wake.isEmpty()) {
+            // Only shared notifications compete across replicas. A local refill supersedes the timer.
+            val ticket = Any()
+            pending = ticket
+            scheduler.schedule({
+                synchronized(this) {
+                    if (pending === ticket) refill()
+                }
+            }, Random.nextLong(16), TimeUnit.MILLISECONDS)
+        }
+    }
+
+    @Synchronized
+    private fun refill() {
+        pending = null
+        wake.offer(Unit)
     }
 
     fun start(jobs: JobStore, workload: DownloadWorkloadType, process: suspend (DownloadJob) -> Unit) {
+        if (workers == 0) return
+        refill()
         repeat(workers) { index ->
             val id = "$category-${index + 1}"
             runtime.register(id, category)
@@ -41,20 +71,21 @@ internal class DownloadWorkerPool(
             while (!executor.isShutdown && !Thread.currentThread().isInterrupted) {
                 try {
                     runtime.state(id, "IDLE")
-                    val job = jobs.claimNext(workload)
-                    if (job == null) {
-                        wake.tryAcquire(pollDelayMs + kotlin.random.Random.nextLong(pollDelayMs / 10 + 1), TimeUnit.MILLISECONDS)
-                    } else {
-                        signal()
-                        logger.info("JOB[{}] claimed attempt={} pool={}", job.id, job.attempt, id)
-                        runtime.busy(id, job.id, job.spec.platform.name)
-                        try {
-                            runBlocking(job.claim) {
-                                activeDownloads.run(job.claim) { process(job) }
-                            }
-                        } finally {
-                            runtime.state(id, "IDLE")
+                    wake.take()
+                    if (executor.isShutdown) return
+                    val generation = signals.get()
+                    val (job, hasMore) = jobs.claimNext(workload) ?: continue
+                    if (hasMore) refill()
+                    logger.info("JOB[{}] claimed attempt={} pool={}", job.id, job.attempt, id)
+                    runtime.busy(id, job.id, job.spec.platform.name)
+                    try {
+                        runBlocking(job.claim) {
+                            activeDownloads.run(job.claim) { process(job) }
                         }
+                    } finally {
+                        // A new signal may already have been consumed while this job blocked its user.
+                        if (hasMore || signals.get() != generation) refill()
+                        runtime.state(id, "IDLE")
                     }
                 } catch (error: InterruptedException) {
                     Thread.currentThread().interrupt()
@@ -65,6 +96,7 @@ internal class DownloadWorkerPool(
                     logger.error("{} worker iteration failed", category, error)
                     try {
                         Thread.sleep(pollDelayMs)
+                        refill()
                     } catch (interrupted: InterruptedException) {
                         Thread.currentThread().interrupt()
                         return
@@ -78,7 +110,6 @@ internal class DownloadWorkerPool(
 
     fun drain() {
         executor.shutdown()
-        wake.release(workers)
     }
 
     fun interrupt() {

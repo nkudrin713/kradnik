@@ -26,7 +26,7 @@ class AdminUserStatisticsIntegrationTest {
         val source = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         Flyway.configure().dataSource(source).load().migrate()
         jdbc = JdbcTemplate(source)
-        jdbc.execute("TRUNCATE user_activity_days, download_jobs")
+        jdbc.execute("TRUNCATE user_activity_days, playlist_audio_files, download_jobs")
     }
 
     @Test

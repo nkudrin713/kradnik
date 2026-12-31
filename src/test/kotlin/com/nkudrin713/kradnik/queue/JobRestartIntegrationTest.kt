@@ -59,7 +59,7 @@ class JobRestartIntegrationTest {
         openContext().use { context ->
             val menu = context.getBean(DownloadChoiceSessionRepository::class.java).findById(session.token).orElseThrow()
             assertEquals(options, menu.options)
-            val job = assertNotNull(context.getBean(JobStore::class.java).claimNext(DownloadWorkloadType.SINGLE))
+            val job = assertNotNull(context.getBean(JobStore::class.java).claimNext(DownloadWorkloadType.SINGLE)).job
             assertEquals(id, job.id)
             assertEquals(plan, job.spec)
             assertEquals("legacy:96", job.spec.cacheKey)

@@ -130,6 +130,25 @@ def link(name, release):
     tmp.replace(name)
 
 
+def prepare_migration(pg, current, schema):
+    def check_idle():
+        require(recovery.query(pg, "SELECT count(*) FROM download_jobs WHERE status='processing'") == "0",
+                "Processing jobs remain. Reconcile before migration.")
+
+    check_idle()
+    running = current.compose("ps", "--status", "running", "-q", "app", "worker", capture=True).split() if current else []
+    try:
+        if current:
+            current.compose("stop", "app", "worker")
+            check_idle()  # A worker may have claimed a job between the first check and SIGTERM.
+        recovery.verify(recovery.backup(pg, current))
+    except (OSError, ValueError, sp.CalledProcessError):
+        # No target process has started yet. Preserve temporary scaling and the old configuration.
+        if running and current.schema == schema and recovery.schema(pg) == schema:
+            sp.run(["docker", "start", *running], check=True)
+        raise
+
+
 def deploy(target, current, rollback):
     pg = target.preflight()
     schema = recovery.schema(pg)
@@ -142,11 +161,7 @@ def deploy(target, current, rollback):
     if sp.run(["docker", "image", "inspect", target.image], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode:
         sp.run(["docker", "pull", target.image], check=True)
     if schema < target.schema or not current:
-        if current:
-            current.compose("stop", "app", "worker")
-        require(recovery.query(pg, "SELECT count(*) FROM download_jobs WHERE status='processing'") == "0",
-                "Processing jobs remain. Reconcile before migration.")
-        recovery.verify(recovery.backup(pg, current))
+        prepare_migration(pg, current, schema)
     try:
         target.apply(pg)
     except (sp.CalledProcessError, ValueError):

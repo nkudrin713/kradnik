@@ -90,3 +90,67 @@ class DeploymentTest(unittest.TestCase):
             manifest.write("POSTGRES_PASSWORD=unexpected\n")
         with self.assertRaisesRegex(ValueError, "Invalid"):
             deploy.configuration(self.folder)
+
+
+class MigrationTest(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import Mock
+        self.current = Mock(schema=44)
+        self.current.compose.return_value = "bot\nworker\n"
+        self.target = Mock(schema=45)
+        self.target.preflight.return_value = "postgres"
+        self.target.compose.return_value = ""
+        recovery = patch("deploy.recovery")
+        self.db = recovery.start()
+        self.addCleanup(recovery.stop)
+        self.db.schema.return_value = 44
+        self.db.query.return_value = "0"
+        docker = patch("deploy.sp.run")
+        self.run = docker.start()
+        self.addCleanup(docker.stop)
+        self.run.return_value.returncode = 0
+
+    def test_busy_queue_does_not_stop_services(self):
+        self.db.query.return_value = "1"
+        with self.assertRaisesRegex(ValueError, "Processing jobs"):
+            deploy.deploy(self.target, self.current, False)
+        self.current.compose.assert_not_called()
+        self.target.apply.assert_not_called()
+
+    def test_failed_drill_restarts_only_previously_running_containers(self):
+        self.db.verify.side_effect = ValueError("bad dump")
+        with self.assertRaisesRegex(ValueError, "bad dump"):
+            deploy.deploy(self.target, self.current, False)
+        self.run.assert_called_with(["docker", "start", "bot", "worker"], check=True)
+        self.target.apply.assert_not_called()
+
+    def test_job_claimed_during_shutdown_prevents_migration(self):
+        self.db.query.side_effect = ["0", "1"]
+        with self.assertRaisesRegex(ValueError, "Processing jobs"):
+            deploy.deploy(self.target, self.current, False)
+        self.run.assert_called_with(["docker", "start", "bot", "worker"], check=True)
+        self.db.backup.assert_not_called()
+
+    def test_first_deployment_never_restarts_legacy_app(self):
+        self.db.schema.return_value = 42
+        self.db.verify.side_effect = ValueError("bad dump")
+        with self.assertRaisesRegex(ValueError, "bad dump"):
+            deploy.deploy(self.target, None, False)
+        self.assertEqual(self.run.call_count, 1)
+        self.target.apply.assert_not_called()
+
+    def test_migration_failure_never_restarts_previous_version(self):
+        self.target.apply.side_effect = ValueError("health check failed")
+        with self.assertRaisesRegex(ValueError, "health check failed"):
+            deploy.deploy(self.target, self.current, False)
+        self.target.compose.assert_called_once_with("stop", "app", "worker")
+        self.current.apply.assert_not_called()
+        self.assertEqual(self.run.call_count, 1)
+
+    def test_failed_compatible_update_reapplies_previous_version(self):
+        self.target.schema = 44
+        self.target.apply.side_effect = ValueError("health check failed")
+        with self.assertRaisesRegex(ValueError, "health check failed"):
+            deploy.deploy(self.target, self.current, False)
+        self.current.apply.assert_called_once_with("postgres")
+        self.db.backup.assert_not_called()

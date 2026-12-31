@@ -31,12 +31,17 @@ class AdminSnapshots(
     private var jobTrendFailed = false
     private var allTimeTrendsFailed = false
     private var historyFailed = false
-    private var lastSlowCollection: Instant = Instant.MIN
+    private var lastQueueCollection = Instant.MIN
+    private var lastAggregateCollection = Instant.MIN
+    private var lastMaintenance = Instant.MIN
     private var lastUserCollection: Instant = Instant.MIN
     private var lastJobTrendCollection: Instant = Instant.MIN
     private var lastAllTimeCollection: Instant = Instant.MIN
     private var lastAllTimeTrendCollection: Instant = Instant.MIN
     private var lastPrune: Instant = Instant.MIN
+
+    @Volatile
+    private var lastRequest = Instant.MIN
 
     @Volatile
     private var current = DashboardSnapshot(clock.instant(), runtime.snapshot(), version = version)
@@ -46,27 +51,37 @@ class AdminSnapshots(
         executor.scheduleWithFixedDelay(::collect, 0, 2, TimeUnit.SECONDS)
     }
 
-    fun snapshot(): DashboardSnapshot = current
+    fun snapshot(): DashboardSnapshot {
+        lastRequest = clock.instant()
+        return current
+    }
 
     internal fun collect() {
         val now = clock.instant()
-        var next = current.copy(generatedAt = now, runtime = runtime.snapshot())
-        try {
-            next = cluster?.merge(next) ?: next
-            next = next.copy(queues = queries.queues(), queuesUpdatedAt = clock.instant(), queuesAvailable = true)
-            queuesFailed = false
-        } catch (error: Exception) {
-            if (!queuesFailed) logger.warn("Admin queue snapshot unavailable", error)
-            queuesFailed = true
-            next = next.copy(queuesAvailable = false)
+        var next = current.copy(generatedAt = now)
+        val active = now.isBefore(lastRequest.plusSeconds(15))
+        val refreshAggregates = !now.isBefore(lastAggregateCollection.plusSeconds(if (active) 10 else 60))
+        if (refreshAggregates && cluster != null) statistics?.refresh(true)
+        if (active || !now.isBefore(lastQueueCollection.plusSeconds(10))) {
+            lastQueueCollection = now
+            next = next.copy(runtime = runtime.snapshot())
+            try {
+                next = cluster?.merge(next) ?: next
+                next = next.copy(queues = queries.queues(), queuesUpdatedAt = clock.instant(), queuesAvailable = true)
+                queuesFailed = false
+            } catch (error: Exception) {
+                if (!queuesFailed) logger.warn("Admin queue snapshot unavailable", error)
+                queuesFailed = true
+                next = next.copy(queuesAvailable = false)
+            }
+            if (next.queuesAvailable) {
+                val point = HistoryPoint(now, next.queues.filter { it.status == "queued" }.sumOf { it.count }, next.queues.filter { it.status == "processing" }.sumOf { it.count })
+                history[now.epochSecond / 60] = point
+                pendingHistory[now.epochSecond / 60] = point
+            }
         }
-        if (next.queuesAvailable) {
-            val point = HistoryPoint(now, next.queues.filter { it.status == "queued" }.sumOf { it.count }, next.queues.filter { it.status == "processing" }.sumOf { it.count })
-            history[now.epochSecond / 60] = point
-            pendingHistory[now.epochSecond / 60] = point
-        }
-        if (lastSlowCollection == Instant.MIN || !now.isBefore(lastSlowCollection.plusSeconds(10))) {
-            lastSlowCollection = now
+        if (refreshAggregates) {
+            lastAggregateCollection = now
             try {
                 next = next.copy(outcomes = queries.outcomes(), outcomesUpdatedAt = clock.instant(), outcomesAvailable = true)
                 outcomesFailed = false
@@ -75,8 +90,10 @@ class AdminSnapshots(
                 outcomesFailed = true
                 next = next.copy(outcomesAvailable = false)
             }
+        }
+        if (!now.isBefore(lastMaintenance.plusSeconds(10))) {
+            lastMaintenance = now
             statistics?.flush()
-            if (cluster != null) statistics?.refresh(true)
             try {
                 if (!historyLoaded && store != null) {
                     store.history().forEach { history.putIfAbsent(it.at.epochSecond / 60, it) }

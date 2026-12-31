@@ -66,14 +66,33 @@ class AdminStatistics(
     @Synchronized
     fun snapshot(): List<RuntimeErrors> {
         val minute = clock.instant().epochSecond / 60
-        return listOf(15, 60, 1440).map { window ->
-            val counts = LongArray(RuntimeError.entries.size)
-            previous.filter { it.minute in (minute - window + 1)..minute }.forEach { row -> counts[row.kind.ordinal] += row.count }
-            buckets.filter { it.minute in (minute - window + 1)..minute }.forEach { bucket ->
-                bucket.counts.forEachIndexed { index, value -> counts[index] += value }
-            }
-            RuntimeErrors(window, RuntimeError.entries.associate { it.name to counts[it.ordinal] })
+        val quarterHour = LongArray(RuntimeError.entries.size)
+        val hour = LongArray(RuntimeError.entries.size)
+        val day = LongArray(RuntimeError.entries.size)
+
+        // Count each minute once, then fold the shorter intervals into the longer ones.
+        fun band(at: Long): LongArray? = when {
+            at > minute || at <= minute - 1440 -> null
+            at > minute - 15 -> quarterHour
+            at > minute - 60 -> hour
+            else -> day
         }
+
+        for (row in previous) {
+            val counts = band(row.minute) ?: continue
+            counts[row.kind.ordinal] += row.count
+        }
+        for (bucket in buckets) {
+            val counts = band(bucket.minute) ?: continue
+            bucket.counts.forEachIndexed { index, value -> counts[index] += value }
+        }
+        for (index in hour.indices) {
+            hour[index] += quarterHour[index]
+            day[index] += hour[index]
+        }
+
+        fun view(window: Int, counts: LongArray) = RuntimeErrors(window, RuntimeError.entries.associate { it.name to counts[it.ordinal] })
+        return listOf(view(15, quarterHour), view(60, hour), view(1440, day))
     }
 
     fun health(): StatisticsHealth = health.copy(restored = restored)

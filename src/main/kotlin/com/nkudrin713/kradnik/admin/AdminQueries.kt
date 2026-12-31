@@ -11,9 +11,15 @@ class AdminQueries(private val jdbc: JdbcTemplate) {
         QUEUES_SQL,
     ) { rs, _ -> QueueView(rs.getString("workload_type"), rs.getString("status"), rs.getLong("jobs"), rs.getTimestamp("oldest").toInstant()) }
 
-    fun outcomes(): List<OutcomeView> = jdbc.query(
-        OUTCOMES_SQL,
-    ) { rs, _ -> OutcomeView(rs.getInt("minutes"), rs.getString("workload_type"), rs.getString("status"), rs.getLong("jobs")) }
+    fun outcomes(): List<OutcomeView> = jdbc.query(OUTCOMES_SQL) { rs, _ ->
+        val category = rs.getString("workload_type")
+        val status = rs.getString("status")
+        listOf(
+            OutcomeView(15, category, status, rs.getLong("last_15m")),
+            OutcomeView(60, category, status, rs.getLong("last_hour")),
+            OutcomeView(1440, category, status, rs.getLong("last_day")),
+        ).filter { it.count > 0 }
+    }.flatten()
 
     fun allTimeOutcomes(): List<AllTimeOutcome> = jdbc.query(ALL_TIME_OUTCOMES_SQL) { rs, _ ->
         AllTimeOutcome(rs.getString("status"), rs.getLong("jobs"))
@@ -58,13 +64,14 @@ class AdminQueries(private val jdbc: JdbcTemplate) {
         GROUP BY workload_type, status
         """.trimIndent()
         val OUTCOMES_SQL = """
-        SELECT w.minutes, j.workload_type, j.status, count(*) AS jobs
-        FROM download_jobs j
-        CROSS JOIN (VALUES (15), (60), (1440)) AS w(minutes)
-        WHERE j.completed_at >= now() - interval '24 hours'
-          AND j.completed_at >= now() - w.minutes * interval '1 minute'
-          AND j.status IN ('completed', 'failed', 'cancelled_by_user')
-        GROUP BY w.minutes, j.workload_type, j.status
+        SELECT workload_type, status,
+               count(*) FILTER (WHERE completed_at >= now() - interval '15 minutes') AS last_15m,
+               count(*) FILTER (WHERE completed_at >= now() - interval '1 hour') AS last_hour,
+               count(*) AS last_day
+        FROM download_jobs
+        WHERE completed_at >= now() - interval '24 hours'
+          AND status IN ('completed', 'failed', 'cancelled_by_user')
+        GROUP BY workload_type, status
         """.trimIndent()
         val ALL_TIME_OUTCOMES_SQL = """
         SELECT status, count(*) AS jobs

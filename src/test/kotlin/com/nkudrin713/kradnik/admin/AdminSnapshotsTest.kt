@@ -10,6 +10,82 @@ import kotlin.test.assertTrue
 
 class AdminSnapshotsTest {
     @Test
+    fun queueAndClusterReadsFollowDashboardActivityWithoutResamplingCachedData() {
+        val clock = AdminTestClock()
+        val queries = mockk<AdminQueries>(relaxed = true)
+        val cluster = mockk<ClusterSnapshots>()
+        val remote = WorkerView("remote", "download", "IDLE")
+        every { cluster.merge(any()) } answers {
+            val local = firstArg<DashboardSnapshot>()
+            local.copy(runtime = local.runtime.copy(workers = local.runtime.workers + remote))
+        }
+        val snapshots = AdminSnapshots(queries, AdminRuntime(true, clock), clock, cluster = cluster)
+        fun tick(seconds: Long) {
+            clock.advance(seconds)
+            snapshots.collect()
+        }
+
+        snapshots.collect()
+        tick(8)
+        verify(exactly = 1) { queries.queues() }
+        tick(2)
+        val sample = clock.instant()
+        tick(2)
+        val cached = snapshots.snapshot()
+        assertEquals(sample, cached.queuesUpdatedAt)
+        assertEquals(sample, cached.history.single().at)
+        assertTrue(remote in cached.runtime.workers)
+        verify(exactly = 2) { cluster.merge(any()) }
+        verify(exactly = 2) { queries.queues() }
+
+        tick(2)
+        tick(12)
+        tick(2)
+        verify(exactly = 4) { queries.queues() }
+        tick(8)
+        verify(exactly = 5) { queries.queues() }
+        verify(exactly = 5) { cluster.merge(any()) }
+        verify(exactly = 3) { queries.outcomes() }
+    }
+
+    @Test
+    fun idleAggregatesRefreshEveryMinuteWhilePersistenceKeepsItsOwnSchedule() {
+        val clock = AdminTestClock()
+        val queries = mockk<AdminQueries>(relaxed = true)
+        val store = mockk<AdminStatisticsStore>(relaxed = true)
+        val statistics = mockk<AdminStatistics>(relaxed = true)
+        val cluster = mockk<ClusterSnapshots>()
+        every { cluster.merge(any()) } answers { firstArg() }
+        val snapshots = AdminSnapshots(queries, AdminRuntime(true, clock), clock, statistics, store, cluster = cluster)
+        fun advance(seconds: Long) {
+            clock.advance(seconds)
+            snapshots.collect()
+        }
+
+        snapshots.collect()
+        repeat(5) { advance(10) }
+        verify(exactly = 1) { queries.outcomes() }
+        verify(exactly = 1) { statistics.refresh(true) }
+        verify(exactly = 6) { statistics.flush() }
+        verify(exactly = 6) { store.saveHistory(any()) }
+        advance(10)
+        verify(exactly = 2) { queries.outcomes() }
+        verify(exactly = 2) { statistics.refresh(true) }
+        advance(20)
+        snapshots.snapshot()
+        verify(exactly = 2) { queries.outcomes() }
+        advance(2)
+        verify(exactly = 3) { queries.outcomes() }
+        advance(8)
+        verify(exactly = 3) { queries.outcomes() }
+        advance(2)
+        verify(exactly = 4) { queries.outcomes() }
+        advance(10)
+        verify(exactly = 4) { queries.outcomes() }
+        verify(exactly = 4) { statistics.refresh(true) }
+    }
+
+    @Test
     fun requestsShareSnapshotAndFailureRetainsLastSuccessfulDatabaseData() {
         val clock = AdminTestClock()
         val queries = mockk<AdminQueries>()

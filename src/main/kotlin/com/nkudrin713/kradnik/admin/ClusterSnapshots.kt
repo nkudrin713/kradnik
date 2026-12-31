@@ -31,17 +31,19 @@ class ClusterSnapshots(
         if (!env.getProperty("download.worker.enabled", Boolean::class.java, true)) return
         val workers = runtime.snapshot().workers.map { Slot(it.copy(since = null), it.since?.toEpochMilli()) }
         val vm = Runtime.getRuntime()
-        jdbc.update(
-            """INSERT INTO worker_instances(instance_id, role, version, listening, heap_bytes, snapshot) VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT(instance_id) DO UPDATE SET heartbeat = now(), listening = excluded.listening,
-               heap_bytes = excluded.heap_bytes, snapshot = excluded.snapshot""",
-            jobs.instanceId,
-            role,
-            version,
-            cluster.listening,
-            vm.totalMemory() - vm.freeMemory(),
-            mapper.writeValueAsString(workers),
-        )
+        cluster.databaseActivity.record {
+            jdbc.update(
+                """INSERT INTO worker_instances(instance_id, role, version, listening, heap_bytes, snapshot) VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(instance_id) DO UPDATE SET heartbeat = now(), listening = excluded.listening,
+                   heap_bytes = excluded.heap_bytes, snapshot = excluded.snapshot""",
+                jobs.instanceId,
+                role,
+                version,
+                cluster.listening,
+                vm.totalMemory() - vm.freeMemory(),
+                mapper.writeValueAsString(workers),
+            )
+        }
         if (role == "WORKER") statistics.flush()
     }
 

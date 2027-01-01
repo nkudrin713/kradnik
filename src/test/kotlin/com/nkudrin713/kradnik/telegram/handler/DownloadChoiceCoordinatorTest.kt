@@ -17,6 +17,7 @@ import com.nkudrin713.kradnik.localization.Messages
 import com.nkudrin713.kradnik.source.DownloadPlatform
 import com.nkudrin713.kradnik.source.PlatformDisabledException
 import com.nkudrin713.kradnik.telegram.MessageAddress
+import com.nkudrin713.kradnik.telegram.sender.TelegramDownloadStatus
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.nkudrin713.kradnik.telegram.telegramMessages
 import io.mockk.coEvery
@@ -49,12 +50,15 @@ class DownloadChoiceCoordinatorTest {
         val address = MessageAddress.Chat(1, 5)
         val session = DownloadChoiceSession(options = plan.options, language = BotLanguage.RU)
         coEvery { planner.plan(any(), any()) } returns plan
+        every { sender.sendStatus(1, TelegramDownloadStatus.QUEUED, BotLanguage.RU, 4) } returns 5
         every { sessions.enqueueAutomatic(any(), video, true) } returns mockk()
         every { sessions.create(any(), plan) } returns session
         try {
-            coordinator.prepareAsync(command, address)
+            coordinator.prepare(command)
+            verify(timeout = 5000) { starter.showQueuedStatus(any()) }
+            verify(exactly = 1) { sender.sendStatus(1, TelegramDownloadStatus.QUEUED, BotLanguage.RU, 4) }
+            verify(exactly = 0) { sender.sendStatus(any(), TelegramDownloadStatus.ANALYZING, any(), any()) }
             verify { sessions.enqueueAutomatic(match { it.address == address && it.telegramUpdateId == 3 }, video, true) }
-            verify { starter.showQueuedStatus(any()) }
             verify(exactly = 0) { sessions.create(any(), any()) }
             coordinator.prepareAsync(command.copy(mode = DownloadMode.AUDIO), address)
             verify { sender.editDownloadChoice(address, session.token, plan.mediaInfo, plan.options, BotLanguage.RU, true, true) }
@@ -157,7 +161,7 @@ class DownloadChoiceCoordinatorTest {
                 stopped.countDown()
             }
         }
-        every { sender.sendStatus(any(), any(), any(), any()) } answers {
+        every { sender.sendStatus(any(), TelegramDownloadStatus.ANALYZING, any(), any()) } answers {
             assertTrue(started.await(5, TimeUnit.SECONDS))
             error("Unable to publish")
         }

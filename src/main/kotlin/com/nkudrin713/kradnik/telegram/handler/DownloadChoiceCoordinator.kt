@@ -125,7 +125,11 @@ class DownloadChoiceCoordinator(
             chatId = command.telegramChatId,
             messageId = telegramSender.sendStatus(
                 chatId = command.telegramChatId,
-                status = TelegramDownloadStatus.ANALYZING,
+                status = if (command.mode != DownloadMode.ASK && command.telegramChatId == command.telegramUserId) {
+                    TelegramDownloadStatus.QUEUED
+                } else {
+                    TelegramDownloadStatus.ANALYZING
+                },
                 language = command.language,
                 replyToMessageId = command.telegramRequestMessageId,
             ),

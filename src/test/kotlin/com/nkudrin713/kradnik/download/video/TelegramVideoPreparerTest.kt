@@ -204,7 +204,11 @@ class TelegramVideoPreparerTest {
         assertEquals(1, downloads)
         assertEquals(2, commands.size)
         commands.forEach {
-            assertEquals("150", it.args[it.args.indexOf("-l") + 1])
+            assertEquals("175", it.args[it.args.indexOf("-l") + 1])
+            assertEquals("2", it.args[it.args.indexOf("-threads") + 1])
+            assertEquals("3", it.args[it.args.lastIndexOf("-threads") + 1])
+            assertEquals("1", it.args[it.args.indexOf("-filter_threads") + 1])
+            assertEquals("aq-mode=0:subme=0", it.args[it.args.indexOf("-x264-params") + 1])
             assertEquals("superfast", it.args[it.args.indexOf("-preset") + 1])
             assertEquals("27", it.args[it.args.indexOf("-crf") + 1])
             assertEquals(directory, it.workingDir?.parent)

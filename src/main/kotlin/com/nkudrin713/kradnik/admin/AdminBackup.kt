@@ -66,7 +66,7 @@ class AdminBackup(private val environment: Environment, private val jdbc: JdbcTe
                 "Admin backup requires a single-host PostgreSQL JDBC URL without query parameters"
             }
             val command = listOf(
-                executable, "--format=custom", "--no-password", "--lock-wait-timeout=5s",
+                executable, "--format=custom", "--exclude-table-data=public.transcription_jobs", "--no-password", "--lock-wait-timeout=5s",
                 "--host=${url.host}",
                 "--port=${url.port.takeIf { it > 0 } ?: 5432}",
                 "--username=${environment.getRequiredProperty("spring.datasource.username")}",

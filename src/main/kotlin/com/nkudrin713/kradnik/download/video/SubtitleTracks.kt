@@ -1,9 +1,10 @@
 package com.nkudrin713.kradnik.download.video
 
 import com.nkudrin713.kradnik.download.SinglePlan
-import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
 import com.nkudrin713.kradnik.source.MediaMetadata
+import com.nkudrin713.kradnik.speech.SpeechRecognizer
+import com.nkudrin713.kradnik.speech.SubtitleCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,7 +15,6 @@ import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Collections
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import java.time.Duration as JavaDuration
 
@@ -23,16 +23,6 @@ class SubtitlePolicy(
     @Value($$"${download.subtitles.max-duration:2m}") private val limit: JavaDuration = JavaDuration.ofMinutes(2),
 ) {
     fun allows(seconds: BigDecimal?): Boolean = seconds != null && seconds.signum() > 0 && seconds <= BigDecimal.valueOf(limit.toMillis(), 3)
-}
-
-internal class SubtitleCommand(
-    override val workingDir: Path,
-    vararg command: String,
-    cpuPercent: Int = 100,
-) : Command {
-    override val executable = "nice"
-    override val args = listOf("-n", "19", "cpulimit", "-l", cpuPercent.toString(), "--") + command
-    override val timeout = 8.minutes
 }
 
 private val logger = LoggerFactory.getLogger(SubtitleTracks::class.java)
@@ -91,20 +81,11 @@ internal class SubtitleTracks(private val runner: ProcessRunner) {
     }
 
     private suspend fun transcribe(jobId: Long, input: Path, directory: Path): String {
-        execute(
-            jobId,
-            "audio",
-            SubtitleCommand(
-                directory, "ffmpeg", "-nostdin", "-loglevel", "error", "-i", input.toAbsolutePath().toString(),
-                "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "speech.pcm",
-            ),
-        )
-        execute(jobId, "tinyasr", SubtitleCommand(directory, "tinyasr"))
+        SpeechRecognizer(runner).recognize(input, directory, subtitles = true) { stage, command ->
+            val result = timedSubtitleStage(jobId, stage) { runner.run(command) }
+            if (result.timedOut || result.exitCode != 0) throw VideoPrepareException("Subtitle processing failed")
+            result
+        }
         return read(directory.resolve("speech.srt")) ?: throw VideoPrepareException("No speech recognized")
-    }
-
-    private suspend fun execute(jobId: Long, stage: String, command: SubtitleCommand) {
-        val result = timedSubtitleStage(jobId, stage) { runner.run(command) }
-        if (result.timedOut || result.exitCode != 0) throw VideoPrepareException("Subtitle processing failed")
     }
 }

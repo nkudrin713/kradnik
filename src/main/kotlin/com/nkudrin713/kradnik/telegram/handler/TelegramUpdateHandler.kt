@@ -17,6 +17,7 @@ import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
 import com.nkudrin713.kradnik.telegram.view.DownloadJobAction
 import com.nkudrin713.kradnik.telegram.view.DownloadJobCallback
 import com.nkudrin713.kradnik.telegram.view.JOB_CALLBACK_PREFIX
+import com.nkudrin713.kradnik.transcription.GroupTranscriptionHandler
 import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.Message
 import com.pengrad.telegrambot.model.Update
@@ -27,8 +28,8 @@ import org.springframework.stereotype.Service
 /**
  * Routes updates received by [TelegramPollingService][com.nkudrin713.kradnik.telegram.handler.TelegramPollingService] to
  * command responses, [DownloadChoiceCoordinator] for direct and guest links, or
- * [DownloadChoiceHandler] for callbacks. Unsupported text receives the short
- * link prompt without entering download preparation.
+ * [DownloadChoiceHandler] for callbacks. Group media and administration go through
+ * [GroupTranscriptionHandler]. Unrelated group messages are ignored.
  */
 @Service
 class TelegramUpdateHandler(
@@ -43,9 +44,10 @@ class TelegramUpdateHandler(
     private val messages: Messages,
     private val settings: TelegramSettingsHandler,
     private val jobs: JobStore,
+    private val groups: GroupTranscriptionHandler,
 ) {
     /**
-     * Routes guest text, regular text, and callbacks to the corresponding handler.
+     * Routes guest text, regular messages, membership changes and callbacks.
      * Callbacks are decoded once and dispatched to a single handler.
      * Unsupported updates are ignored; handler failures propagate.
      */
@@ -59,11 +61,17 @@ class TelegramUpdateHandler(
             }
 
             message?.text() != null -> {
-                message.from()?.id()?.let(userActivity::record)
-                handleMessage(update, message)
+                val text = groups.groupText(message) ?: return
+                val user = message.from()?.id() ?: return
+                userActivity.record(user)
+                handleMessage(update, message, text)
             }
 
-            else -> update.callbackQuery()?.let { handleCallback(it, update.updateId()) }
+            message != null -> groups.incoming(message)
+
+            update.callbackQuery() != null -> handleCallback(update.callbackQuery(), update.updateId())
+
+            else -> update.myChatMember()?.let(groups::membership)
         }
     }
 
@@ -78,6 +86,8 @@ class TelegramUpdateHandler(
         }
 
         when (data.substringBefore(':')) {
+            "gt" -> groups.callback(query)
+
             SETTINGS_PREFIX -> settings.handle(context(), data.substringAfter(':'))
 
             LANGUAGE_CALLBACK_PREFIX -> parseLanguageCallback(data)?.let { languageSelector.handle(context(), it) }
@@ -147,8 +157,7 @@ class TelegramUpdateHandler(
         return parts[1].takeIf { it.startsWith("http://") || it.startsWith("https://") }
     }
 
-    private fun handleMessage(update: Update, message: Message) {
-        val text = message.text().trim()
+    private fun handleMessage(update: Update, message: Message, text: String) {
         val chatId = message.chat().id()
         val userId = message.from().id()
         val preference = preferenceService.preferences(userId)
@@ -171,7 +180,7 @@ class TelegramUpdateHandler(
             text == "/settings" -> if (chatId == userId) {
                 settings.show(chatId, preference ?: TelegramUserPreference(userId))
             } else {
-                sendMessage(chatId, language, MessageKey.SETTINGS_PRIVATE)
+                groups.show(chatId, selectedLanguage ?: BotLanguage.fromCode(message.from().languageCode()) ?: BotLanguage.EN)
             }
 
             text == "/help" -> sendMessage(chatId, language, MessageKey.HELP)

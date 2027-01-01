@@ -7,10 +7,10 @@ incoming=$(dirname "$0")
 mkdir -p releases
 target=releases/$version
 if [[ -e $target ]]; then
-  for file in deploy.py recovery.py release.env compose.yaml install.sh; do
+  for file in deploy.py recovery.py release.env compose.yaml compose.transcription.yaml install.sh; do
     cmp "$incoming/$file" "$target/$file"
   done
-  rm -- "$incoming"/{deploy.py,recovery.py,release.env,compose.yaml,install.sh}
+  rm -- "$incoming"/{deploy.py,recovery.py,release.env,compose.yaml,compose.transcription.yaml,install.sh}
   rmdir "$incoming"
 else
   mv -T "$incoming" "$target"

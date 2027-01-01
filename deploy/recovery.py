@@ -31,7 +31,7 @@ def backup(pg, current):
             shutil.copyfile(name, dest / name)
     (dest / "schema").write_text(str(schema(pg)))
     with (dest / "database.dump").open("wb") as dump:
-        sp.run(["docker", "exec", pg, "pg_dump", "-U", "kradnik", "-Fc", "kradnik_prod"], stdout=dump, check=True)
+        sp.run(["docker", "exec", pg, "pg_dump", "--exclude-table-data=public.transcription_jobs", "-U", "kradnik", "-Fc", "kradnik_prod"], stdout=dump, check=True)
     with (dest / "globals.sql").open("wb") as roles:
         sp.run(["docker", "exec", pg, "pg_dumpall", "-U", "kradnik", "--globals-only"], stdout=roles, check=True)
     files = sorted(p.relative_to(dest) for p in dest.rglob("*") if p.is_file() and p.name != "INCOMPLETE")

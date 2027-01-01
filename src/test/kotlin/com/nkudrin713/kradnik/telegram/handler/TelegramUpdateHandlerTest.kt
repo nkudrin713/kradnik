@@ -16,6 +16,7 @@ import com.nkudrin713.kradnik.telegram.UserActivity
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.nkudrin713.kradnik.telegram.telegramMessages
 import com.nkudrin713.kradnik.telegram.view.DownloadChoiceCallback
+import com.nkudrin713.kradnik.transcription.GroupTranscriptionHandler
 import com.pengrad.telegrambot.model.CallbackQuery
 import com.pengrad.telegrambot.model.Chat
 import com.pengrad.telegrambot.model.Message
@@ -267,6 +268,7 @@ class TelegramUpdateHandlerTest {
             messages = telegramMessages(),
             settings = settings,
             jobs = jobs,
+            groups = mockk { every { groupText(any()) } answers { firstArg<Message>().text().trim() } },
         )
     }
 

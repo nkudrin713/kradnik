@@ -16,6 +16,7 @@ data class TelegramBotProperties(
     val fileStorageChatId: Long? = null,
     val connectTimeout: Duration = Duration.ofSeconds(10),
     val fileTransferMode: FileTransfer = FileTransfer.AUTO,
+    val transcription: Boolean = false,
     val requestTimeout: Duration = Duration.ofMinutes(60),
 ) {
     val normalizedApiUrl: String = apiUrl.trimEnd('/')

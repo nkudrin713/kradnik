@@ -7,6 +7,7 @@ import com.nkudrin713.kradnik.download.SinglePlan
 import com.nkudrin713.kradnik.process.Command
 import com.nkudrin713.kradnik.process.ProcessRunner
 import com.nkudrin713.kradnik.source.MediaMetadata
+import com.nkudrin713.kradnik.speech.SubtitleCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

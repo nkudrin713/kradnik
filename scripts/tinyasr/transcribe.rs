@@ -11,7 +11,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     let mut detector = lid::Model::from_bytes(&fs::read("/opt/tinyasr/tinylid.bin")?)?;
     detector.set_vad(&fs::read(VAD)?)?;
-    let (lang, _) = detector.detect(&audio, &["ru", "en"]).ok_or("No speech detected")?;
+    let text_only = std::env::args().nth(1).as_deref() == Some("--text");
+    let Some((lang, _)) = detector.detect(&audio, &["ru", "en"]) else {
+        if text_only {
+            fs::write("speech.txt", "")?;
+            return Ok(());
+        }
+        return Err("No speech detected".into());
+    };
     drop(detector);
 
     let mut models = Models::load_file("/opt/tinyasr/en-ru-uk.tzf", VAD)?;
@@ -24,8 +31,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     file.finish();
     words.extend(file.flatten());
-    fs::write("speech.srt", subtitles(&words))?;
+    if text_only {
+        fs::write("speech.txt", transcript(&words))?;
+    } else {
+        fs::write("speech.srt", subtitles(&words))?;
+    }
     Ok(())
+}
+
+fn transcript(words: &[Word]) -> String {
+    let mut text = String::new();
+    let mut end = 0.0;
+    for word in words {
+        if !word.join && !text.is_empty() {
+            text.push(if word.start - end > 1.5 { '\n' } else { ' ' });
+        }
+        text.push_str(&word.text);
+        end = word.end;
+    }
+    text
 }
 
 fn timestamp(seconds: f32) -> String {
@@ -64,6 +88,15 @@ mod tests {
 
     fn word(text: &str, start: f32, end: f32) -> Word {
         Word { text: text.into(), start, end, join: false }
+    }
+
+    #[test]
+    fn text_respects_join_and_pauses() {
+        let mut punctuation = word("!", 0.8, 0.9);
+        punctuation.join = true;
+        let words = [word("Hi", 0.1, 0.8), punctuation, word("How", 3.0, 3.3), word("are", 3.4, 3.6)];
+        assert_eq!(transcript(&words), "Hi!\nHow are");
+        assert!(transcript(&[]).is_empty());
     }
 
     #[test]

@@ -30,6 +30,7 @@ services:
         POSTGRES_USER: ${POSTGRES_USER:-kradnik}
         POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kradnik}
         TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+        GROUP_TRANSCRIPTION_ENABLED: ${GROUP_TRANSCRIPTION_ENABLED:-false}
         TELEGRAM_BOT_API_URL:
         TELEGRAM_BOT_FILE_API_URL:
         TELEGRAM_MAX_UPLOAD_BYTES:
@@ -87,7 +88,10 @@ services:
       - media-work:/var/lib/kradnik/media
 
   telegram-bot-api:
-    image: ${TELEGRAM_BOT_API_IMAGE:-ghcr.io/nkudrin713/kradnik-telegram-bot-api:adfd7f6a8e990272851777eeb3ae0def4216f161}
+    image: ${TELEGRAM_BOT_API_IMAGE:-kradnik-telegram:10.4}
+    build:
+      context: .
+      dockerfile: Dockerfile.telegram-bot-api
     profiles: ["telegram-local"]
     container_name: ${TELEGRAM_BOT_API_CONTAINER_NAME:-kradnik-telegram-bot-api}
     restart: unless-stopped

@@ -19,7 +19,7 @@ SECRETS = {"POSTGRES_PASSWORD", "TELEGRAM_BOT_TOKEN", "TELEGRAM_FILE_STORAGE_CHA
            "TELEGRAM_API_ID", "TELEGRAM_API_HASH", "ADMIN_PASSWORD_HASH"}
 COUNTS = {"DOWNLOAD_WORKERS", "DOWNLOAD_PLAYLIST_WORKERS", "DOWNLOAD_PLAYLIST_ITEM_PARALLELISM", "WORKER_REPLICAS"}
 OPTIONS = {"DOWNLOAD_CLUSTER_SINGLES", "DOWNLOAD_CLUSTER_PLAYLISTS", "WORKER_CPUS", "WORKER_MEMORY", "DB_POOL_SIZE"}
-SETTINGS = COUNTS | OPTIONS | {"DOWNLOAD_SOURCE_GROUP", "ADMIN_ENABLED", "ADMIN_COOKIE_SECURE", "ADMIN_USERNAME"}
+SETTINGS = COUNTS | OPTIONS | {"GROUP_TRANSCRIPTION_ENABLED", "DOWNLOAD_SOURCE_GROUP", "ADMIN_ENABLED", "ADMIN_COOKIE_SECURE", "ADMIN_USERNAME"}
 
 
 def require(condition, message):
@@ -61,6 +61,10 @@ def configuration(folder):
         check(key, pattern or ("[0-9]+" if key.startswith("DOWNLOAD_CLUSTER_") else "[1-9][0-9]*"))
     for key in SECRETS - {"ADMIN_PASSWORD_HASH"}:
         check(key, r"\S+")
+    if "GROUP_TRANSCRIPTION_ENABLED" in env:
+        check("GROUP_TRANSCRIPTION_ENABLED", "true|false")
+        if env["GROUP_TRANSCRIPTION_ENABLED"] == "true":
+            check("TELEGRAM_BOT_TOKEN", r"[0-9]+:[A-Za-z0-9_-]+")
     check("ADMIN_ENABLED", "true|false")
     check("ADMIN_COOKIE_SECURE", "true|false")
     if env["ADMIN_ENABLED"] == "true":
@@ -87,6 +91,8 @@ class Release:
 
     def compose(self, *args, capture=False):
         base = ["docker", "compose", "--env-file", "/dev/null", "-f", self.folder / "compose.yaml"]
+        if self.env.get("GROUP_TRANSCRIPTION_ENABLED") == "true" and (self.folder / "compose.transcription.yaml").exists():
+            base.extend(["-f", self.folder / "compose.transcription.yaml"])
         env = {k: os.environ[k] for k in ("PATH", "HOME", "DOCKER_CONFIG") if k in os.environ}
         return sp.run([*base, *args], env=env | self.env, check=True, text=True,
                       stdout=sp.PIPE if capture else None).stdout
@@ -111,6 +117,15 @@ class Release:
             output("docker", "volume", "inspect", volume["name"])
         for service in INFRA:
             self.verify(service)
+        if self.env.get("GROUP_TRANSCRIPTION_ENABLED") == "true" and self.schema >= 51:
+            require((self.folder / "compose.transcription.yaml").is_file(), "Missing worker media mounts")
+            # Pass the directory name on stdin. Never echo a token-bearing path in deployment logs.
+            check = ('read -r bot && cd /var/lib/telegram-bot-api && test ! -L "$bot" && '
+                     'cd "$bot" && test ! -L voice && test ! -L video_notes && '
+                     'test -d voice && test -d video_notes')
+            result = sp.run(["docker", "exec", "-i", self.containers("telegram-bot-api")[0], "sh", "-c", check],
+                            input=self.env["TELEGRAM_BOT_TOKEN"] + "\n", text=True, stderr=sp.DEVNULL)
+            require(result.returncode == 0, "Prepare the Bot API media directories before enabling transcription")
         return self.containers("postgres")[0]
 
     def apply(self, postgres, scale=None):

@@ -30,6 +30,12 @@ Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Thr
 - Set subtitles on or off by default. Groups, Guest Mode and playlists keep manual format selection.
 - Choose English, Russian or informal Russian for messages and buttons in settings or with `/language`. Command descriptions follow Telegram’s interface language (Russian or English, with English as the fallback).
 
+### Group transcription
+
+- When [enabled by the operator](SCALING.md#group-transcription), [add Kradnik as a group admin](https://t.me/kradnik_bot?startgroup&admin=manage_chat) to receive silent replies to new voice and video notes. Music files, documents and ordinary videos are ignored.
+- Keep Privacy Mode on. Admins receive all group messages. Kradnik recognizes Russian and English locally, up to 10 minutes and 20 MB per recording. Replies stay in the original topic and may outlive the recording.
+- New groups start with transcription on. In existing groups, an admin can enable it with `/settings`. The choice applies to all topics.
+
 ### Subtitles
 
 - Toggle burned-in subtitles in the format menu for videos up to two minutes long.
@@ -53,7 +59,7 @@ Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Thr
 
 - `/start` — start the bot and choose a language on first use.
 - `/help` — see supported downloads and limits.
-- `/settings` — change download preferences, subtitles and language.
+- `/settings` — change personal preferences or group transcription.
 - `/language` — switch languages.
 - `/legal` — read the disclaimer.
 - `/donate` — support the project.
@@ -74,6 +80,9 @@ Follow a request from `telegram/handler` through the format menu in `choice`, th
 ```mermaid
 flowchart LR
     Handler[BOT · Telegram handler] --> Menu[choice]
+    Handler -->|Group voice or video note| SpeechQueue[(Transcription queue)]
+    SpeechQueue --> Speech[WORKER · FFmpeg + TinyASR]
+    Speech --> Sender
     Menu -->|Catalog miss| Source[source]
     Sender -->|Save failed download for retry| Menu
     Menu -->|Persist menu| Session[(DownloadChoiceSessionEntity)]

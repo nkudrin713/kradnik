@@ -77,6 +77,8 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           remote=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy "$USERNAME@$HOST")
           incoming=".incoming-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          tar -C deploy -cf - deploy.py recovery.py release.env compose.yaml install.sh |
+          files=(deploy.py recovery.py release.env compose.yaml install.sh)
+          if [[ -f deploy/compose.transcription.yaml ]]; then files+=(compose.transcription.yaml); fi
+          tar -C deploy -cf - "${files[@]}" |
             "${remote[@]}" "cd '$ROOT' && umask 077 && mkdir '$incoming' && tar -xf - -C '$incoming'"
           printf '%s\n' "$GH_TOKEN" | "${remote[@]}" "cd '$ROOT' && bash '$incoming/install.sh' '$VERSION' '$GITHUB_ACTOR'"

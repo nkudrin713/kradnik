@@ -51,6 +51,7 @@ class TelegramApiClient(
     suspend fun <T, R> executeIo(
         request: T,
         errorContext: String? = null,
+        beforeAttempt: (() -> Unit)? = null,
     ): R where T : BaseRequest<T, R>, R : BaseResponse {
         val context = kotlin.coroutines.coroutineContext
         val claim = context[com.nkudrin713.kradnik.queue.JobClaim]?.takeIf { context[StorageRequest.Key] == null }
@@ -58,11 +59,13 @@ class TelegramApiClient(
         claim?.let {
             if (!requireNotNull(jobs).delivery(claim, true)) throw kotlinx.coroutines.CancellationException("Lost ownership")
         }
+        beforeAttempt?.invoke()
         val response = requestOnce(request, claim != null)
         if (throttle != null && !response.isOk && response.errorCode() == 429) {
             throttle.pause(response.parameters()?.retryAfter() ?: 1)
             throttle.awaitAsync()
             if (claim != null && !requireNotNull(jobs).delivery(claim, true)) throw kotlinx.coroutines.CancellationException("Lost ownership")
+            beforeAttempt?.invoke()
             return checked(requestOnce(request, claim != null), errorContext)
         }
         return checked(response, errorContext)

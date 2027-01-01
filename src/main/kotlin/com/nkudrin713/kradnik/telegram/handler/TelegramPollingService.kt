@@ -1,6 +1,7 @@
 package com.nkudrin713.kradnik.telegram.handler
 
 import com.nkudrin713.kradnik.queue.worker.openSession
+import com.nkudrin713.kradnik.transcription.GroupTranscriptionHandler
 import com.pengrad.telegrambot.TelegramBot
 import com.pengrad.telegrambot.UpdatesListener
 import jakarta.annotation.PostConstruct
@@ -20,6 +21,7 @@ class TelegramPollingService(
     private val updateHandler: TelegramUpdateHandler,
     private val environment: org.springframework.core.env.Environment? = null,
     private val coordinator: DownloadChoiceCoordinator? = null,
+    private val groups: GroupTranscriptionHandler? = null,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -37,6 +39,7 @@ class TelegramPollingService(
             acquire()
         }
         try {
+            groups?.onPollingStart()
             coordinator?.resumePending()
             register()
             if (environment != null) guard.scheduleWithFixedDelay(::checkLock, 2, 2, java.util.concurrent.TimeUnit.SECONDS)

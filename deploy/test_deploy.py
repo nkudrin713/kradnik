@@ -55,6 +55,18 @@ class DeploymentTest(unittest.TestCase):
                 self.assertNotIn("TELEGRAM_BOT_TOKEN", keys)
         self.assertTrue(all(v["external"] for v in release.model["volumes"].values()))
 
+    def test_group_media_is_scoped_to_worker_and_read_only(self):
+        shutil.copy(Path(__file__).resolve().parent / "compose.transcription.yaml", self.folder)
+        self.settings.write_text(self.settings.read_text().replace("GROUP_TRANSCRIPTION_ENABLED=false", "GROUP_TRANSCRIPTION_ENABLED=true"))
+        self.secrets.write_text(self.secrets.read_text().replace("TELEGRAM_BOT_TOKEN='dummy'", "TELEGRAM_BOT_TOKEN='123:dummy'"))
+        services = deploy.Release(self.version).model["services"]
+        for name in ("app", "worker"):
+            self.assertEqual(services[name]["environment"]["GROUP_TRANSCRIPTION_ENABLED"], "true")
+        mounts = [m for m in services["worker"]["volumes"] if m["source"] == "telegram-bot-api-data"]
+        self.assertEqual({m["volume"]["subpath"] for m in mounts}, {"123:dummy/voice", "123:dummy/video_notes"})
+        self.assertTrue(all(m["read_only"] for m in mounts))
+        self.assertFalse(any(m.get("source") == "telegram-bot-api-data" for m in services["app"]["volumes"]))
+
     def test_disabled_admin_needs_no_credentials(self):
         self.settings.write_text(self.settings.read_text().replace("true", "false").replace("ADMIN_USERNAME=admin", ""))
         self.secrets.write_text(self.secrets.read_text().replace(self.hash, ""))

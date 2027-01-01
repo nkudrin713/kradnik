@@ -31,6 +31,30 @@ Never start the legacy binary against the distributed queue. It resets active jo
 
 For subsequent schema upgrades, the deployer checks for processing jobs before stopping the current release and again after shutdown. If the second check or backup verification fails before the target starts, it restarts only the containers that were running, provided PostgreSQL still reports the current schema. Check their health with `./current/deploy.py status`. The first upgrade never restarts the legacy app.
 
+## Group transcription
+
+V51 adds group preferences and a separate processing queue. The deployment switch `GROUP_TRANSCRIPTION_ENABLED` defaults to false. Apply it consistently to BOT and all WORKER replicas. Only one recording is processed across replicas. The worker checks the bot's current administrator status before fetching any media. Disabling a group invalidates existing jobs. A send already in progress may complete. A lost acknowledgement is never replayed.
+
+With the cloud Bot API, enable the switch in the development environment. With the local server, start it first and let the bot initialize its own directory. The development Dockerfile builds Bot API 10.4. Production infrastructure is managed independently and the existing 10.2 server supports the methods used here. Keep its existing image until the replacement is built and published separately.
+
+Before enabling local transcription, ensure the authenticated bot's `voice` and `video_notes` directories exist in the server data volume. The following preparation uses the existing bot directory and the API container's own user. Supply the token through the shell environment with tracing disabled. Never print expanded Compose configuration, mount paths or container environments.
+
+```sh
+printf '%s\n' "$TELEGRAM_BOT_TOKEN" | docker exec -i kradnik-prod-telegram-bot-api sh -ec '
+  read -r bot
+  test -n "$bot"
+  cd /var/lib/telegram-bot-api
+  test ! -L "$bot"
+  cd "$bot" 2>/dev/null
+  test ! -L voice && test ! -L video_notes
+  mkdir -p voice video_notes
+'
+```
+
+Use the development container name when appropriate. On production set `GROUP_TRANSCRIPTION_ENABLED=true` in production.env. The release tool validates both directories and applies `deploy/compose.transcription.yaml`. In development pass `-f docker-compose.yml -f deploy/compose.transcription.yaml --profile telegram-local` to Docker Compose when using a local server. Use Compose and Engine with volume subpath support. Never mount the entire Bot API data volume on a worker. Token rotation requires checking both directories again and recreating workers.
+
+The worker reads only those media directories, copies each input to private temporary storage and removes it after processing. The Bot API maintains its own files. Monitor that volume separately. Application and recovery dumps omit transient job rows. Settings are retained. Check delivery with a non-reply voice note and a round video in a test group before rollout.
+
 ## Roles and capacity
 
 `app` runs BOT, handles menus, polling and administration, and holds a session advisory lock in the shared database. Each WORKER sends media directly to the same Bot API. ALL runs both roles in one JVM. Run only one BOT or ALL per database and token. Use PostgreSQL connections that preserve sessions for LISTEN and advisory locks.

@@ -3,6 +3,7 @@ package com.nkudrin713.kradnik.queue.worker
 import com.nkudrin713.kradnik.queue.ActiveDownloadRegistry
 import com.nkudrin713.kradnik.queue.JobStore
 import com.nkudrin713.kradnik.source.PlatformAvailability
+import com.nkudrin713.kradnik.transcription.TranscriptionWorker
 import com.nkudrin713.kradnik.workspace.WorkDirCleaner
 import jakarta.annotation.PreDestroy
 import org.postgresql.PGConnection
@@ -40,6 +41,7 @@ class ClusterRuntime(
     private val cleaner: WorkDirCleaner,
     private val polling: org.springframework.beans.factory.ObjectProvider<com.nkudrin713.kradnik.telegram.handler.TelegramPollingService>,
     private val worker: org.springframework.beans.factory.ObjectProvider<DownloadQueueWorker>,
+    private val transcription: TranscriptionWorker? = null,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val role = Role.valueOf(env.getProperty("kradnik.role", "ALL"))
@@ -143,6 +145,7 @@ class ClusterRuntime(
                     val cancellations = "jobs_${jobs.instanceId}"
                     connection.createStatement().use {
                         it.execute("LISTEN platform_changed")
+                        if (transcription != null) it.execute("LISTEN transcription_ready")
                         if (queue != null) {
                             it.execute("LISTEN jobs_ready")
                             it.execute("LISTEN \"$cancellations\"")
@@ -167,6 +170,7 @@ class ClusterRuntime(
                         notifications.forEach {
                             when (it.name) {
                                 "platform_changed" -> platforms.load()
+                                "transcription_ready" -> transcription?.signal()
                                 "jobs_ready" -> queue?.signal(it.parameter, pool)
                                 cancellations -> it.parameter.substringAfter("cancel:", "").toLongOrNull()?.let(active::cancel)
                             }

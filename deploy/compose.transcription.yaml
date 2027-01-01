@@ -1,0 +1,18 @@
+# Only use with a local Bot API. The two subdirectories must already exist.
+services:
+  worker:
+    volumes:
+      - type: volume
+        source: telegram-bot-api-data
+        target: /incoming/voice
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: ${TELEGRAM_BOT_TOKEN:?required}/voice
+      - type: volume
+        source: telegram-bot-api-data
+        target: /incoming/video_notes
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: ${TELEGRAM_BOT_TOKEN:?required}/video_notes

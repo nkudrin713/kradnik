@@ -6,6 +6,7 @@ import com.nkudrin713.kradnik.localization.Messages
 import com.pengrad.telegrambot.TelegramBot
 import com.pengrad.telegrambot.model.BotCommand
 import com.pengrad.telegrambot.model.botcommandscope.BotCommandScope
+import com.pengrad.telegrambot.model.botcommandscope.BotCommandScopeAllGroupChats
 import com.pengrad.telegrambot.model.botcommandscope.BotCommandScopeAllPrivateChats
 import com.pengrad.telegrambot.request.DeleteMyCommands
 import com.pengrad.telegrambot.request.SetMyCommands
@@ -19,16 +20,17 @@ class TelegramCommandsInitializer(
     private val bot: TelegramBot,
     private val messages: Messages,
     @org.springframework.beans.factory.annotation.Value("\${kradnik.role:ALL}") private val role: String = "ALL",
+    @org.springframework.beans.factory.annotation.Value("\${telegram.bot.transcription:false}") private val transcription: Boolean = false,
 ) : ApplicationRunner {
     private val logger = LoggerFactory.getLogger(javaClass)
-    private val commandScopes = listOf(null, BotCommandScopeAllPrivateChats())
+    private val commandScopes = listOf(null, BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats())
 
     override fun run(args: ApplicationArguments) {
         if (role == "WORKER") return
         commandScopes.forEach { scope ->
             commandLanguages.forEach { language ->
                 deleteCommands(scope, language)
-                setCommands(scope, language)
+                if (scope !is BotCommandScopeAllGroupChats || transcription) setCommands(scope, language)
             }
         }
     }
@@ -42,7 +44,7 @@ class TelegramCommandsInitializer(
     }
 
     private fun setCommands(scope: BotCommandScope?, language: BotLanguage?) {
-        val request = SetMyCommands(*commands(language ?: BotLanguage.EN))
+        val request = SetMyCommands(*commands(language ?: BotLanguage.EN, scope is BotCommandScopeAllGroupChats))
             .withScope(scope)
             .withLanguage(language)
         val response = bot.execute(request)
@@ -52,7 +54,13 @@ class TelegramCommandsInitializer(
         }
     }
 
-    private fun commands(language: BotLanguage): Array<BotCommand> {
+    private fun commands(language: BotLanguage, group: Boolean): Array<BotCommand> {
+        if (group) {
+            return arrayOf(
+                BotCommand("help", messages.text(language, MessageKey.COMMAND_HELP)),
+                BotCommand("settings", messages.text(language, MessageKey.GROUP_COMMAND)),
+            )
+        }
         return arrayOf(
             BotCommand("start", messages.text(language, MessageKey.COMMAND_START)),
             BotCommand("help", messages.text(language, MessageKey.COMMAND_HELP)),

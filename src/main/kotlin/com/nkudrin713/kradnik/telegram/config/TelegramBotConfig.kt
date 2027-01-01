@@ -27,6 +27,13 @@ class TelegramBotConfig(
                     chain.proceed(request.newBuilder().method(request.method, SingleSend(body)).build())
                 }
             }
+            .addInterceptor { chain ->
+                if (chain.request().url.encodedPath.startsWith("/file/bot")) {
+                    chain.call().timeout().deadline(30, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                chain.proceed(chain.request())
+            }
+            .followRedirects(false)
             .connectTimeout(properties.connectTimeout)
             .writeTimeout(properties.requestTimeout)
             .readTimeout(properties.requestTimeout)

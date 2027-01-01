@@ -28,7 +28,7 @@ Kradnik downloads videos, photos, and audio from YouTube, Instagram, VK, and Thr
 - With a resolution limit, Kradnik picks the highest available quality at or below it. If no matching format fits, the bot shows the available alternatives.
 - Tap **Other format** after an automatic download to choose again without changing your default.
 - Set subtitles on or off by default. Groups, Guest Mode and playlists keep manual format selection.
-- Choose English, Russian or informal Russian in settings or with `/language`.
+- Choose English, Russian or informal Russian for messages and buttons in settings or with `/language`. Command descriptions follow Telegram’s interface language (Russian or English, with English as the fallback).
 
 ### Subtitles
 

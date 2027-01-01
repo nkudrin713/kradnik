@@ -6,7 +6,6 @@ import com.nkudrin713.kradnik.localization.Messages
 import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
-import com.nkudrin713.kradnik.telegram.config.TelegramCommandsInitializer
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.pengrad.telegrambot.model.request.InlineKeyboardButton
 import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
@@ -19,7 +18,6 @@ class TelegramLanguageSelector(
     private val preferenceService: TelegramUserPreferenceService,
     private val messages: Messages,
     private val telegramSender: TelegramSender,
-    private val commands: TelegramCommandsInitializer,
 ) {
     fun show(chatId: Long) {
         telegramSender.sendMessage(
@@ -33,7 +31,6 @@ class TelegramLanguageSelector(
 
     fun select(userId: Long, language: BotLanguage) {
         preferenceService.selectLanguage(userId, language)
-        commands.setChatLanguage(userId, language)
     }
 
     fun handle(context: CallbackContext, language: BotLanguage) {

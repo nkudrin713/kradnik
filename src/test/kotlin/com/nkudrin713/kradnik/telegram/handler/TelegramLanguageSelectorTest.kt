@@ -4,7 +4,6 @@ import com.nkudrin713.kradnik.localization.BotLanguage
 import com.nkudrin713.kradnik.telegram.CallbackContext
 import com.nkudrin713.kradnik.telegram.MessageAddress
 import com.nkudrin713.kradnik.telegram.TelegramUserPreferenceService
-import com.nkudrin713.kradnik.telegram.config.TelegramCommandsInitializer
 import com.nkudrin713.kradnik.telegram.sender.TelegramSender
 import com.nkudrin713.kradnik.telegram.telegramMessages
 import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup
@@ -20,12 +19,10 @@ import kotlin.test.assertEquals
 class TelegramLanguageSelectorTest {
     private val preferenceService: TelegramUserPreferenceService = mockk()
     private val telegramSender: TelegramSender = mockk()
-    private val commands: TelegramCommandsInitializer = mockk(relaxUnitFun = true)
     private val selector = TelegramLanguageSelector(
         preferenceService = preferenceService,
         messages = telegramMessages(),
         telegramSender = telegramSender,
-        commands = commands,
     )
 
     @Test
@@ -57,7 +54,6 @@ class TelegramLanguageSelectorTest {
 
         verify(exactly = 1) { telegramSender.answerCallback("callback-id", any(), false) }
         verify { preferenceService.selectLanguage(300, BotLanguage.RU_INFORMAL) }
-        verify { commands.setChatLanguage(300, BotLanguage.RU_INFORMAL) }
         verify { telegramSender.editMessage(MessageAddress.Chat(100, 500), "✅ Наш человек. Кидай ссылку", any()) }
     }
 
@@ -71,7 +67,6 @@ class TelegramLanguageSelectorTest {
 
         verify(exactly = 1) { telegramSender.answerCallback("callback-id", any(), false) }
         verify { preferenceService.selectLanguage(300, BotLanguage.RU) }
-        verify { commands.setChatLanguage(300, BotLanguage.RU) }
         verify { telegramSender.editMessage(MessageAddress.Chat(100, 500), "✅ Выбран русский язык. Пришли ссылку на медиа.", any()) }
     }
 

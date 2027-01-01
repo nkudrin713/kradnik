@@ -26,7 +26,7 @@ class TelegramSettingsHandlerTest {
         val preferences = TelegramUserPreferenceService(repository)
         val sender = mockk<TelegramSender>(relaxed = true)
         val messages = telegramMessages()
-        val languages = TelegramLanguageSelector(preferences, messages, sender, mockk(relaxed = true))
+        val languages = TelegramLanguageSelector(preferences, messages, sender)
         val settings = TelegramSettingsHandler(preferences, sender, languages, messages)
         val address = MessageAddress.Chat(7, 1)
         val context = CallbackContext("id", 7, 42, address)

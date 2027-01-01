@@ -7,7 +7,6 @@ import com.pengrad.telegrambot.TelegramBot
 import com.pengrad.telegrambot.model.BotCommand
 import com.pengrad.telegrambot.model.botcommandscope.BotCommandScope
 import com.pengrad.telegrambot.model.botcommandscope.BotCommandScopeAllPrivateChats
-import com.pengrad.telegrambot.model.botcommandscope.BotCommandsScopeChat
 import com.pengrad.telegrambot.request.DeleteMyCommands
 import com.pengrad.telegrambot.request.SetMyCommands
 import org.slf4j.LoggerFactory
@@ -42,12 +41,8 @@ class TelegramCommandsInitializer(
         }
     }
 
-    fun setChatLanguage(chatId: Long, language: BotLanguage) {
-        setCommands(BotCommandsScopeChat(chatId), language = null, commandLanguage = language)
-    }
-
-    private fun setCommands(scope: BotCommandScope?, language: BotLanguage?, commandLanguage: BotLanguage = language ?: BotLanguage.EN) {
-        val request = SetMyCommands(*commands(commandLanguage))
+    private fun setCommands(scope: BotCommandScope?, language: BotLanguage?) {
+        val request = SetMyCommands(*commands(language ?: BotLanguage.EN))
             .withScope(scope)
             .withLanguage(language)
         val response = bot.execute(request)

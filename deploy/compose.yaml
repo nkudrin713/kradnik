@@ -66,7 +66,7 @@ services:
       - media-work:/var/lib/kradnik/media
 
   telegram-bot-api:
-    image: ghcr.io/nkudrin713/kradnik-telegram-bot-api:adfd7f6a8e990272851777eeb3ae0def4216f161
+    image: ghcr.io/nkudrin713/kradnik-telegram-bot-api:7232881b39dfcd048a0d569f1983c5184249ee05
     container_name: kradnik-prod-telegram-bot-api
     restart: unless-stopped
     environment:

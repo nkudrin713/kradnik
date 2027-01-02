@@ -35,7 +35,9 @@ For subsequent schema upgrades, the deployer checks for processing jobs before s
 
 V51 adds group preferences and a separate processing queue. The deployment switch `GROUP_TRANSCRIPTION_ENABLED` defaults to false. Apply it consistently to BOT and all WORKER replicas. Only one recording is processed across replicas. The worker checks the bot's current administrator status before fetching any media. Disabling a group invalidates existing jobs. A send already in progress may complete. A lost acknowledgement is never replayed.
 
-With the cloud Bot API, enable the switch in the development environment. With the local server, start it first and let the bot initialize its own directory. The development Dockerfile builds Bot API 10.4. Production infrastructure is managed independently and the existing 10.2 server supports the methods used here. Keep its existing image until the replacement is built and published separately.
+With the cloud Bot API, enable the switch in the development environment. With the local server, start it first and let the bot initialize its own directory. Development and production use Bot API 10.4.
+
+Upgrade the production Bot API separately from application releases. Match the tag in `deploy/compose.yaml` to the upstream commit in `Dockerfile.telegram-bot-api`. Run the manual `Publish Telegram Bot API` workflow on main to build for `linux/amd64` and publish to GHCR. Pull and test the image on the VPS before switching. Drain the queues, stop app and workers, stop the API and back up its data volume. Recreate only `telegram-bot-api` with the existing volumes. Check its version and health before restarting app and workers, then verify `getMe` and polling.
 
 Before enabling local transcription, ensure the authenticated bot's `voice` and `video_notes` directories exist in the server data volume. The following preparation uses the existing bot directory and the API container's own user. Supply the token through the shell environment with tracing disabled. Never print expanded Compose configuration, mount paths or container environments.
 

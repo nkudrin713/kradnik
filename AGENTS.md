@@ -13,3 +13,5 @@ Avoid unrelated documentation changes.
 On macOS, run the full `./gradlew check bootJar` outside the Codex sandbox with approval. The sandbox can block process inspection in `ProcessRunnerTest` and `CatalogProcessPoolTest` (`ProcessHandleImpl`). Keep these tests enabled.
 
 Wait for the previous Gradle test run to finish before retrying in the same checkout. Concurrent runs can overwrite each other's files in `build/test-results`.
+
+The production Telegram Bot API runs on linux/amd64. Application deployments update only app and workers. Follow the separate Bot API upgrade procedure in `SCALING.md` and verify the running binary with `docker exec kradnik-prod-telegram-bot-api telegram-bot-api --version`.
